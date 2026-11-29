@@ -26,6 +26,36 @@
     <meta name="twitter:description" content="Fly a small lander through a generated solar system. Dig into planets, explore caves, trade with the locals and build a star drive. Free in your browser.">
     <meta name="twitter:image" content="https://visitor.quest/social.jpg">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Crect width='64' height='64' rx='14'/%3E%3C/clipPath%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.3' stop-color='%23d6f8ff'/%3E%3Cstop offset='.6' stop-color='%238fe6ff' stop-opacity='.55'/%3E%3Cstop offset='1' stop-color='%238fe6ff' stop-opacity='0'/%3E%3C/radialGradient%3E%3ClinearGradient id='b' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23eafcff' stop-opacity='.95'/%3E%3Cstop offset='1' stop-color='%23eafcff' stop-opacity='.1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg clip-path='url(%23c)'%3E%3Crect width='64' height='64' fill='%236c95ec'/%3E%3Cpath d='M30 26H34L38 53H26Z' fill='url(%23b)'/%3E%3Cpath d='M-6 55Q32 45 70 55V70H-6Z' fill='%237d776b'/%3E%3Cpath d='M-6 60Q32 51 70 60V70H-6Z' fill='%23625d54'/%3E%3Ccircle cx='32' cy='21' r='18' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='21' r='7' fill='%23fff'/%3E%3C/g%3E%3C/svg%3E">
+    <!-- Analytics: Google Analytics 4 (property "Visitor", stream visitor.quest).
+         Only on the real site, so not on localhost, not with ?debug on, and not
+         for the capture rig (?notitle) or automated browsers. Google signals and
+         ad personalization are off. The game's own moments go through
+         window.track (the script at the end of <body>). -->
+    <script>
+        (function () {
+            var ID = 'G-PL3E07PZME';
+            window.track = function () {};
+            var q = new URLSearchParams(location.search), dbg = false;
+            try {
+                dbg = q.has('debug') ? (q.get('debug') !== '0' && q.get('debug') !== 'false')
+                                     : localStorage.getItem('rocket:debugMode') === '1';
+            } catch (e) {}
+            if (location.hostname !== 'visitor.quest' || q.has('notitle') || dbg || navigator.webdriver) return;
+            window.dataLayer = window.dataLayer || [];
+            function gtag() { dataLayer.push(arguments); }
+            window.track = function (name, params) { gtag('event', name, params || {}); };
+            // A star jump reloads the page: that is the same visit going on, not
+            // another page view.
+            var jumped = false;
+            try { jumped = sessionStorage.getItem('visitor:continue') === '1'; } catch (e) {}
+            gtag('js', new Date());
+            gtag('config', ID, { allow_google_signals: false, allow_ad_personalization_signals: false, send_page_view: !jumped });
+            var s = document.createElement('script');
+            s.async = true;
+            s.src = 'https://www.googletagmanager.com/gtag/js?id=' + ID;
+            document.head.appendChild(s);
+        })();
+    </script>
     <style>
         * {
             margin: 0;
@@ -4000,6 +4030,43 @@
                 }
             }
         };
+    </script>
+    <script>
+        // What players do, for the analytics (window.track, in <head>; a no-op
+        // off the real site). A few moments, caught on the hooks the game already
+        // calls, so this runs before game.js can call them. Nothing personal:
+        // no player names, chat, world names or seeds.
+        (function () {
+            var UPGRADE_NAMES = ['Fuel tank', 'Cargo bay', 'Star drive', 'Seals', 'Pack', 'Jetpack cell',
+                                 'Terrain cutter', 'Mining laser', 'Scanner'];
+            var input = window.matchMedia && matchMedia('(pointer: coarse)').matches ? 'touch' : 'desktop';
+            var hadSave = false;
+            try { hadSave = !!localStorage.getItem('visitor:save'); } catch (e) {}
+            function before(name, fn) {
+                var f = window[name];
+                if (typeof f !== 'function') return;
+                window[name] = function () {
+                    try { fn.apply(null, arguments); } catch (e) {}
+                    return f.apply(this, arguments);
+                };
+            }
+            // Play on the title screen (a jump's reload skips the title, and this).
+            var played = false;
+            document.addEventListener('click', function (e) {
+                if (played || !e.target.closest || !e.target.closest('#title-play')) return;
+                played = true;
+                window.track('play', { returning: hadSave ? 'yes' : 'no', input: input });
+            }, true);
+            // The first trade window opened in each star system.
+            var traded = false;
+            before('showTrade', function () {
+                if (!traded) { traded = true; window.track('trade_open', { input: input }); }
+            });
+            before('notifyUpgrade', function (id, level) {
+                window.track('upgrade_built', { upgrade: UPGRADE_NAMES[id] || String(id), level: level });
+            });
+            before('startJump', function () { window.track('star_jump', {}); });
+        })();
     </script>
 
     {{{ SCRIPT }}}
