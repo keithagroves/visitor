@@ -1,4 +1,4 @@
-Done:
+# Done:
 We should add a light sword for attacking hostile creatures. It slashes in any direction your mouse is pointing. 
 
 We can also make the towns closed at night so you can't buy stuff at the shop.
@@ -15,13 +15,13 @@ The fog and stuff is in the foreground and it looks weird for the character beca
 
 Mobile view sucks right now. I think we should ask the user to rotate their screen so it's horizontal and it might be ok to play if we set it up right.
 
-High:
+I think the player should follow the mouse so you can see where they're about to swing their sword. I guess this mean that the player would sometimes walk backward if they were pointing their sword behind them.
+
+# High:
 
 instead of time warp, we should have a warp feature that can only be used in space, that increase their velocity but then reduces it back to what it was before the warp started. Ideally it takes them along their current trajectory faster rather than increasing their velocity. 
 
-Med:
-
-I think the player should follow the mouse so you can see where they're about to swing their sword. I guess this mean that the player would sometimes walk backward if they were pointing their sword behind them.
+# Med:
 
 Bad guys respawn a little too quickly in the cave.
 
@@ -30,7 +30,7 @@ Sea Monsters in the water.
 
 When you stand still after a few second the camera should slowly zoom out. until you start moving again. I think that would be a cool effect.
 
-Low:
+# Low:
 
 We should add shelters.
 

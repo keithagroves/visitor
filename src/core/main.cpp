@@ -3720,14 +3720,10 @@ static int jumpCrystal(bool& inHold) {
     return best;
 }
 
-// Why a jump to `target` can't happen now ("" = it can). The galaxy map shows
-// the same reason under its Jump button (galaxyState).
-static std::string jumpBlocker(unsigned int target) {
+// Why no jump can happen right now, whatever the star ("" = one can). The
+// galaxy map shows it under its Jump button (galaxyState).
+static std::string jumpNotReady() {
     if (app.upgrades[Trade::StarDrive] < 1) return "No star drive: a trader can build one from every crystal in the system";
-    if (target == app.system.seed) return "You are here";
-    float d = Galaxy::distance(app.system.seed, target);
-    if (d < 0.0f) return "No star there";
-    if (d > Trade::driveRange(app.upgrades[Trade::StarDrive]) + 1e-4f) return "Out of the drive's range";
     if (app.jumpTime >= 0.0f) return "The drive is already spooling up";
     if (app.state != PLAYING || !app.lander.active || app.spacewalking) return "Take off first";
     if (!clearOfWorlds()) return "Fly clear of every world first";
@@ -3735,6 +3731,15 @@ static std::string jumpBlocker(unsigned int target) {
     bool inHold = false;
     if (jumpCrystal(inHold) < 0) return "A jump burns one crystal: you have none";
     return "";
+}
+// ...and why not to `target` in particular.
+static std::string jumpBlocker(unsigned int target) {
+    if (app.upgrades[Trade::StarDrive] < 1) return jumpNotReady();
+    if (target == app.system.seed) return "You are here";
+    float d = Galaxy::distance(app.system.seed, target);
+    if (d < 0.0f) return "No star there";
+    if (d > Trade::driveRange(app.upgrades[Trade::StarDrive]) + 1e-4f) return "Out of the drive's range";
+    return jumpNotReady();
 }
 
 // Start the jump to `target` (a seed the galaxy map picked): the drive spools
@@ -3833,61 +3838,117 @@ static void finishJump() {
 }
 
 // ---- The galaxy map's side of it (shell.html: window.galaxy) ---------------
-// Everything the map needs to know about you, as JSON: where you are, the
-// drive's range, and whether a jump could go now (and if not, why — `why` is
-// the reason for any star in range; the map works out "out of range" itself).
+// Everything the map needs to know about you, as JSON: where you are (in light
+// years on the map), the drive's range, and whether a jump could go now (and if
+// not, why: `why` holds for any star in range; the map works out "out of
+// range" itself).
 extern "C" EMSCRIPTEN_KEEPALIVE const char* galaxyState() {
     static std::string out;
-    int cx = 0, cy = 0;
-    Galaxy::seedToCell(app.system.seed, cx, cy);
-    float px, py;
+    float px, py, gx, gy;
     Galaxy::starPos(app.system.seed, px, py);
-    // The reason as it would be for a star next door, in range.
-    unsigned int probe = Galaxy::cellToSeed(cx + 1, cy);
-    if (!probe) probe = Galaxy::cellToSeed(cx - 1, cy);
-    std::string why = jumpBlocker(probe);
-    if (why == "Out of the drive's range" || why == "You are here" || why == "No star there") why = "";
+    Galaxy::core(gx, gy);
     int found = 0, total = 0;
     for (const Planet& p : app.planets) if (!p.isSun) { total++; found += p.discovered ? 1 : 0; }
     bool inHold = false;
     int c = jumpCrystal(inHold);
-    out = "{\"seed\":" + std::to_string(app.system.seed) + ",\"x\":" + std::to_string(cx) + ",\"y\":" + std::to_string(cy) +
+    out = "{\"seed\":" + std::to_string(app.system.seed) +
           ",\"px\":" + std::to_string(px) + ",\"py\":" + std::to_string(py) +
+          ",\"coreX\":" + std::to_string(gx) + ",\"coreY\":" + std::to_string(gy) +
+          ",\"size\":" + std::to_string(Galaxy::size()) +
           ",\"drive\":" + std::to_string(app.upgrades[Trade::StarDrive]) +
           ",\"range\":" + std::to_string(Trade::driveRange(app.upgrades[Trade::StarDrive])) +
           ",\"fuel\":" + std::to_string((int)app.lander.fuel) + ",\"jumpFuel\":" + std::to_string((int)JUMP_FUEL) +
           ",\"crystal\":" + std::to_string(c) +
           ",\"found\":" + std::to_string(found) + ",\"total\":" + std::to_string(total) +
           ",\"jumps\":" + std::to_string(app.jumps) +
-          ",\"jumping\":" + (app.jumpTime >= 0.0f ? "1" : "0") + ",\"why\":\"" + why + "\"}";
+          ",\"jumping\":" + (app.jumpTime >= 0.0f ? "1" : "0") + ",\"why\":\"" + jumpNotReady() + "\"}";
     return out.c_str();
 }
 // The map's Jump button. 1 = the drive is spooling up.
 extern "C" EMSCRIPTEN_KEEPALIVE int galaxyJump(unsigned int seed) { return tryJump(seed) ? 1 : 0; }
-// What the map shows for the stars in a block of cells (x0..x1, y0..y1, at
-// most 64 x 64): one record per star, "seed,x,y,class,planets,moons,kinds,
-// name;" — x, y its spot in cells (Galaxy::starPos), kinds one digit per
-// planet (its archetype) from the star out. No system is built for it.
-extern "C" EMSCRIPTEN_KEEPALIVE const char* galaxyCells(int x0, int y0, int x1, int y1) {
-    static std::string out;
+
+// What the map shows of a star without going there: its colour class and how
+// many planets and moons (previewSystem), packed in a byte and worked out once
+// per star: class | (planets - 4) << 2 | moons << 4.
+static unsigned char galaxyMeta(unsigned int seed) {
+    static std::vector<unsigned char> cache;
+    if (cache.empty()) cache.assign(Galaxy::SEEDS + 1, 255);
+    unsigned char& m = cache[seed];
+    if (m == 255) {
+        SystemPreview v = previewSystem(seed);
+        m = (unsigned char)(v.starClass | (std::clamp(v.planets - 4, 0, 3) << 2) | (std::min(v.moons, 7) << 4));
+    }
+    return m;
+}
+// The galaxy's table of stars per cell (Galaxy::counts), handed to the page
+// once: it paints its picture of the galaxy from it.
+extern "C" EMSCRIPTEN_KEEPALIVE void galaxyTable() {
+    EM_ASM({
+        if (window.galaxy) window.galaxy.table(HEAPU8.slice($0, $0 + $1 * $1), $1, $2);
+    }, Galaxy::counts(), Galaxy::cellsAcross(), (double)Galaxy::CELL);
+}
+// The stars in a part of the map (light years, x0..x1, y0..y1), at most about
+// `most` of them: when there are more, only the ones the map shows first
+// (Galaxy::rank under a cut-off) — so the view from far out is a sample of
+// the real stars, and more of them come out as you close in. Handed to the
+// page (galaxy.stars) as five numbers a star: x, y, seed, the packed byte
+// above, and its rank as a share of the cut-off (0 = shown first .. 1); with
+// the cut-off itself (1 = these are all the stars there are here).
+extern "C" EMSCRIPTEN_KEEPALIVE int galaxyQuery(float x0, float y0, float x1, float y1, int most) {
+    static std::vector<float> out;
     out.clear();
-    x0 = std::max(x0, 0); y0 = std::max(y0, 0);
-    x1 = std::min({x1, Galaxy::SIZE - 1, x0 + 63}); y1 = std::min({y1, Galaxy::SIZE - 1, y0 + 63});
-    char buf[128];
-    for (int y = y0; y <= y1; y++) {
-        for (int x = x0; x <= x1; x++) {
-            unsigned int seed = Galaxy::cellToSeed(x, y);
-            if (!seed) continue;
-            SystemPreview v = previewSystem(seed);
-            float px, py;
-            Galaxy::starPos(seed, px, py);
-            char kinds[8] = {0};
-            for (int k = 0; k < v.planets && k < 6; k++) kinds[k] = (char)('0' + v.kinds[k]);
-            snprintf(buf, sizeof(buf), "%u,%.3f,%.3f,%d,%d,%d,%s,%s;", seed, px, py, v.starClass, v.planets, v.moons,
-                     kinds, v.starName.c_str());
-            out += buf;
+    int n = Galaxy::cellsAcross();
+    int cx0 = std::clamp((int)std::floor(x0 / Galaxy::CELL), 0, n - 1), cx1 = std::clamp((int)std::floor(x1 / Galaxy::CELL), 0, n - 1);
+    int cy0 = std::clamp((int)std::floor(y0 / Galaxy::CELL), 0, n - 1), cy1 = std::clamp((int)std::floor(y1 / Galaxy::CELL), 0, n - 1);
+    long total = 0;
+    for (int cy = cy0; cy <= cy1; cy++)
+        for (int cx = cx0; cx <= cx1; cx++) total += Galaxy::cellCount(cx, cy);
+    float cut = total > most && total > 0 ? (float)most / (float)total : 1.0f;
+    for (int cy = cy0; cy <= cy1; cy++) {
+        for (int cx = cx0; cx <= cx1; cx++) {
+            int count = Galaxy::cellCount(cx, cy);
+            for (int j = 0; j < count; j++) {
+                float x, y;
+                unsigned int seed = Galaxy::cellStar(cx, cy, j, x, y);
+                float rank = cut < 1.0f ? Galaxy::rank(seed) : 0.0f;
+                if (rank >= cut) continue;
+                if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+                out.push_back(x);
+                out.push_back(y);
+                out.push_back((float)seed);
+                out.push_back((float)galaxyMeta(seed));
+                out.push_back(cut < 1.0f ? rank / cut : Galaxy::rank(seed));
+            }
         }
     }
+    int stars = (int)(out.size() / 5);
+    EM_ASM({
+        if (window.galaxy) window.galaxy.stars(HEAPF32.slice($0 >> 2, ($0 >> 2) + $1 * 5), $1, $2);
+    }, out.data(), stars, (double)cut);
+    return stars;
+}
+// One star, in full: "seed,x,y,class,planets,moons,kinds,name" — kinds one
+// digit per planet (its archetype) from the star out. No system is built.
+extern "C" EMSCRIPTEN_KEEPALIVE const char* galaxyStar(unsigned int seed) {
+    static std::string out;
+    out.clear();
+    if (!Galaxy::valid(seed)) return out.c_str();
+    SystemPreview v = previewSystem(seed);
+    float px, py;
+    Galaxy::starPos(seed, px, py);
+    char kinds[8] = {0};
+    for (int k = 0; k < v.planets && k < 6; k++) kinds[k] = (char)('0' + v.kinds[k]);
+    char buf[160];
+    snprintf(buf, sizeof(buf), "%u,%.3f,%.3f,%d,%d,%d,%s,%s", seed, px, py, v.starClass, v.planets, v.moons, kinds, v.starName.c_str());
+    out = buf;
+    return out.c_str();
+}
+// The seeds of the stars in a part of the map, as ranges "a-b,c-d" (whole
+// cells): what the page asks the Atlas for, to show the names given there.
+extern "C" EMSCRIPTEN_KEEPALIVE const char* galaxyRanges(float x0, float y0, float x1, float y1) {
+    static std::string out;
+    out = Galaxy::seedRanges((int)std::floor(x0 / Galaxy::CELL), (int)std::floor(y0 / Galaxy::CELL),
+                             (int)std::floor(x1 / Galaxy::CELL), (int)std::floor(y1 / Galaxy::CELL));
     return out.c_str();
 }
 // The map is open: the game lets go of every key and the pointer, so nothing

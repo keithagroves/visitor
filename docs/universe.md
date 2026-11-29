@@ -5,6 +5,11 @@ counts what you have visited, charted and named). The plan was written
 2026-11-27. Each **Decide** below was settled on its suggested default; *As
 built* notes say where the build differs from the plan or adds to it.
 
+**Reshaped later on 2026-11-28:** the first build laid the stars out as the
+plan's square grid, and the map looked like an even field of dots. They are
+now laid out as a galaxy: see *The galaxy, as it is now*, which replaces
+what *The galaxy* and Stage 1's mapping say below. Everything else stands.
+
 ## Goal
 
 A universe large enough that no one runs out of places to go, and a reason to
@@ -35,7 +40,57 @@ drive's range.
 - **What grows is the save and the server's records**, by what players change
   and name. Both are bounded (Stages 3 and 5).
 
-## The galaxy
+## The galaxy, as it is now
+
+The 999,998 systems are a barred spiral galaxy and two small companions on a
+map 1,200 light years across. Every seed is still a star with the same
+contents; only where it sits changed.
+
+- **The shape is one table**, [galaxy_table.inc](../src/world/galaxy_table.inc):
+  how many stars are in each 4 × 4 light-year cell (300 × 300 cells, a byte
+  each). [galaxy.cpp](../src/world/galaxy.cpp) numbers the stars cell by cell
+  and spreads each cell's stars evenly inside it, so a seed's place is a
+  lookup and nothing about the galaxy is stored or computed at run time
+  beyond that.
+- **The table is designed, then baked.** [tools/galaxy_gen.py](../tools/galaxy_gen.py)
+  draws the density from parts (disc, bar, two main arms and two faint ones,
+  dust lanes, clusters along the arms, a thin halo with globular clusters,
+  the companions and the streams of stars that join them) and turns it into
+  whole numbers of stars. `tools/galaxy_build.sh` runs it, then
+  [galaxy_check.cpp](../tools/galaxy_check.cpp): every seed exactly one
+  star, and how far each drive gets. The table is committed, so every player
+  and every later build has the same map. **A new table moves every star for
+  everyone** (systems and names go by seed and are untouched, but what is in
+  reach of what changes).
+- **Seed 1 is in one of the home galaxy's arms**, 292 light years from the
+  core, with 35 stars within 3. (My call: the core is somewhere to travel to,
+  104 jumps with the first drive.)
+- **What each drive reaches**, by design and checked by the tool:
+
+  | Drive | Range | Reaches |
+  |---|---|---|
+  | I | 3 ly | the home galaxy's disc (94% of all stars), neither companion |
+  | II | 6 ly | the nearer companion ("the Cloud") across a thin stream, the gaps in the disc's rim |
+  | III | 12 ly | every star: the far companion ("the Ember"), the halo and its globular clusters |
+
+  The companions' names are only in the tools and docs so far; the map does
+  not label them.
+- **The map goes from the whole galaxy to single stars.** Its light is a
+  picture made from the same table (one smooth ramp of colour, soft: deep
+  blue where stars are thin, pale in the arms, warm at the core), so it is
+  always a true picture of where the stars are. Over it are the stars
+  themselves: all of them when few enough are in view, otherwise the ones the
+  game shows first (a fixed order by seed), so more come out as you close in.
+  The first time the map opens (and after every jump) it starts on the whole
+  galaxy and dives to where you are. G goes out to the whole galaxy and back;
+  a click from far out goes in to that spot; a corner map shows where you
+  are looking. Close in it is the map as before: pick a star, see its card,
+  jump.
+- **The Atlas is asked for names by runs of seeds** (`GET /atlas?ranges=a-b,c-d`:
+  the game says which seeds are in view, `galaxyRanges`), not by grid cells.
+  `?cells=` still answers, for pages loaded before the change.
+
+## The galaxy (the first layout, replaced)
 
 A 1000 × 1000 grid of cells, one system per cell (two cells left over). The
 seed is the cell:

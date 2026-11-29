@@ -323,7 +323,7 @@ Everything you can own, and nothing else:
 |---|---|---|---|
 | **Ship** | Fuel tank | 3 | stock 160; then 1.5x / 2.2x / 3x: the moon comfortably, then the near planets, then anywhere (see *Tuning*) |
 | | Cargo bay | 3 | +100 items in the hold and one more cow stall |
-| | **Star drive** | 3 | the jump, to any star 3 ly away; then 6 / 12 ly. Kept after a jump; each jump burns 40 fuel and a crystal |
+| | **Star drive** | 3 | the jump, to any star 3 ly away: enough for the whole home galaxy. II (6 ly) crosses to the nearer companion galaxy, III (12 ly) reaches every star there is. Kept after a jump; each jump burns 40 fuel and a crystal |
 | **Suit** | Seals | 3 | suit time 2x / 3x / 4x |
 | | Pack | 3 | carries 40 items stock, then 70 / 100 / 140 |
 | | Jetpack cell | 3 | +40% jetpack fuel each |

@@ -80,11 +80,15 @@ flowchart TD
   build nothing (`planLineup`); `previewSystem(seed)` runs only those, so the
   galaxy map can describe any star (name, colour, planet kinds, moons) in
   about half a microsecond and always agree with the built system.
-- **Galaxy** — [galaxy.cpp](../../src/world/galaxy.cpp): a 1000 × 1000 grid
-  where a system's seed is its cell (seed 1 at the centre, 500, 500), each
-  star jittered inside its cell from its seed, and the distance between
-  stars the star drive's range is measured in. Nothing about it is stored;
-  it never reaches the physics (one system is loaded at a time). See
+- **Galaxy** — [galaxy.cpp](../../src/world/galaxy.cpp): where each of the
+  999,998 systems sits on the galaxy map (1,200 light years across: a barred
+  spiral and two companions). The shape is a baked table of stars per
+  4-light-year cell ([galaxy_table.inc](../../src/world/galaxy_table.inc), made
+  by `tools/galaxy_build.sh`); stars are numbered cell by cell and spread
+  evenly inside their cell, so seed → place is a lookup, and "the stars in
+  this part of the map" is a walk over cells. Nothing about it is stored,
+  and it never reaches the physics (one system is loaded at a time). The
+  star drive's range is the distance between two stars here. See
   [universe.md](../universe.md).
 - **Seed** — chosen by the host page: `?seed=N` in the URL, else the seed of
   the saved game (`visitor:save`), else the universe's first (1). Published as

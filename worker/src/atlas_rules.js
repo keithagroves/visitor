@@ -10,10 +10,30 @@ export const MAX_BODY = 15;                     // a system has at most 10 bodie
 export const SEEDS = 999998;
 export const SIZE = 1000;
 
-// A system's cell on the map: src/world/galaxy.cpp, the same formula.
+// (From the first map, a square grid where a system's seed was its cell. The
+// galaxy map asks by runs of seeds now, parseRanges; this still fills the
+// table's cx, cy and answers ?cells= for pages loaded before the change.)
 export function cellOf(seed) {
     const index = (seed - 1 + 500500) % 1000000;
     return { x: index % SIZE, y: Math.floor(index / SIZE) };
+}
+
+// "a-b,c-d,...": runs of seeds (what the map asks names for: the stars it is
+// showing). At most 64 runs, 400,000 seeds in all; null if it is not that.
+export function parseRanges(text) {
+    const parts = String(text || '').split(',');
+    if (!parts.length || parts.length > 64) return null;
+    const out = [];
+    let total = 0;
+    for (const p of parts) {
+        const m = /^(\d{1,7})-(\d{1,7})$/.exec(p);
+        if (!m) return null;
+        const a = +m[1], b = +m[2];
+        if (a < 1 || b > SEEDS || b < a) return null;
+        total += b - a + 1;
+        out.push([a, b]);
+    }
+    return total <= 400000 ? out : null;
 }
 
 // A name, tidied: one space between words, none at the ends.

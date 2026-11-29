@@ -444,14 +444,25 @@
         #galaxy { position: fixed; inset: 0; z-index: 90; display: none; background: #04060c; touch-action: none;
                   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e8eef5; user-select: none; }
         #galaxy.open { display: block; }
-        #galaxy canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
-        #galaxy canvas.drag { cursor: grabbing; }
+        #gx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+        /* A little dark behind the words at the top and bottom, whatever is under them. */
+        #galaxy::before, #galaxy::after { content: ''; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; }
+        #galaxy::before { top: 0; height: 96px; background: linear-gradient(rgba(4, 6, 12, 0.78), rgba(4, 6, 12, 0)); }
+        #galaxy::after { bottom: 0; height: 54px; background: linear-gradient(rgba(4, 6, 12, 0), rgba(4, 6, 12, 0.7)); }
+        .gx-head, .gx-card, .gx-keys, #gx-mini { z-index: 2; }
+        #gx-canvas.drag { cursor: grabbing; }
         .gx-head { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: flex-start; gap: 14px; pointer-events: none; }
         .gx-title { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; color: #8fffe0; }
         .gx-sub { margin-top: 3px; font-size: 13px; color: #cfe3f5; }
         .gx-stats { margin-top: 3px; font-size: 11.5px; color: rgba(159, 179, 200, 0.85); font-family: 'SFMono-Regular', Menlo, Consolas, monospace; }
-        #gx-close { pointer-events: auto; margin-left: auto; font: inherit; font-size: 20px; line-height: 1; width: 34px; height: 34px;
-                    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.06); color: #e8eef5; cursor: pointer; }
+        #gx-whole { pointer-events: auto; margin-left: auto; font: inherit; font-size: 12px; font-weight: 600; height: 34px; padding: 0 12px;
+                    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(9, 13, 21, 0.6); color: #cfe3f5; cursor: pointer; }
+        #gx-whole .k { margin-left: 5px; font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; color: rgba(159, 179, 200, 0.8); }
+        body.touch #gx-whole .k { display: none; }
+        #gx-mini { position: absolute; top: 60px; right: 16px; width: 136px; height: 136px; display: none; cursor: pointer;
+                   border-radius: 10px; border: 1px solid rgba(140, 200, 255, 0.22); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
+        #gx-close { pointer-events: auto; font: inherit; font-size: 20px; line-height: 1; width: 34px; height: 34px;
+                    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(9, 13, 21, 0.6); color: #e8eef5; cursor: pointer; }
         .gx-card { position: absolute; right: 16px; bottom: 16px; width: min(320px, calc(100vw - 32px)); padding: 14px 16px 14px;
                    background: rgba(9, 13, 21, 0.9); border: 1px solid rgba(140, 200, 255, 0.20); border-radius: 12px;
                    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45); display: none; }
@@ -474,6 +485,7 @@
         .gx-keys b { color: #cfe3f5; font-weight: 600; }
         body.touch .gx-keys { display: none; }
         @media (max-height: 520px) {
+            #gx-mini { width: 92px; height: 92px; top: 54px; }
             .gx-card { width: min(270px, calc(100vw - 32px)); padding: 10px 12px; bottom: 10px; right: 10px; }
             .gx-name b { font-size: 16px; }
             .gx-worlds { margin: 6px 0 0; }
@@ -990,8 +1002,10 @@
                 <div class="gx-sub" id="gx-sub"></div>
                 <div class="gx-stats" id="gx-stats"></div>
             </div>
+            <button id="gx-whole" type="button">Whole galaxy <span class="k">G</span></button>
             <button id="gx-close" type="button" aria-label="Close">&times;</button>
         </div>
+        <canvas id="gx-mini" aria-label="The whole galaxy"></canvas>
         <div class="gx-card" id="gx-card">
             <div class="gx-name"><b id="gx-name"></b><span id="gx-gen"></span></div>
             <div class="gx-kind" id="gx-kind"></div>
@@ -1000,7 +1014,7 @@
             <button id="gx-jump" type="button">Jump</button>
             <div class="gx-why" id="gx-why"></div>
         </div>
-        <div class="gx-keys"><b>Drag</b> pan &nbsp; <b>Wheel</b> zoom &nbsp; <b>Click</b> a star &nbsp; <b>H</b> back here &nbsp; <b>J</b> / <b>Esc</b> close</div>
+        <div class="gx-keys"><b>Drag</b> pan &nbsp; <b>Wheel</b> zoom &nbsp; <b>Click</b> a star &nbsp; <b>G</b> whole galaxy &nbsp; <b>H</b> back here &nbsp; <b>J</b> / <b>Esc</b> close</div>
     </div>
 
     <!-- Naming a world you have charted (N). -->
@@ -2859,8 +2873,9 @@
         })();
 
         // ---- The galaxy (docs/universe.md) -----------------------------------
-        // A 1000 x 1000 grid of stars where a system's seed is its cell
-        // (src/world/galaxy.cpp). Three things live here:
+        // 999,998 star systems laid out as a galaxy: a barred spiral and two
+        // companions (src/world/galaxy.cpp places every seed). Three things
+        // live here:
         //   - the MEMORY of the systems you have been to (localStorage
         //     'visitor:systems', by seed): what you charted there, the posts'
         //     stock, and the names you gave. The game hands it each system's
@@ -2869,13 +2884,15 @@
         //     ones keep only the charted bits and the names.
         //   - the ATLAS: everyone's names, online (worker/src/index.js: Atlas).
         //     First name wins; only the namer may rename, within a day.
-        //   - the MAP (J): the stars around you, which ones the drive reaches,
-        //     where you have been, and the Jump button (Module._galaxyJump).
+        //   - the MAP (J): from the whole galaxy down to the stars around you,
+        //     which ones the drive reaches, where you have been, and the Jump
+        //     button (Module._galaxyJump).
         window.galaxy = (function () {
-            var SIZE = 1000, MEM_KEY = 'visitor:systems', MEM_CAP = 300;
+            var MEM_KEY = 'visitor:systems', MEM_CAP = 300;
             var KIND_COL = ['#7fcf72', '#e0a35c', '#bfe0f0', '#e2683c', '#3fae6a', '#c78bff', '#a89f94'];
             var KIND_NAME = ['Temperate', 'Desert', 'Ice', 'Volcanic', 'Jungle', 'Exotic', 'Barren'];
             var STAR_COL = ['#ffd66e', '#ffa45a', '#d4e4ff', '#ff7a5c'];
+            var STAR_FAR = ['#fff0c4', '#ffd2ac', '#eaf1ff', '#ffb3a4'];   // the same, as starlight from far off
             var STAR_NAME = ['Yellow star', 'Orange star', 'White star', 'Red star'];
             function M() { return window.Module; }
             function ready() { var m = M(); return m && typeof m._galaxyState === 'function'; }
@@ -2961,7 +2978,7 @@
                     return v;
                 }
                 var key = ident('visitor:atlas-key'), pub = ident('visitor:atlas-id').slice(0, 16);
-                var region = {}, regionAt = {};    // chunk "cx,cy" (32 cells) -> { seed: { body: {n, by, o} } }
+                var known = {}, askedAt = {}, asked = 0;    // names by seed: { body: {n, by, o} }; when each run of seeds was asked for
                 function live() { return !!(window.net && window.net.online && window.net.online()); }
                 function url(q) {
                     var u = new URL(window.net.base().replace(/^ws/, 'http'));
@@ -3015,38 +3032,24 @@
                     },
                     clear: function (seed, b, admin) { return post({ clear: 1, seed: seed >>> 0, b: b, admin: admin || '', key: key }); },
                     isMine: function (o) { return o === pub; },
-                    // Names in the cells around (x, y), for the map: fetched by
-                    // 32-cell chunk, kept a couple of minutes.
-                    region: function (x0, y0, x1, y1, then) {
-                        if (!live()) return;
+                    // Names for the stars in view, for the map: asked for by
+                    // the runs of seeds the game says are there (galaxyRanges),
+                    // and kept a couple of minutes.
+                    region: function (ranges, then) {
+                        if (!live() || !ranges) return;
                         var now = Date.now();
-                        for (var cy = Math.floor(y0 / 32); cy <= Math.floor(y1 / 32); cy++) {
-                            for (var cx = Math.floor(x0 / 32); cx <= Math.floor(x1 / 32); cx++) {
-                                var k = cx + ',' + cy;
-                                if (regionAt[k] && now - regionAt[k] < 120000) continue;
-                                regionAt[k] = now;
-                                (function (k, cx, cy) {
-                                    get('?cells=' + cx * 32 + ',' + cy * 32 + ',' + (cx * 32 + 31) + ',' + (cy * 32 + 31)).then(function (d) {
-                                        if (!d || !Array.isArray(d.names)) { delete regionAt[k]; return; }
-                                        var m = {};
-                                        d.names.forEach(function (r) { (m[r.s] = m[r.s] || {})[r.b] = { n: r.n, by: r.by, o: r.o }; });
-                                        region[k] = m;
-                                        if (then) then();
-                                    });
-                                })(k, cx, cy);
-                            }
-                        }
+                        if (askedAt[ranges] && now - askedAt[ranges] < 120000) return;
+                        if (++asked > 300) { askedAt = {}; asked = 0; }
+                        askedAt[ranges] = now;
+                        get('?ranges=' + ranges).then(function (d) {
+                            if (!d || !Array.isArray(d.names)) { delete askedAt[ranges]; return; }
+                            d.names.forEach(function (r) { (known[r.s] = known[r.s] || {})[r.b] = { n: r.n, by: r.by, o: r.o }; });
+                            if (then) then();
+                        });
                     },
-                    namesOf: function (seed) {
-                        var x = (seed - 1 + 500500) % 1000000;    // galaxy.cpp: the cell's index
-                        var k = Math.floor((x % SIZE) / 32) + ',' + Math.floor(Math.floor(x / SIZE) / 32);
-                        return (region[k] && region[k][seed]) || null;
-                    },
-                    // A name just given (a transmission): drop the chunk so it is fetched again.
-                    heard: function (seed) {
-                        var x = (seed - 1 + 500500) % 1000000;
-                        delete regionAt[Math.floor((x % SIZE) / 32) + ',' + Math.floor(Math.floor(x / SIZE) / 32)];
-                    }
+                    namesOf: function (seed) { return known[seed] || null; },
+                    // A name just given (a transmission): ask again.
+                    heard: function () { askedAt = {}; }
                 };
                 return api;
             })();
@@ -3124,44 +3127,133 @@
             nb.input.addEventListener('keyup', function (e) { e.stopPropagation(); });
 
             // ---- The map -------------------------------------------------------
+            // One view, from the whole galaxy down to a handful of stars, in
+            // three layers: the galaxy's LIGHT (a picture made once from the
+            // game's table of stars per cell), the STARS in view (asked of the
+            // game whenever the view moves: every one of them when they are few
+            // enough, else the ones it shows first, so the far view is a
+            // sample of the real stars and more come out as you close in), and
+            // the MARKS (you, where you have been, names, the drive's reach).
+            // Close in, with every star in view shown, a star can be picked.
             var el = document.getElementById('galaxy'), cv = document.getElementById('gx-canvas'), ctx = cv.getContext('2d');
-            var isOpen = false, st = null, sel = 0, hover = 0, dirty = false;
-            var view = { cx: 500, cy: 500, scale: 40 };
-            var chunks = {};                 // "cx,cy" (16 cells) -> [stars]; a star: {seed, x, y, cls, pl, mo, kinds, name}
-            var bySeed = {};
-            function chunk(cx, cy) {
-                var k = cx + ',' + cy;
-                if (chunks[k]) return chunks[k];
-                if (cx < 0 || cy < 0 || cx * 16 >= SIZE || cy * 16 >= SIZE) return (chunks[k] = []);
-                var txt = M().ccall('galaxyCells', 'string', ['number', 'number', 'number', 'number'],
-                                    [cx * 16, cy * 16, cx * 16 + 15, cy * 16 + 15]);
-                var out = [];
-                txt.split(';').forEach(function (r) {
-                    if (!r) return;
-                    var f = r.split(',');
-                    var s = { seed: +f[0], x: +f[1], y: +f[2], cls: +f[3], pl: +f[4], mo: +f[5], kinds: f[6], name: f[7] };
-                    out.push(s);
-                    bySeed[s.seed] = s;
-                });
-                return (chunks[k] = out);
-            }
-            function starOf(seed) {
-                if (bySeed[seed]) return bySeed[seed];
-                var x = (seed - 1 + 500500) % 1000000;
-                chunk(Math.floor((x % SIZE) / 16), Math.floor(Math.floor(x / SIZE) / 16));
-                return bySeed[seed] || null;
-            }
-            function dist(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
+            var mini = document.getElementById('gx-mini'), mctx = mini.getContext('2d');
+            var isOpen = false, st = null, sel = 0, hover = 0, dirty = false, shownOnce = false;
+            var MAP = 1200;                  // light years across (galaxyState says)
+            var view = { cx: 600, cy: 600, scale: 40 };
+            var PICK = 12, PICK_MOST = 6000; // stars can be picked from this many px a light year, with no more than this many in view
+            var pts = new Float32Array(0), ptsN = 0, ptsCut = 1, ptsKey = '';
+            var info = {};                   // seed -> {seed, x, y, cls, pl, mo, kinds, name}, asked for one at a time
+            var glow = null;                 // the galaxy's light: a canvas over the whole map
+            var anim = null;                 // the view on its way somewhere
             function W() { return cv.clientWidth; }
             function H() { return cv.clientHeight; }
             function toScreen(x, y) { return [(x - view.cx) * view.scale + W() / 2, (y - view.cy) * view.scale + H() / 2]; }
-            function toCells(px, py) { return [(px - W() / 2) / view.scale + view.cx, (py - H() / 2) / view.scale + view.cy]; }
+            function toLy(px, py) { return [(px - W() / 2) / view.scale + view.cx, (py - H() / 2) / view.scale + view.cy]; }
             function redraw() { if (!dirty) { dirty = true; requestAnimationFrame(draw); } }
+            function fit() { return Math.min(W() || window.innerWidth, H() || window.innerHeight) / (MAP * 1.03); }
             function clampView() {
-                view.scale = Math.max(12, Math.min(110, view.scale));
-                view.cx = Math.max(0, Math.min(SIZE, view.cx));
-                view.cy = Math.max(0, Math.min(SIZE, view.cy));
+                view.scale = Math.max(fit() * 0.8, Math.min(110, view.scale));
+                view.cx = Math.max(0, Math.min(MAP, view.cx));
+                view.cy = Math.max(0, Math.min(MAP, view.cy));
             }
+            function starOf(seed) {
+                if (info[seed]) return info[seed];
+                var f = M().ccall('galaxyStar', 'string', ['number'], [seed]).split(',');
+                if (f.length < 8) return null;
+                return (info[seed] = { seed: +f[0], x: +f[1], y: +f[2], cls: +f[3], pl: +f[4], mo: +f[5], kinds: f[6], name: f[7] });
+            }
+            function dist(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
+            function pickable() { return view.scale >= PICK && ptsCut >= 1 && ptsN <= PICK_MOST; }
+            // Where the map opens: on you, with the drive's reach in view.
+            function homeView() {
+                var span = Math.max(st.range, 3) * 2 + 3;
+                return { cx: st.px, cy: st.py, scale: Math.min(W() || window.innerWidth, H() || window.innerHeight) / span };
+            }
+
+            // The galaxy's light. The table is softened and put through one
+            // smooth ramp of colour: deep blue where the stars are thin, pale
+            // in the arms, warm at the core. (tools/galaxy_gen.py draws its
+            // preview the same way.)
+            var RAMP = [[0.00, 12, 18, 44], [0.07, 12, 18, 44], [0.22, 30, 46, 104], [0.42, 70, 100, 176],
+                        [0.62, 138, 166, 226], [0.80, 214, 222, 244], [0.92, 250, 238, 214], [1.00, 255, 232, 180]];
+            function makeGlow(counts, n, cell) {
+                var d = new Float32Array(n * n), t = new Float32Array(n * n), i, x, y, k, v;
+                for (i = 0; i < n * n; i++) d[i] = counts[i] / (cell * cell);
+                var K = [], sum = 0;
+                for (k = -3; k <= 3; k++) { K.push(Math.exp(-(k / 1.1) * (k / 1.1))); sum += K[k + 3]; }
+                for (y = 0; y < n; y++) for (x = 0; x < n; x++) {
+                    for (v = 0, k = -3; k <= 3; k++) v += d[y * n + Math.min(n - 1, Math.max(0, x + k))] * K[k + 3];
+                    t[y * n + x] = v / sum;
+                }
+                for (y = 0; y < n; y++) for (x = 0; x < n; x++) {
+                    for (v = 0, k = -3; k <= 3; k++) v += t[Math.min(n - 1, Math.max(0, y + k)) * n + x] * K[k + 3];
+                    d[y * n + x] = v / sum;
+                }
+                // Twice the table's size, interpolated, so that it scales up softly.
+                var G = 2, w = n * G, c = document.createElement('canvas');
+                c.width = c.height = w;
+                var g = c.getContext('2d'), img = g.createImageData(w, w), px = img.data, top = Math.log(1 + 2 * 15.6);
+                for (y = 0; y < w; y++) for (x = 0; x < w; x++) {
+                    var fx = Math.max(0, Math.min(n - 1.001, (x + 0.5) / G - 0.5)), fy = Math.max(0, Math.min(n - 1.001, (y + 0.5) / G - 0.5));
+                    var x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
+                    var val = (d[y0 * n + x0] * (1 - ax) + d[y0 * n + x0 + 1] * ax) * (1 - ay) +
+                              (d[(y0 + 1) * n + x0] * (1 - ax) + d[(y0 + 1) * n + x0 + 1] * ax) * ay;
+                    // (The halo is too thin to glow: it is only its stars.)
+                    var u = Math.min(1, Math.log(1 + 2 * Math.max(0, val - 0.07)) / top), s = 1;
+                    while (s < RAMP.length - 1 && RAMP[s][0] < u) s++;
+                    var a = RAMP[s - 1], b = RAMP[s], f = (u - a[0]) / (b[0] - a[0]), o = (y * w + x) * 4;
+                    px[o] = a[1] + (b[1] - a[1]) * f;
+                    px[o + 1] = a[2] + (b[2] - a[2]) * f;
+                    px[o + 2] = a[3] + (b[3] - a[3]) * f;
+                    px[o + 3] = 255 * Math.min(1, u / 0.07);       // it fades into the dark, with no edge
+                }
+                g.putImageData(img, 0, 0);
+                return c;
+            }
+            function drawGlow(c2, alpha, x0, y0, x1, y1, toPx) {
+                // Only the part in view, with a little to spare.
+                var k = glow.width / MAP;
+                var sx0 = Math.max(0, Math.floor(x0 * k) - 2), sy0 = Math.max(0, Math.floor(y0 * k) - 2);
+                var sx1 = Math.min(glow.width, Math.ceil(x1 * k) + 2), sy1 = Math.min(glow.height, Math.ceil(y1 * k) + 2);
+                if (sx1 <= sx0 || sy1 <= sy0) return;
+                var p0 = toPx(sx0 / k, sy0 / k), p1 = toPx(sx1 / k, sy1 / k);
+                c2.globalAlpha = alpha;
+                c2.imageSmoothingEnabled = true;
+                c2.imageSmoothingQuality = 'high';
+                c2.drawImage(glow, sx0, sy0, sx1 - sx0, sy1 - sy0, p0[0], p0[1], p1[0] - p0[0], p1[1] - p0[1]);
+                c2.globalAlpha = 1;
+            }
+
+            // The stars in view, from the game (-> api.stars), when the view has moved.
+            function askStars() {
+                var a = toLy(-24, -24), b = toLy(W() + 24, H() + 24);
+                var key = a[0].toFixed(2) + ',' + a[1].toFixed(2) + ',' + b[0].toFixed(2) + ',' + b[1].toFixed(2);
+                if (key === ptsKey) return;
+                ptsKey = key;
+                M()._galaxyQuery(a[0], a[1], b[0], b[1], Math.round(Math.max(6000, Math.min(16000, W() * H() / 70))));
+            }
+
+            // The view on its way somewhere. The closer-in end's centre keeps a
+            // straight path across the screen, so what you are heading for (or
+            // leaving) stays in sight the whole way.
+            function animTo(to, ms, hold) {
+                anim = { a: { cx: view.cx, cy: view.cy, s: view.scale }, b: { cx: to.cx, cy: to.cy, s: to.scale },
+                         t0: performance.now() + (hold || 0), ms: ms };
+                redraw();
+            }
+            function stepAnim() {
+                var t = (performance.now() - anim.t0) / anim.ms;
+                if (t < 0) { redraw(); return; }
+                var e = t >= 1 ? 1 : (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+                var a = anim.a, b = anim.b, near = b.s >= a.s ? b : a;
+                var s = Math.exp(Math.log(a.s) + (Math.log(b.s) - Math.log(a.s)) * e);
+                var pax = (near.cx - a.cx) * a.s, pay = (near.cy - a.cy) * a.s, pbx = (near.cx - b.cx) * b.s, pby = (near.cy - b.cy) * b.s;
+                view.scale = s;
+                view.cx = near.cx - (pax + (pbx - pax) * e) / s;
+                view.cy = near.cy - (pay + (pby - pay) * e) / s;
+                if (t >= 1) { anim = null; fetchNames(); } else redraw();
+            }
+
             function label(text, x, y, color, bold) {
                 ctx.font = (bold ? '600 ' : '') + '11px SFMono-Regular, Menlo, Consolas, monospace';
                 ctx.textAlign = 'center';
@@ -3170,82 +3262,119 @@
                 ctx.fillStyle = color;
                 ctx.fillText(text, x, y);
             }
+            function ring(x, y, r, color, width) {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = width;
+                ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+            }
             function draw() {
                 dirty = false;
                 if (!isOpen) return;
+                if (anim) stepAnim();
                 var dpr = window.devicePixelRatio || 1, w = W(), h = H();
                 if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
                     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
                 }
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                var g = ctx.createRadialGradient(w / 2, h * 0.55, 0, w / 2, h * 0.55, Math.max(w, h) * 0.75);
-                g.addColorStop(0, '#0b1222'); g.addColorStop(1, '#03050a');
-                ctx.fillStyle = g;
+                ctx.fillStyle = '#04060c';
                 ctx.fillRect(0, 0, w, h);
                 if (!st) return;
-                var me = { x: st.px, y: st.py }, range = st.range, s = view.scale;
+                var me = { x: st.px, y: st.py }, range = st.range, s = view.scale, i;
+                var a = toLy(0, 0), b = toLy(w, h);
+                // The light: full from far out, no more than a tint close in
+                // (there the stars are the picture, and a bright ground would
+                // drown them).
+                if (glow) {
+                    var near = Math.max(0, Math.min(1, Math.log(s / 1.1) / Math.log(13 / 1.1)));
+                    drawGlow(ctx, 1 - 0.82 * near * near * (3 - 2 * near), Math.max(0, a[0]), Math.max(0, a[1]), Math.min(MAP, b[0]), Math.min(MAP, b[1]), toScreen);
+                }
+                askStars();
+                var mc = toScreen(me.x, me.y), close = pickable(), labels = [];
                 // The drive's reach.
-                if (range > 0) {
-                    var c = toScreen(me.x, me.y);
+                if (range > 0 && range * s >= 9) {
                     ctx.beginPath();
-                    ctx.arc(c[0], c[1], range * s, 0, Math.PI * 2);
+                    ctx.arc(mc[0], mc[1], range * s, 0, Math.PI * 2);
                     ctx.fillStyle = 'rgba(120, 255, 220, 0.045)';
                     ctx.fill();
                     ctx.setLineDash([5, 6]);
-                    ctx.strokeStyle = 'rgba(120, 255, 220, 0.45)';
+                    ctx.strokeStyle = 'rgba(120, 255, 220, 0.5)';
                     ctx.lineWidth = 1;
                     ctx.stroke();
                     ctx.setLineDash([]);
-                    label(range + ' ly', c[0], c[1] - range * s - 6, 'rgba(143, 255, 224, 0.75)');
+                    if (range * s >= 40) label(range + ' ly', mc[0], mc[1] - range * s - 6, 'rgba(143, 255, 224, 0.8)');
                 }
-                // The stars on screen, a chunk at a time; ones not worked out
-                // yet are worked out a few at a time (each is a preview).
-                var a = toCells(0, 0), b = toCells(w, h), t0 = performance.now(), more = false;
-                var kx0 = Math.floor(a[0] / 16), ky0 = Math.floor(a[1] / 16), kx1 = Math.floor(b[0] / 16), ky1 = Math.floor(b[1] / 16);
-                var labels = [];
-                for (var ky = ky0; ky <= ky1; ky++) {
-                    for (var kx = kx0; kx <= kx1; kx++) {
-                        var key = kx + ',' + ky;
-                        if (!chunks[key] && performance.now() - t0 > 14) { more = true; continue; }
-                        var list = chunk(kx, ky);
-                        for (var i = 0; i < list.length; i++) {
-                            var q = list[i], p = toScreen(q.x, q.y);
-                            if (p[0] < -20 || p[1] < -20 || p[0] > w + 20 || p[1] > h + 20) continue;
-                            var d = dist(q, me), inRange = range > 0 && d <= range + 1e-4, isHere = q.seed === st.seed;
-                            var been = !!mem[String(q.seed)], names = namesIn(q.seed), named = Object.keys(names).length > 0;
-                            var alpha = range > 0 ? (inRange || isHere ? 1 : 0.32) : 0.7;
-                            var r = (0.9 + q.pl * 0.22) * Math.max(0.7, Math.min(1.7, s / 34));
-                            if (alpha > 0.9 && s > 20) {
-                                ctx.globalAlpha = 0.18;
-                                ctx.fillStyle = STAR_COL[q.cls];
-                                ctx.beginPath(); ctx.arc(p[0], p[1], r * 3.2, 0, Math.PI * 2); ctx.fill();
-                            }
-                            ctx.globalAlpha = alpha;
-                            ctx.fillStyle = STAR_COL[q.cls];
-                            ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fill();
-                            ctx.globalAlpha = 1;
-                            if (been && !isHere) {
-                                ctx.strokeStyle = 'rgba(120, 255, 220, 0.8)';
-                                ctx.lineWidth = 1.2;
-                                ctx.beginPath(); ctx.arc(p[0], p[1], r + 3.5, 0, Math.PI * 2); ctx.stroke();
-                            }
-                            if (named) {
-                                ctx.fillStyle = '#ffd66e';
-                                ctx.beginPath(); ctx.moveTo(p[0] + r + 4, p[1] - r - 5); ctx.lineTo(p[0] + r + 6.5, p[1] - r - 2.5);
-                                ctx.lineTo(p[0] + r + 4, p[1] - r); ctx.lineTo(p[0] + r + 1.5, p[1] - r - 2.5); ctx.fill();
-                            }
-                            if (isHere || q.seed === sel || q.seed === hover || ((been || named) && s >= 26) || (inRange && s >= 40)) {
-                                var nm = names[0] ? names[0].n : q.name;
-                                labels.push([nm, p[0], p[1] + r + 14, isHere ? '#8fffe0' : (names[0] ? '#ffd66e' : (alpha > 0.9 ? '#dfeaf6' : 'rgba(190,208,228,0.6)')), isHere || q.seed === sel]);
-                            }
-                            if (isHere || q.seed === sel) {
-                                ctx.strokeStyle = isHere ? '#8fffe0' : '#ffffff';
-                                ctx.lineWidth = 1.6;
-                                ctx.beginPath(); ctx.arc(p[0], p[1], r + 7, 0, Math.PI * 2); ctx.stroke();
+                if (!close) {
+                    // Far out: a point a star, batched by colour and brightness.
+                    var size = 1 + Math.min(1.7, s / 5), buckets = [];
+                    for (i = 0; i < 16; i++) buckets.push([]);
+                    for (i = 0; i < ptsN; i++) {
+                        var lvl = 3 - Math.min(3, Math.floor(pts[i * 5 + 4] * 4));
+                        buckets[(pts[i * 5 + 3] & 3) * 4 + lvl].push((pts[i * 5] - view.cx) * s + w / 2, (pts[i * 5 + 1] - view.cy) * s + h / 2);
+                    }
+                    for (i = 0; i < 16; i++) {
+                        var list = buckets[i], lv = i & 3, sz = size + (lv === 3 ? 0.6 : 0);
+                        if (!list.length) continue;
+                        ctx.globalAlpha = [0.30, 0.48, 0.72, 1][lv];
+                        ctx.fillStyle = STAR_FAR[i >> 2];
+                        ctx.beginPath();
+                        for (var j = 0; j < list.length; j += 2) ctx.rect(list[j] - sz / 2, list[j + 1] - sz / 2, sz, sz);
+                        ctx.fill();
+                    }
+                    ctx.globalAlpha = 1;
+                    // Where you have been, and what you have named.
+                    for (var k in mem) {
+                        if (+k === st.seed) continue;
+                        var q0 = starOf(+k);
+                        if (!q0 || q0.x < a[0] || q0.x > b[0] || q0.y < a[1] || q0.y > b[1]) continue;
+                        var p0 = toScreen(q0.x, q0.y), gold = mem[k].names && Object.keys(mem[k].names).length;
+                        ring(p0[0], p0[1], 3.5, gold ? '#ffd66e' : 'rgba(120, 255, 220, 0.9)', 1.3);
+                    }
+                    if (sel) {
+                        var qs = starOf(sel), ps = qs && toScreen(qs.x, qs.y);
+                        if (ps) { ring(ps[0], ps[1], 6, '#ffffff', 1.5); labels.push([qs.name, ps[0], ps[1] + 19, '#ffffff', true]); }
+                    }
+                } else {
+                    // Close in: every star, with its marks and (some of) their names.
+                    for (i = 0; i < ptsN; i++) {
+                        var seed = pts[i * 5 + 2], meta = pts[i * 5 + 3], q = { x: pts[i * 5], y: pts[i * 5 + 1] };
+                        var p = [(q.x - view.cx) * s + w / 2, (q.y - view.cy) * s + h / 2];
+                        if (p[0] < -20 || p[1] < -20 || p[0] > w + 20 || p[1] > h + 20) continue;
+                        var cls = meta & 3, pl = 4 + ((meta >> 2) & 3);
+                        var d = dist(q, me), inRange = range > 0 && d <= range + 1e-4, isHere = seed === st.seed;
+                        var e = mem[seed], been = !!e;
+                        var names = (e && e.names) || isHere || atlas.namesOf(seed) ? namesIn(seed) : null;
+                        var named = !!names && Object.keys(names).length > 0;
+                        var alpha = range > 0 ? (inRange || isHere ? 1 : 0.4) : 0.75;
+                        var r = (0.9 + pl * 0.22) * Math.max(0.7, Math.min(1.7, s / 34));
+                        if (alpha > 0.9 && s > 20) {
+                            ctx.globalAlpha = 0.18;
+                            ctx.fillStyle = STAR_COL[cls];
+                            ctx.beginPath(); ctx.arc(p[0], p[1], r * 3.2, 0, Math.PI * 2); ctx.fill();
+                        }
+                        ctx.globalAlpha = alpha;
+                        ctx.fillStyle = STAR_COL[cls];
+                        ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fill();
+                        ctx.globalAlpha = 1;
+                        if (been && !isHere) ring(p[0], p[1], r + 3.5, 'rgba(120, 255, 220, 0.8)', 1.2);
+                        if (named) {
+                            ctx.fillStyle = '#ffd66e';
+                            ctx.beginPath(); ctx.moveTo(p[0] + r + 4, p[1] - r - 5); ctx.lineTo(p[0] + r + 6.5, p[1] - r - 2.5);
+                            ctx.lineTo(p[0] + r + 4, p[1] - r); ctx.lineTo(p[0] + r + 1.5, p[1] - r - 2.5); ctx.fill();
+                        }
+                        if (seed === sel || seed === hover || ((been || named) && s >= 26) || (inRange && s >= 40)) {
+                            if (!isHere) {
+                                var nm = named && names[0] ? names[0].n : starOf(seed).name;
+                                labels.push([nm, p[0], p[1] + r + 14, named && names[0] ? '#ffd66e' : (alpha > 0.9 ? '#dfeaf6' : 'rgba(190,208,228,0.7)'), seed === sel]);
                             }
                         }
+                        if (seed === sel && !isHere) ring(p[0], p[1], r + 7, '#ffffff', 1.6);
                     }
                 }
+                // You are here, at every distance.
+                var mine = namesIn(st.seed), meStar = starOf(st.seed);
+                ring(mc[0], mc[1], close ? 9 : 6, '#8fffe0', 1.7);
+                if (!close) { ctx.fillStyle = '#8fffe0'; ctx.beginPath(); ctx.arc(mc[0], mc[1], 2, 0, Math.PI * 2); ctx.fill(); }
+                labels.unshift([mine[0] ? mine[0].n : (meStar ? meStar.name : 'You'), mc[0], mc[1] + (close ? 24 : 19), '#8fffe0', true]);
                 // Labels, the important ones first (where you are, the one
                 // picked); one that would overlap a label already placed is
                 // left out.
@@ -3261,17 +3390,36 @@
                     placed.push(box);
                     label(l[0], l[1], l[2], l[3], l[4]);
                 });
-                if (more) redraw();
+                drawMini();
+            }
+            // The whole galaxy in the corner, with where you are looking and
+            // where you are. Not when the main view shows it all anyway.
+            function drawMini() {
+                var show = !!glow && view.scale > fit() * 2.4;
+                mini.style.display = show ? 'block' : 'none';
+                if (!show) return;
+                var m = mini.clientWidth, dpr = window.devicePixelRatio || 1;
+                if (mini.width !== Math.round(m * dpr)) mini.width = mini.height = Math.round(m * dpr);
+                mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                mctx.fillStyle = '#04060c';
+                mctx.fillRect(0, 0, m, m);
+                var k = m / MAP;
+                drawGlow(mctx, 1, 0, 0, MAP, MAP, function (x, y) { return [x * k, y * k]; });
+                var a = toLy(0, 0), b = toLy(W(), H());
+                var vw = Math.max(7, (b[0] - a[0]) * k), vh = Math.max(7, (b[1] - a[1]) * k);
+                mctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+                mctx.lineWidth = 1;
+                mctx.strokeRect(view.cx * k - vw / 2 + 0.5, view.cy * k - vh / 2 + 0.5, vw, vh);
+                mctx.fillStyle = '#8fffe0';
+                mctx.beginPath(); mctx.arc(st.px * k, st.py * k, 2.2, 0, Math.PI * 2); mctx.fill();
             }
             function pick(px, py) {
-                var c = toCells(px, py), best = 0, bestD = 18;
-                for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
-                    var list = chunk(Math.floor((c[0] + dx) / 16), Math.floor((c[1] + dy) / 16));
-                    for (var i = 0; i < list.length; i++) {
-                        var p = toScreen(list[i].x, list[i].y);
-                        var d = Math.hypot(p[0] - px, p[1] - py);
-                        if (d < bestD) { bestD = d; best = list[i].seed; }
-                    }
+                if (!pickable()) return 0;
+                var best = 0, bestD = 18 * 18, w = W(), h = H();
+                for (var i = 0; i < ptsN; i++) {
+                    var dx = (pts[i * 5] - view.cx) * view.scale + w / 2 - px, dy = (pts[i * 5 + 1] - view.cy) * view.scale + h / 2 - py;
+                    var d = dx * dx + dy * dy;
+                    if (d < bestD) { bestD = d; best = pts[i * 5 + 2]; }
                 }
                 return best;
             }
@@ -3284,16 +3432,16 @@
                 return o;
             }
             function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+            function fromCore(q) { return Math.round(Math.hypot(q.x - st.coreX, q.y - st.coreY)); }
             function card() {
                 var box = document.getElementById('gx-card');
                 var q = sel ? starOf(sel) : null;
                 if (!q || !st) { box.classList.remove('show'); return; }
                 box.classList.add('show');
                 var names = namesIn(q.seed), isHere = q.seed === st.seed;
-                var cellIdx = (q.seed - 1 + 500500) % 1000000;
                 document.getElementById('gx-name').textContent = names[0] ? names[0].n : q.name;
                 document.getElementById('gx-gen').textContent = names[0] ? q.name + '  ·  named by ' + names[0].by : '';
-                document.getElementById('gx-kind').textContent = STAR_NAME[q.cls] + '  ·  ' + (cellIdx % SIZE) + ', ' + Math.floor(cellIdx / SIZE);
+                document.getElementById('gx-kind').textContent = STAR_NAME[q.cls] + '  ·  ' + fromCore(q) + ' ly from the core';
                 document.getElementById('gx-worlds').innerHTML = kindsHtml(q);
                 var d = dist(q, { x: st.px, y: st.py });
                 var lines = [q.pl + ' planets, ' + q.mo + (q.mo === 1 ? ' moon' : ' moons') + '  ·  ' + (isHere ? 'you are here' : d.toFixed(1) + ' ly away')];
@@ -3322,7 +3470,7 @@
                 if (!st) return;
                 var q = starOf(st.seed), names = namesIn(st.seed);
                 var nm = names[0] ? names[0].n : (q ? q.name : '');
-                document.getElementById('gx-sub').textContent = 'You are at ' + nm + '  ·  ' +
+                document.getElementById('gx-sub').textContent = 'You are at ' + nm + ', ' + (q ? fromCore(q) : '?') + ' ly from the core  ·  ' +
                     (st.drive > 0 ? 'the drive reaches ' + st.range + ' ly' : 'no star drive yet');
                 var systems = 0, charted = 0, named = 0;
                 for (var k in mem) {
@@ -3340,10 +3488,13 @@
                 card();
                 redraw();
             }
+            // The names others have given round here (the Atlas), once close
+            // enough to see them.
             function fetchNames() {
-                var a = toCells(0, 0), b = toCells(W(), H());
-                atlas.region(Math.max(0, Math.floor(a[0])), Math.max(0, Math.floor(a[1])),
-                             Math.min(SIZE - 1, Math.ceil(b[0])), Math.min(SIZE - 1, Math.ceil(b[1])), function () { head(); card(); redraw(); });
+                if (!isOpen || anim || !pickable()) return;
+                var a = toLy(0, 0), b = toLy(W(), H());
+                atlas.region(M().ccall('galaxyRanges', 'string', ['number', 'number', 'number', 'number'], [a[0], a[1], b[0], b[1]]),
+                             function () { head(); card(); redraw(); });
             }
             var ticker = null;
             var api = {
@@ -3353,13 +3504,23 @@
                     if (window.toggleInventory) window.toggleInventory(false);
                     st = state();
                     if (!st) return;
-                    view.cx = st.px; view.cy = st.py;
-                    var span = Math.max(st.range, 3) * 2 + 3;
-                    view.scale = Math.min(W() || window.innerWidth, H() || window.innerHeight) / span;
+                    MAP = st.size;
+                    if (!glow) M()._galaxyTable();
                     isOpen = true;
                     el.classList.add('open');
-                    clampView();
                     sel = 0;
+                    anim = null;
+                    var home = homeView();
+                    if (!shownOnce) {
+                        // The first look (and after every jump): the whole
+                        // galaxy, then down to where you are in it.
+                        shownOnce = true;
+                        view = { cx: MAP / 2, cy: MAP / 2, scale: fit() };
+                        animTo(home, 1700, 650);
+                    } else {
+                        view = home;
+                    }
+                    clampView();
                     M()._galaxyOpened();
                     refresh();
                     fetchNames();
@@ -3369,11 +3530,15 @@
                 close: function () {
                     if (!isOpen) return;
                     isOpen = false;
+                    anim = null;
                     el.classList.remove('open');
                     clearInterval(ticker);
                     document.getElementById('canvas').focus();
                 },
                 isOpen: function () { return isOpen; },
+                // From the game: its table of stars per cell, and the stars in view.
+                table: function (counts, n, cell) { glow = makeGlow(counts, n, cell); },
+                stars: function (arr, n, cut) { pts = arr; ptsN = n; ptsCut = cut; },
                 remember: function (seed, text, found, total) {
                     var e = entry(seed);
                     try { e.w = JSON.parse(text); } catch (x) { return; }
@@ -3390,21 +3555,26 @@
                 },
                 // A transmission: someone named something (chat). If it is here, show it.
                 heard: function (m) {
-                    atlas.heard(m.seed >>> 0);
+                    atlas.heard();
                     if ((m.seed >>> 0) === here.seed && typeof m.b === 'number') {
                         here.atlas[m.b] = { n: m.n, by: m.by, mine: atlas.isMine(m.o) };
                         tellGame(m.b, m.n, m.by, atlas.isMine(m.o));
                     }
                     if (isOpen) { fetchNames(); refresh(); }
                 },
+                // (For tests: the view, and what is drawn.)
+                peek: function () { return { cx: view.cx, cy: view.cy, scale: view.scale, stars: ptsN, cut: ptsCut, pick: pickable(), moving: !!anim }; },
+                goto: function (cx, cy, scale) { anim = null; view = { cx: cx, cy: cy, scale: scale }; clampView(); redraw(); },
                 atlas: atlas,
                 namesIn: namesIn
             };
 
-            // Pointer: drag to pan, wheel or pinch to zoom, a tap picks a star.
+            // Pointer: drag to pan, wheel or pinch to zoom; a tap picks a star,
+            // or from far out goes in to where you tapped.
             var ptrs = {}, drag = null, pinch = null;
             cv.addEventListener('pointerdown', function (e) {
                 cv.setPointerCapture(e.pointerId);
+                anim = null;
                 ptrs[e.pointerId] = [e.clientX, e.clientY];
                 var ids = Object.keys(ptrs);
                 if (ids.length === 2) {
@@ -3439,11 +3609,16 @@
             function up(e) {
                 delete ptrs[e.pointerId];
                 cv.classList.remove('drag');
-                if (pinch) { if (Object.keys(ptrs).length < 2) pinch = null; drag = null; return; }
+                if (pinch) { if (Object.keys(ptrs).length < 2) { pinch = null; fetchNames(); } drag = null; return; }
                 if (drag && !drag.moved) {
-                    var r = cv.getBoundingClientRect();
-                    sel = pick(e.clientX - r.left, e.clientY - r.top);
-                    card(); redraw();
+                    var r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+                    if (pickable()) {
+                        sel = pick(px, py);
+                        card(); redraw();
+                    } else {
+                        var to = toLy(px, py);
+                        animTo({ cx: Math.max(0, Math.min(MAP, to[0])), cy: Math.max(0, Math.min(MAP, to[1])), scale: Math.min(110, Math.max(view.scale * 2.8, 18)) }, 650);
+                    }
                 } else if (drag) fetchNames();
                 drag = null;
             }
@@ -3451,15 +3626,27 @@
             cv.addEventListener('pointercancel', up);
             cv.addEventListener('wheel', function (e) {
                 e.preventDefault();
+                anim = null;
                 var r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-                var before = toCells(px, py);
+                var before = toLy(px, py);
                 view.scale *= Math.exp(-e.deltaY * 0.0015);
                 clampView();
-                var after = toCells(px, py);
+                var after = toLy(px, py);
                 view.cx += before[0] - after[0]; view.cy += before[1] - after[1];
                 clampView(); redraw();
                 clearTimeout(api._wt); api._wt = setTimeout(fetchNames, 300);
             }, { passive: false });
+            // The corner map: tap it to look there.
+            mini.addEventListener('pointerdown', function (e) {
+                e.stopPropagation();
+                var r = mini.getBoundingClientRect();
+                animTo({ cx: (e.clientX - r.left) / r.width * MAP, cy: (e.clientY - r.top) / r.height * MAP, scale: view.scale }, 450);
+            });
+            function wholeOrHome() {
+                if (view.scale > fit() * 1.6) animTo({ cx: MAP / 2, cy: MAP / 2, scale: fit() }, 900);
+                else animTo(homeView(), 900);
+            }
+            document.getElementById('gx-whole').addEventListener('click', function () { this.blur(); wholeOrHome(); });
             document.getElementById('gx-close').addEventListener('click', function () { api.close(); });
             document.getElementById('gx-jump').addEventListener('click', function () {
                 this.blur();
@@ -3474,17 +3661,20 @@
                 e.stopPropagation();
                 e.preventDefault();
                 var k = e.key, step = 60 / view.scale;
+                function pan(dx, dy) { anim = null; view.cx += dx; view.cy += dy; clampView(); redraw(); clearTimeout(api._wt); api._wt = setTimeout(fetchNames, 300); }
+                function zoom(f) { anim = null; view.scale *= f; clampView(); redraw(); clearTimeout(api._wt); api._wt = setTimeout(fetchNames, 300); }
                 if (k === 'Escape' || k === 'j' || k === 'J') api.close();
-                else if (k === 'h' || k === 'H' || k === 'Home') { view.cx = st.px; view.cy = st.py; redraw(); fetchNames(); }
-                else if (k === 'ArrowLeft' || k === 'a' || k === 'A') { view.cx -= step; clampView(); redraw(); }
-                else if (k === 'ArrowRight' || k === 'd' || k === 'D') { view.cx += step; clampView(); redraw(); }
-                else if (k === 'ArrowUp' || k === 'w' || k === 'W') { view.cy -= step; clampView(); redraw(); }
-                else if (k === 'ArrowDown' || k === 's' || k === 'S') { view.cy += step; clampView(); redraw(); }
-                else if (k === '+' || k === '=') { view.scale *= 1.25; clampView(); redraw(); }
-                else if (k === '-' || k === '_') { view.scale /= 1.25; clampView(); redraw(); }
+                else if (k === 'h' || k === 'H' || k === 'Home') animTo(homeView(), 700);
+                else if (k === 'g' || k === 'G') wholeOrHome();
+                else if (k === 'ArrowLeft' || k === 'a' || k === 'A') pan(-step, 0);
+                else if (k === 'ArrowRight' || k === 'd' || k === 'D') pan(step, 0);
+                else if (k === 'ArrowUp' || k === 'w' || k === 'W') pan(0, -step);
+                else if (k === 'ArrowDown' || k === 's' || k === 'S') pan(0, step);
+                else if (k === '+' || k === '=') zoom(1.25);
+                else if (k === '-' || k === '_') zoom(1 / 1.25);
                 else if (k === 'Enter') document.getElementById('gx-jump').click();
             }, true);
-            window.addEventListener('resize', function () { if (isOpen) redraw(); });
+            window.addEventListener('resize', function () { if (isOpen) { clampView(); redraw(); } });
 
             // Debug panel: take a name out of the Atlas (needs the admin key the
             // worker was given: `npx wrangler secret put ATLAS_ADMIN`).

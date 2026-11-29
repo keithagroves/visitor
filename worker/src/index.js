@@ -24,7 +24,8 @@
 // /atlas: ONE more Durable Object (Atlas, named 'galaxy') holding every name
 // in the galaxy, one row per (seed, body). The rules are in atlas_rules.js.
 //   GET  /atlas?seed=N                 -> {names: [{b, n, by, o, at}]}   one system's
-//   GET  /atlas?cells=x0,y0,x1,y1      -> {names: [{s, b, n, by, o}]}    a block of the map (<= 128 x 128 cells)
+//   GET  /atlas?ranges=a-b,c-d,...     -> {names: [{s, b, n, by, o}]}    the stars the map is showing, as runs of seeds
+//   GET  /atlas?cells=x0,y0,x1,y1      -> the same, by cells of the first (square) map: only old pages ask
 //   POST /atlas  {seed, b, name, by, key, o, gen, sys, old}
 //                                      -> {ok: true} | {ok: false, why, n?, by?}
 //        why: 'taken' (someone else named it: n, by say what), 'late' (yours,
@@ -43,7 +44,7 @@
 // at 128 MB: ~29 room-hours); 100,000 rows written. Over a limit, it stops
 // until 00:00 UTC; nothing is charged.
 import { DurableObject } from 'cloudflare:workers';
-import { RENAME_MS, NAME_GAP, MAX_BODY, SEEDS, cellOf, parseNaming, sha256 } from './atlas_rules.js';
+import { RENAME_MS, NAME_GAP, MAX_BODY, SEEDS, cellOf, parseNaming, parseRanges, sha256 } from './atlas_rules.js';
 
 const MAX_OPS = 500000;      // per room
 const MAX_NAME = 20;
@@ -347,6 +348,17 @@ export class Atlas extends DurableObject {
                 const rows = this.sql.exec('SELECT b, name, by, o, at FROM names WHERE seed = ?', seed).toArray();
                 return json({ names: rows.map((r) => ({ b: r.b, n: r.name, by: r.by, o: r.o, at: r.at })) });
             }
+            if (url.searchParams.has('ranges')) {
+                const runs = parseRanges(url.searchParams.get('ranges'));
+                if (!runs) return json({ error: 'ranges=a-b,c-d,...' }, 400);
+                const names = [];
+                for (const [a, b] of runs) {
+                    if (names.length >= 4000) break;
+                    for (const r of this.sql.exec('SELECT seed, b, name, by, o FROM names WHERE seed BETWEEN ? AND ? LIMIT 1000', a, b))
+                        names.push({ s: r.seed, b: r.b, n: r.name, by: r.by, o: r.o });
+                }
+                return json({ names }, 200, { 'Cache-Control': 'public, max-age=20' });
+            }
             const c = String(url.searchParams.get('cells') || '').split(',').map(Number);
             if (c.length === 4 && c.every(Number.isInteger) && c[2] >= c[0] && c[3] >= c[1] &&
                 c[2] - c[0] < 128 && c[3] - c[1] < 128) {
@@ -355,7 +367,7 @@ export class Atlas extends DurableObject {
                 return json({ names: rows.map((r) => ({ s: r.seed, b: r.b, n: r.name, by: r.by, o: r.o })) },
                             200, { 'Cache-Control': 'public, max-age=20' });
             }
-            return json({ error: 'which names? ?seed=N or ?cells=x0,y0,x1,y1' }, 400);
+            return json({ error: 'which names? ?seed=N or ?ranges=a-b,c-d' }, 400);
         }
         if (request.method !== 'POST') return json({ error: 'GET or POST' }, 405);
         const text = await request.text();

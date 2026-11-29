@@ -55,7 +55,7 @@
 //
 // Run: cd server && npm install && npm start   (PORT=9001 by default)
 import uWS from 'uWebSockets.js';
-import { RENAME_MS, NAME_GAP, MAX_BODY, SEEDS, cellOf, parseNaming, sha256 } from '../worker/src/atlas_rules.js';
+import { RENAME_MS, NAME_GAP, MAX_BODY, SEEDS, cellOf, parseNaming, parseRanges, sha256 } from '../worker/src/atlas_rules.js';
 
 const PORT = +(process.env.PORT || 9001);
 const MAX_OPS = 500000;          // per room: a few hours of hard digging
@@ -256,6 +256,14 @@ app.get('/atlas', (res, req) => {
     if (seed >= 1 && seed <= SEEDS) {
         const names = [];
         for (const r of atlas.values()) if (r.seed === seed) names.push({ b: r.b, n: r.name, by: r.by, o: r.o, at: r.at });
+        return answer(res, { names });
+    }
+    if (q.has('ranges')) {
+        const runs = parseRanges(q.get('ranges'));
+        if (!runs) return answer(res, { error: 'ranges=a-b,c-d,...' }, '400 Bad Request');
+        const names = [];
+        for (const r of atlas.values())
+            if (runs.some(([a, b]) => r.seed >= a && r.seed <= b)) names.push({ s: r.seed, b: r.b, n: r.name, by: r.by, o: r.o });
         return answer(res, { names });
     }
     const c = String(q.get('cells') || '').split(',').map(Number);
