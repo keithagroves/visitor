@@ -86,8 +86,11 @@ public:
     bool  sliding     = false;   // ...and we are on the ground sliding (update)
     Vec2  aimWorld;              // what the laser is pointed at (world space)
     // The light sword (main.cpp, updateSword). swordOut: it is the tool in
-    // hand: held lit and pointed along swordAng (put away, the hilt hangs at
-    // the hip). Sword angles here are degrees from straight down, + toward
+    // hand, held lit (put away, the hilt hangs at the hip): carried at a
+    // guard, up and forward, or pointed along swordAng — swordPoint says
+    // which (0 = the guard .. 1 = pointed). The caller points it for a cut,
+    // keeps it pointed a while after the last one and then lets it back to
+    // the guard. Sword angles here are degrees from straight down, + toward
     // screen right, so they mean the same whichever way the figure faces.
     // The caller brings swordAng round after the cursor.
     // swing: how far through a swing we are, in units of the cut — 0..1 the
@@ -105,10 +108,11 @@ public:
     float blade       = 0.0f;
     float swing       = -1.0f;
     float swordAng    = SWORD_REST;
-    // Which way the held blade is drawn pointing (same measure): swordAng,
-    // kept in front of the figure — it goes no further round behind than
-    // HOLD_TURN from straight ahead, so turning round, the blade comes over
-    // the top with us instead of reaching back over the pack.
+    float swordPoint  = 0.0f;
+    // Which way the held blade is drawn pointing (same measure): the guard,
+    // or swordAng kept in front of the figure — it goes no further round
+    // behind than HOLD_TURN from straight ahead, so turning round, the blade
+    // comes over the top with us instead of reaching back over the pack.
     static constexpr float HOLD_TURN = 115.0f;
     float swordHeld() const;
     float swingAng    = 90.0f;

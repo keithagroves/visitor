@@ -104,14 +104,19 @@ flowchart TD
   the tip went, then straight back to where it is held; `swingDir` says
   which way it crosses, so the second of two quick cuts comes back up the
   first). With the sword the tool in hand (`swordOut`) the blade is always
-  out, held lit and pointed along `swordAng` — the cursor, which the core
-  loop eases it after — with the elbow bent and the core tinted the
-  player's colour; it flares — brighter halo, white-hot core, a quarter
+  out, held lit with the core tinted the player's colour, in one of two
+  holds blended by `swordPoint` (0–1, eased at both ends): the guard it is
+  carried at (the arm forward, the blade up and forward, going with the
+  body's lean) or pointed along `swordAng` — the cursor, which the core
+  loop eases it after — with the elbow bent. The core loop sets
+  `swordPoint`: 1 through a cut and for a while after the last one, then
+  back to 0. It flares — brighter halo, white-hot core, a quarter
   longer — while it cuts, and settles as the arm comes back. Sword angles
   are degrees from straight down, + toward screen right, so they mean the
   same whichever way the figure faces; `draw()` keeps the held blade in
   front, so when the figure turns round the blade comes over the top with
-  it. While the tool is turning the figure to face what it points at
+  it (`swordHeld()` is the way the held blade is drawn pointing, guard or
+  pointed: the sword's cave light leans that way). While the tool is turning the figure to face what it points at
   (`faceAim`), walking does not turn it: going the other way runs the
   cycle in reverse (`backpedal`), backing off. Drawn, it ignites like a light saber (`blade` 0 → 1 over
   `SWORD_IGNITE`, 0.22 s): a burst at the emitter, the blade shooting out

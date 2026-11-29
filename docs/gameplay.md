@@ -235,7 +235,17 @@ is my call, not yet confirmed.
   narrow." So, held, **the blade points at the mouse** (it comes round
   after it quickly, over the top on a big move), and **you turn to face
   the mouse**: walk away from it and you back off, still facing it (not
-  while sliding, which goes feet first). Each click of the mouse button is
+  while sliding, which goes feet first). 2026-11-28, the user, having
+  played that: pointing at the mouse is "great when you're fighting but I
+  think after a while without swinging it the player should hold it in a
+  more normal position (e.g. how it was before) but maybe he still turns
+  toward the mouse. But when you swing it's going to be pointing wherever
+  your mouse is and stay that way for a while before returning to the
+  normal sword holding position." So the sword is **carried at the guard**
+  it had before (the arm forward, the blade up and forward), and you still
+  turn to face the mouse. **A cut puts the blade on the mouse**, and it
+  stays pointed at it, following it, for 3 s after the last cut, then goes
+  back to the guard in under half a second. Each click of the mouse button is
   one cut across the line to the cursor, any direction, flaring bright: a
   short chop, 40 degrees either side of the line (it was 75), 0.17 s
   across, then 0.1 s back to pointing at the mouse. A click during the
@@ -247,7 +257,9 @@ is my call, not yet confirmed.
   edge (it was 80 to its middle: you now have to point at what you cut).
   A cut knocks a crawler back; the second kills it. Calls of mine,
   unconfirmed: the narrower catch as well as the narrower look, backing
-  off instead of turning, the alternating cuts, the slimmer cutting blade.
+  off instead of turning (at the guard too), the alternating cuts, the
+  slimmer cutting blade, the 3 s the blade stays on the mouse (the
+  `swordReady` slider).
 - **The Hollow Knight feel.** A hit freezes the fight for an instant
   (0.06 s: you, the crawlers and the bats; the world goes on) and pushes you
   back off what you hit. Cutting **down** onto something while you are in

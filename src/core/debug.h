@@ -145,6 +145,9 @@ struct Debug {
     // How much of that light goes the way the blade points (0 = the same
     // all round .. 0.9): that much further ahead, that much less far behind.
     float caveSwordAim = 0.4f;
+    // Seconds the light sword stays pointed at the cursor after a cut,
+    // before it goes back to the guard it is carried at.
+    float swordReady = 3.0f;
     // How far the jetpack's flame lights the cave while it fires (0 = none).
     float caveJetLight = 130.0f;
     // Lift-off like a rocket's: hold W on the pad and the engine burns this

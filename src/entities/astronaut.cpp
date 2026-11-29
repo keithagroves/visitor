@@ -96,6 +96,7 @@ void Astronaut::spawn(Vec2 position) {
     swing         = -1.0f;
     blade         = 0.0f;           // stepping out with the sword drawn, it lights up
     swordAng      = SWORD_REST;
+    swordPoint    = 0.0f;
     swingDir      = 1;
     faceAim       = false;
     backpedal     = 0.0f;
@@ -347,9 +348,28 @@ void Astronaut::jetpack(const Planet& planet, float timeScale) {
     jetting = true;
 }
 
-float Astronaut::swordHeld() const {
+// The light sword's two holds, in the figure's own frame (degrees from
+// straight down, + forward). The guard, how it is carried: the arm forward,
+// the blade up and forward. Pointed: the blade along swordAng, the arm's two
+// halves that far off its line (the elbow bent, the fist near the line).
+static constexpr float GUARD_ARM = 30.0f, GUARD_FORE = 80.0f, GUARD_BLADE = 150.0f;
+static constexpr float HOLD_ARM = -30.0f, HOLD_FORE = 26.0f;
+
+// Where swordAng has the blade point, kept in front of the figure.
+static float swordPointed(float swordAng, int facing) {
     float ahead = fmodf(swordAng * (float)facing - 90.0f + 900.0f, 360.0f) - 180.0f;   // off straight ahead
-    return (90.0f + std::clamp(ahead, -HOLD_TURN, HOLD_TURN)) * (float)facing;
+    return 90.0f + std::clamp(ahead, -Astronaut::HOLD_TURN, Astronaut::HOLD_TURN);
+}
+
+// How far from the guard to pointed: swordPoint, eased at both ends.
+static float swordPointEase(float k) {
+    k = std::clamp(k, 0.0f, 1.0f);
+    return k * k * (3.0f - 2.0f * k);
+}
+
+float Astronaut::swordHeld() const {
+    float k = swordPointEase(swordPoint);
+    return (GUARD_BLADE + (swordPointed(swordAng, facing) - GUARD_BLADE) * k) * (float)facing;
 }
 
 void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
@@ -429,16 +449,16 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
         pose.lean *= 1.0f - aim;
     }
 
-    // The light sword. Drawn (swordOut), it is held lit in the near hand and
-    // pointed where swordAng says (at the cursor): the elbow bent, the fist
-    // near that line, the blade along it. A swing is a short chop across the
-    // line at swingAng, from SWING_HALF one side of it to SWING_HALF the
-    // other, fast at first and easing out (swing 0..1, the arm and blade in
-    // one line, the far arm coming across, the body leaning in); then
-    // straight back to where it is held (1..1+SWORD_BACK). The blade flares
-    // while it cuts and settles back to its held glow.
+    // The light sword. Drawn (swordOut), it is held lit in the near hand:
+    // carried at a guard (the arm forward, the blade up and forward), or
+    // pointed where swordAng says (at the cursor: the elbow bent, the fist
+    // near that line, the blade along it), by swordPoint. A swing is a short
+    // chop across the line at swingAng, from SWING_HALF one side of it to
+    // SWING_HALF the other, fast at first and easing out (swing 0..1, the
+    // arm and blade in one line, the far arm coming across, the body leaning
+    // in); then straight back to where it is held (1..1+SWORD_BACK). The
+    // blade flares while it cuts and settles back to its held glow.
     const float SWING_HALF = 40.0f, BLADE = 40.0f;
-    const float HOLD_ARM = -30.0f, HOLD_FORE = 26.0f;    // the arm's two halves, off the blade's line
     const float CUT_STRETCH = 0.25f;                     // how much longer the blade burns mid-cut
     bool swinging = swing >= 0.0f;
     bool bladeOut = swordOut || swinging || blade > 0.0f;
@@ -453,40 +473,40 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
         return from + d * k;
     };
     // Into the figure's own frame (from straight down, + forward).
-    float holdDeg = swordHeld() * (float)facing;
+    float pointDeg = swordPointed(swordAng, facing);     // the blade, pointed
+    float pointK = swordPointEase(swordPoint);           // 0 at the guard .. 1 pointed
     float swingAt = swingAng * (float)facing;            // the line the cut crosses
     auto sweep = [&](float k) {
         float e = 1.0f - (1.0f - k) * (1.0f - k);
         return swingAt + (float)swingDir * SWING_HALF * (1.0f - 2.0f * e);
     };
-    float bladeDeg = holdDeg;              // which way the blade points
+    float bladeDeg = GUARD_BLADE;          // which way the blade points
     float flare = 0.0f;                    // 0 held .. 1 cutting: how bright it burns
     float back = 0.0f;                     // 0..1 through the return to the hold
-    if (bladeOut) {
-        pose.armN = holdDeg + HOLD_ARM;
-        pose.foreN = holdDeg + HOLD_FORE;
-    }
+    float cutDeg = 0.0f;                   // where the cut has the arm and blade
+    float held = 1.0f;                     // 0 cutting .. 1 back at the hold
     if (swinging) {
-        float cutDeg = sweep(swing < 1.0f ? swing : 1.0f);
+        cutDeg = sweep(swing < 1.0f ? swing : 1.0f);
         back = swing > 1.0f ? std::min(1.0f, (swing - 1.0f) / SWORD_BACK) : 0.0f;
-        float e = back * back * (3.0f - 2.0f * back);
-        pose.armN = towards(cutDeg, holdDeg + HOLD_ARM, e);
-        pose.foreN = towards(cutDeg, holdDeg + HOLD_FORE, e);
-        bladeDeg = towards(cutDeg, holdDeg, e);
-        float w = 1.0f - e;
+        held = back * back * (3.0f - 2.0f * back);
+        float w = 1.0f - held;
         pose.armF += (cutDeg - 25.0f - pose.armF) * 0.7f * w;
         pose.foreF += (cutDeg - 5.0f - pose.foreF) * 0.7f * w;
         pose.lean += (8.0f - pose.lean) * w;
-        flare = 1.0f - e;
+        flare = w;
         bladeLen *= 1.0f + CUT_STRETCH * flare;      // the cut reaches out
     }
-    // The arm hangs off the leaning upper body: take the lean back out, so
-    // the blade points where it was told to whatever the body is doing.
+    // The arm hangs off the leaning upper body. Pointed or cutting, take the
+    // lean back out, so the blade points where it was told to whatever the
+    // body is doing; at the guard it is carried with the body.
     const float swordLean = bladeOut ? pose.lean : 0.0f;
     if (bladeOut) {
-        pose.armN += swordLean;
-        pose.foreN += swordLean;
-        bladeDeg += swordLean;
+        float holdArm = GUARD_ARM + (pointDeg + HOLD_ARM + swordLean - GUARD_ARM) * pointK;
+        float holdFore = GUARD_FORE + (pointDeg + HOLD_FORE + swordLean - GUARD_FORE) * pointK;
+        float holdBlade = GUARD_BLADE + (pointDeg + swordLean - GUARD_BLADE) * pointK;
+        pose.armN = swinging ? towards(cutDeg + swordLean, holdArm, held) : holdArm;
+        pose.foreN = swinging ? towards(cutDeg + swordLean, holdFore, held) : holdFore;
+        bladeDeg = swinging ? towards(cutDeg + swordLean, holdBlade, held) : holdBlade;
     }
     flare = std::max(flare, ignite * 0.8f);
 

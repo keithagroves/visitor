@@ -3114,6 +3114,10 @@ static constexpr float SWORD_REACH = 46.0f;         // from the chest to a targe
 static constexpr float SWORD_HALF = 48.0f;          // degrees either side of the aim it catches (to a target's edge)
 static constexpr float SWORD_FOLLOW = 26.0f;        // how fast the held blade comes round to the cursor (per second)
 static constexpr float SWORD_COMBO = 0.25f;         // a cut this soon after the last one comes back the other way
+// The blade is carried at a guard. A cut puts it on the cursor, where it
+// stays for gDebug.swordReady seconds after the last one, then goes back.
+static constexpr float SWORD_RAISE = 0.12f;         // seconds from the guard onto the cursor (a cut: at once)
+static constexpr float SWORD_LOWER = 0.45f;         // seconds back to the guard
 static constexpr float SWORD_LIGHT_CUT = 12.0f;     // how much further the sword's light reaches on a cut (world units)
 static constexpr float HIT_STOP = 0.06f;            // seconds the fight freezes on a hit
 static constexpr float CRAWLER_POST_CLEAR = 450.0f; // none come up this near a post (along the ground)
@@ -3195,15 +3199,19 @@ static bool spawnCrawler(const Planet& p, Vec2 playerLocal) {
     return false;
 }
 
-// The light sword (the hand tool's third mode). Drawn, it points at the
-// cursor and you turn to face it; a click cuts across that line.
+// The light sword (the hand tool's third mode). Drawn, it is carried at a
+// guard and you turn to face the cursor; a click cuts across the line to
+// the cursor, and the blade stays pointed at it for a while afterwards.
 static void updateSword(float dt, bool live) {
     Astronaut& a = app.astronaut;
     bool click = Input::takeClick();     // (taken every frame: a click made with the laser out is not saved up)
     a.swordOut = app.spacewalking && app.toolMode == TOOL_SWORD;
     a.faceAim = false;
     if (!a.swordOut) app.swordQueued = false;
-    if (!app.spacewalking) { app.swordT = -1.0f; a.swing = -1.0f; app.swordGlow = 0.0f; return; }
+    if (!app.spacewalking) {
+        app.swordT = -1.0f; a.swing = -1.0f; app.swordGlow = 0.0f; a.swordPoint = 0.0f;
+        return;
+    }
     const Planet& p = dominantPlanet();
     if (app.swordT >= 0.0f) {
         app.swordT += dt;
@@ -3267,6 +3275,11 @@ static void updateSword(float dt, bool live) {
         float side = (cursor - a.pos).dot(tangent);
         if (!a.sliding && fabsf(side) > 3.0f) a.facing = side > 0.0f ? 1 : -1;
     }
+    // Guard or pointed: on the cursor through a cut and for a while after
+    // the last one, as long as there is a cursor to point at.
+    if (app.swordT >= 0.0f) a.swordPoint = 1.0f;
+    else if (can && app.swordRest < gDebug.swordReady) a.swordPoint = std::min(1.0f, a.swordPoint + dt / SWORD_RAISE);
+    else a.swordPoint = std::max(0.0f, a.swordPoint - dt / SWORD_LOWER);
     if (app.swordT < 0.0f) { a.swing = -1.0f; return; }
     a.swing = app.swordT / SWORD_CUT;
     if (app.swordT > SWORD_CUT * 0.85f) return;      // the blade has gone past
@@ -7361,6 +7374,7 @@ static void syncDebugFromJS() {
     gDebug.caveSwordBright  = EM_ASM_DOUBLE({ return window.DBG.caveSwordBright !== undefined ? window.DBG.caveSwordBright : $0; }, gDebug.caveSwordBright);
     gDebug.caveSwordReach   = EM_ASM_DOUBLE({ return window.DBG.caveSwordReach !== undefined ? window.DBG.caveSwordReach : $0; }, gDebug.caveSwordReach);
     gDebug.caveSwordAim     = EM_ASM_DOUBLE({ return window.DBG.caveSwordAim !== undefined ? window.DBG.caveSwordAim : $0; }, gDebug.caveSwordAim);
+    gDebug.swordReady       = EM_ASM_DOUBLE({ return window.DBG.swordReady !== undefined ? window.DBG.swordReady : $0; }, gDebug.swordReady);
     gDebug.caveJetLight     = EM_ASM_DOUBLE({ return window.DBG.caveJetLight !== undefined ? window.DBG.caveJetLight : $0; }, gDebug.caveJetLight);
     gDebug.flameBlue        = EM_ASM_DOUBLE({ return window.DBG.flameBlue !== undefined ? window.DBG.flameBlue : $0; }, gDebug.flameBlue);
     gDebug.liftDelay        = EM_ASM_DOUBLE({ return window.DBG.liftDelay !== undefined ? window.DBG.liftDelay : $0; }, gDebug.liftDelay);
@@ -7786,6 +7800,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     items += ",\"sunHere\":" + std::to_string(sunHeight(dominantPlanet(), playerPos() - dominantPlanet().center)) +
              ",\"sword\":" + std::to_string(app.swordT) +
              ",\"swordAng\":" + std::to_string(app.astronaut.swordAng) +
+             ",\"swordPoint\":" + std::to_string(app.astronaut.swordPoint) +
              ",\"facing\":" + std::to_string(app.astronaut.facing) +
              ",\"walkAnim\":" + std::to_string(app.astronaut.walkAnim);
     // The exhaust: is the fluid live, and what it has cost (ms stepping, ms
