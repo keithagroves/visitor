@@ -20,12 +20,30 @@
 // Durable Object (Chat, named 'global') for everyone on the server, whatever
 // system they are in. It keeps the last CHAT_KEEP in its storage.
 //
+// THE ATLAS (docs/universe.md: names players give worlds) is plain HTTP, at
+// /atlas: ONE more Durable Object (Atlas, named 'galaxy') holding every name
+// in the galaxy, one row per (seed, body). The rules are in atlas_rules.js.
+//   GET  /atlas?seed=N                 -> {names: [{b, n, by, o, at}]}   one system's
+//   GET  /atlas?cells=x0,y0,x1,y1      -> {names: [{s, b, n, by, o}]}    a block of the map (<= 128 x 128 cells)
+//   POST /atlas  {seed, b, name, by, key, o, gen, sys, old}
+//                                      -> {ok: true} | {ok: false, why, n?, by?}
+//        why: 'taken' (someone else named it: n, by say what), 'late' (yours,
+//        but over a day ago), 'blocked', 'bad', 'slow'
+//   POST /atlas  {clear: 1, seed, b, admin}   take a name out (admin = the
+//        ATLAS_ADMIN secret: `npx wrangler secret put ATLAS_ADMIN`)
+// First name wins; only its namer (who proves it with `key`, kept only as a
+// hash; `o` is their public id) may rename it, within a day. A new name is
+// announced in the transmissions (Chat.announce). The page posts as
+// text/plain, so no CORS preflight is needed; answers carry
+// Access-Control-Allow-Origin: *.
+//
 // Free-plan budget (Durable Objects on the SQLite backend): 100,000 requests a
 // day, where a WebSocket connect is one and incoming messages count 20 to one
 // (outgoing are free); 13,000 GB-s of time awake a day (a busy room is awake,
 // at 128 MB: ~29 room-hours); 100,000 rows written. Over a limit, it stops
 // until 00:00 UTC; nothing is charged.
 import { DurableObject } from 'cloudflare:workers';
+import { RENAME_MS, NAME_GAP, MAX_BODY, SEEDS, cellOf, parseNaming, sha256 } from './atlas_rules.js';
 
 const MAX_OPS = 500000;      // per room
 const MAX_NAME = 20;
@@ -66,8 +84,18 @@ function pickHue(want, taken) {
     return best;
 }
 
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+               'Access-Control-Allow-Headers': 'Content-Type' };
+function json(body, status = 200, extra = {}) {
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS, ...extra } });
+}
+
 export default {
     async fetch(request, env) {
+        if (new URL(request.url).pathname === '/atlas') {
+            if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+            return env.ATLAS.get(env.ATLAS.idFromName('galaxy')).fetch(request);
+        }
         if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket')
             return new Response('Visitor multiplayer server: connect with a WebSocket.\n');
         if (new URL(request.url).pathname === '/chat')
@@ -267,6 +295,14 @@ export class Chat extends DurableObject {
         return rows.reverse().map((r) => JSON.parse(r.json));
     }
 
+    // A world named (the Atlas): kept with the transmissions and sent to all.
+    async announce(msg) {
+        const text = JSON.stringify(msg);
+        this.sql.exec('INSERT INTO msgs (json) VALUES (?)', text);
+        this.sql.exec('DELETE FROM msgs WHERE rowid <= (SELECT MAX(rowid) FROM msgs) - ?', CHAT_KEEP);
+        for (const q of this.ctx.getWebSockets()) if (q.readyState === 1) Room.send(q, text);
+    }
+
     async webSocketMessage(ws, data) {
         if (typeof data !== 'string' || data.length > 4096) return;
         let m;
@@ -287,4 +323,72 @@ export class Chat extends DurableObject {
     }
     async webSocketClose(ws, code, reason) { try { ws.close(code, reason); } catch (e) { /* already closed */ } }
     async webSocketError(ws) {}
+}
+
+// The Atlas: every name players have given, galaxy-wide (see the top of this
+// file and atlas_rules.js). Plain HTTP, no sockets.
+export class Atlas extends DurableObject {
+    constructor(ctx, env) {
+        super(ctx, env);
+        this.env = env;
+        this.sql = ctx.storage.sql;
+        this.sql.exec(`CREATE TABLE IF NOT EXISTS names (
+            seed INTEGER, b INTEGER, name TEXT, by TEXT, o TEXT, owner TEXT, at INTEGER, cx INTEGER, cy INTEGER,
+            PRIMARY KEY (seed, b))`);
+        this.sql.exec('CREATE INDEX IF NOT EXISTS names_cell ON names (cy, cx)');
+        this.last = new Map();    // owner hash -> when they last named something (the rate limit)
+    }
+
+    async fetch(request) {
+        const url = new URL(request.url);
+        if (request.method === 'GET') {
+            const seed = Number(url.searchParams.get('seed')) >>> 0;
+            if (seed >= 1 && seed <= SEEDS) {
+                const rows = this.sql.exec('SELECT b, name, by, o, at FROM names WHERE seed = ?', seed).toArray();
+                return json({ names: rows.map((r) => ({ b: r.b, n: r.name, by: r.by, o: r.o, at: r.at })) });
+            }
+            const c = String(url.searchParams.get('cells') || '').split(',').map(Number);
+            if (c.length === 4 && c.every(Number.isInteger) && c[2] >= c[0] && c[3] >= c[1] &&
+                c[2] - c[0] < 128 && c[3] - c[1] < 128) {
+                const rows = this.sql.exec('SELECT seed, b, name, by, o FROM names WHERE cy BETWEEN ? AND ? AND cx BETWEEN ? AND ? LIMIT 4000',
+                                           c[1], c[3], c[0], c[2]).toArray();
+                return json({ names: rows.map((r) => ({ s: r.seed, b: r.b, n: r.name, by: r.by, o: r.o })) },
+                            200, { 'Cache-Control': 'public, max-age=20' });
+            }
+            return json({ error: 'which names? ?seed=N or ?cells=x0,y0,x1,y1' }, 400);
+        }
+        if (request.method !== 'POST') return json({ error: 'GET or POST' }, 405);
+        const text = await request.text();
+        if (text.length > 2048) return json({ ok: false, why: 'bad' }, 413);
+        let m;
+        try { m = JSON.parse(text); } catch (e) { return json({ ok: false, why: 'bad' }, 400); }
+        if (!m || typeof m !== 'object') return json({ ok: false, why: 'bad' }, 400);
+
+        if (m.clear) {
+            const seed = Number(m.seed) >>> 0, b = Number(m.b);
+            const admin = this.env.ATLAS_ADMIN;
+            if (!admin || m.admin !== admin) return json({ ok: false, why: 'denied' }, 403);
+            if (!(seed >= 1 && seed <= SEEDS) || !Number.isInteger(b) || b < 0 || b > MAX_BODY) return json({ ok: false, why: 'bad' }, 400);
+            this.sql.exec('DELETE FROM names WHERE seed = ? AND b = ?', seed, b);
+            return json({ ok: true });
+        }
+
+        const q = parseNaming(m);
+        if (q.why) return json({ ok: false, why: q.why });
+        const owner = await sha256(q.key);
+        const now = Date.now();
+        if (now - (this.last.get(owner) || 0) < NAME_GAP) return json({ ok: false, why: 'slow' });
+        const was = this.sql.exec('SELECT name, by, owner, at FROM names WHERE seed = ? AND b = ?', q.seed, q.b).toArray()[0];
+        if (was && was.owner !== owner) return json({ ok: false, why: 'taken', n: was.name, by: was.by });
+        if (was && now - was.at > RENAME_MS) return json({ ok: false, why: 'late', n: was.name, by: was.by });
+        if (was && was.name === q.name) return json({ ok: true });
+        this.last.set(owner, now);
+        const { x, y } = cellOf(q.seed);
+        // A rename keeps the time of the first naming: the day runs from then.
+        this.sql.exec('INSERT OR REPLACE INTO names (seed, b, name, by, o, owner, at, cx, cy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                      q.seed, q.b, q.name, q.by, q.o, owner, was ? was.at : now, x, y);
+        const msg = { t: 'named', seed: q.seed, b: q.b, n: q.name, by: q.by, o: q.o, old: was ? was.name : '', gen: q.gen, sys: q.sys, at: now };
+        try { await this.env.CHAT.get(this.env.CHAT.idFromName('global')).announce(msg); } catch (e) { /* the name stands anyway */ }
+        return json({ ok: true });
+    }
 }

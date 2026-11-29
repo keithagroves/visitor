@@ -17,6 +17,20 @@ struct StarSystem {
     int homeIdx = 1;
 };
 
+// What the galaxy map says about a system without building it: the first
+// part of generateSystem's random draws (the lineup), so it is cheap and always
+// agrees with the real thing.
+struct SystemPreview {
+    unsigned int seed = 0;
+    std::string starName;
+    int starClass = 0;       // 0 yellow, 1 orange, 2 white, 3 red
+    int planets = 0;         // 4..6
+    int moons = 0;
+    int homeSlot = 0;        // which planet (from the star out) is the home world
+    int kinds[6] = {0};      // each planet's archetype (Planet::archetype), star outward
+};
+SystemPreview previewSystem(unsigned int seed);
+
 // Fill `planets` (cleared first) with a generated system. Bodies are placed at
 // their starting orbit positions; fields stay lazy (see Planet::ensureField).
 StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets);

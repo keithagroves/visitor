@@ -439,6 +439,73 @@
         #jumpfx.go { animation: jumpflash 2.6s ease-in forwards; }
         @keyframes jumpflash { 0% { opacity: 0; } 70% { opacity: 0.35; } 100% { opacity: 1; } }
 
+        /* ---- The galaxy map (J): every star in reach of the drive, and where
+           you have been. Drawn on its own canvas over the game. ---- */
+        #galaxy { position: fixed; inset: 0; z-index: 90; display: none; background: #04060c; touch-action: none;
+                  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e8eef5; user-select: none; }
+        #galaxy.open { display: block; }
+        #galaxy canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+        #galaxy canvas.drag { cursor: grabbing; }
+        .gx-head { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: flex-start; gap: 14px; pointer-events: none; }
+        .gx-title { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; color: #8fffe0; }
+        .gx-sub { margin-top: 3px; font-size: 13px; color: #cfe3f5; }
+        .gx-stats { margin-top: 3px; font-size: 11.5px; color: rgba(159, 179, 200, 0.85); font-family: 'SFMono-Regular', Menlo, Consolas, monospace; }
+        #gx-close { pointer-events: auto; margin-left: auto; font: inherit; font-size: 20px; line-height: 1; width: 34px; height: 34px;
+                    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.06); color: #e8eef5; cursor: pointer; }
+        .gx-card { position: absolute; right: 16px; bottom: 16px; width: min(320px, calc(100vw - 32px)); padding: 14px 16px 14px;
+                   background: rgba(9, 13, 21, 0.9); border: 1px solid rgba(140, 200, 255, 0.20); border-radius: 12px;
+                   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45); display: none; }
+        .gx-card.show { display: block; }
+        .gx-name { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+        .gx-name b { font-size: 19px; font-weight: 700; color: #fff; }
+        .gx-name span { font-size: 12px; color: #9fb3c8; }
+        .gx-kind { margin-top: 2px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #9fb3c8; }
+        .gx-worlds { display: flex; gap: 6px; align-items: center; margin: 10px 0 2px; }
+        .gx-worlds i { display: block; border-radius: 50%; }
+        .gx-worlds .gx-star { width: 14px; height: 14px; margin-right: 4px; }
+        .gx-meta { margin-top: 8px; font-size: 12.5px; line-height: 1.5; color: rgba(232, 238, 245, 0.82); }
+        .gx-meta .named { color: #ffd66e; }
+        #gx-jump { margin-top: 12px; width: 100%; font: inherit; font-size: 14px; font-weight: 700; padding: 9px 0; border-radius: 9px; cursor: pointer;
+                   border: 1px solid rgba(120, 255, 220, 0.45); background: rgba(120, 255, 220, 0.16); color: #eafff8; }
+        #gx-jump:hover:not([disabled]) { background: rgba(120, 255, 220, 0.3); }
+        #gx-jump[disabled] { opacity: 0.45; cursor: default; }
+        .gx-why { margin-top: 6px; min-height: 16px; font-size: 12px; color: #ffd66e; }
+        .gx-keys { position: absolute; left: 16px; bottom: 14px; font-size: 11px; color: rgba(159, 179, 200, 0.7); pointer-events: none; }
+        .gx-keys b { color: #cfe3f5; font-weight: 600; }
+        body.touch .gx-keys { display: none; }
+        @media (max-height: 520px) {
+            .gx-card { width: min(270px, calc(100vw - 32px)); padding: 10px 12px; bottom: 10px; right: 10px; }
+            .gx-name b { font-size: 16px; }
+            .gx-worlds { margin: 6px 0 0; }
+            .gx-meta { margin-top: 5px; font-size: 12px; line-height: 1.4; }
+            #gx-jump { margin-top: 8px; padding: 7px 0; font-size: 13px; }
+            .gx-why { margin-top: 4px; font-size: 11.5px; }
+        }
+
+        /* ---- Naming a world (N, or the banner's button) ---- */
+        #event .event-name { display: none; pointer-events: auto; margin-top: 7px; font: inherit; font-size: 12px; font-weight: 700;
+                             padding: 4px 12px; border-radius: 6px; cursor: pointer;
+                             border: 1px solid rgba(120, 255, 220, 0.45); background: rgba(120, 255, 220, 0.16); color: #eafff8; }
+        #event.offer .event-name { display: inline-block; }
+        #event:not(.show) .event-name { pointer-events: none; }
+        #namebox { position: fixed; inset: 0; z-index: 95; display: none; align-items: center; justify-content: center; padding: 16px;
+                   background: rgba(4, 6, 12, 0.55); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e8eef5; }
+        #namebox.open { display: flex; }
+        .nb-box { width: min(380px, 100%); padding: 18px 20px 16px; background: rgba(9, 13, 21, 0.94); border: 1px solid rgba(140, 200, 255, 0.22);
+                  border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+        .nb-title { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: #8fffe0; }
+        .nb-sub { margin-top: 4px; font-size: 13px; color: #9fb3c8; }
+        #nb-input { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 9px;
+                    border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.07); color: #fff; }
+        #nb-input:focus { outline: none; border-color: rgba(120, 255, 220, 0.55); }
+        .nb-note { min-height: 17px; margin-top: 7px; font-size: 12px; color: rgba(159, 179, 200, 0.85); }
+        .nb-note.bad { color: #ffd66e; }
+        .nb-btns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
+        .nb-btns button { font: inherit; font-size: 13.5px; font-weight: 700; padding: 8px 18px; border-radius: 8px; cursor: pointer;
+                          border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.06); color: #e8eef5; }
+        .nb-btns #nb-ok { border-color: rgba(120, 255, 220, 0.45); background: rgba(120, 255, 220, 0.16); color: #eafff8; }
+        .nb-btns button[disabled] { opacity: 0.5; cursor: default; }
+
         /* ---- Title screen ---- */
         #title {
             position: fixed; inset: 0; z-index: 150; display: none; align-items: center; justify-content: center;
@@ -483,6 +550,7 @@
         .chat-line b { font-weight: 700; color: #9fe8ff; }
         .chat-line .chat-from { font-size: 11px; color: rgba(190, 205, 222, 0.6); }
         .chat-line.note { color: rgba(190, 205, 222, 0.75); font-style: italic; }
+        .chat-line.note.named { color: #ffd66e; font-style: normal; }
         #chat-input {
             display: none; width: 100%; box-sizing: border-box; pointer-events: auto; font: inherit; font-size: 13.5px;
             padding: 8px 11px; color: #fff; background: rgba(9, 13, 21, 0.90);
@@ -837,7 +905,7 @@
         <div class="row in-ship"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
         <div class="row" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys"><span><b>M</b> map</span><span class="in-flight"><b>T</b> time warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>Q</b> tool</span><span class="on-foot"><b>F</b> breathe</span><span class="on-foot"><b>G</b> flare</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
+        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> time warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>Q</b> tool</span><span class="on-foot"><b>F</b> breathe</span><span class="on-foot"><b>G</b> flare</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
     </div>
 
     <div id="nav-labels"></div>
@@ -912,6 +980,39 @@
     <div id="prompt"><span class="key">E</span><span id="prompt-text"></span></div>
     <div id="notice"></div>
     <div id="jumpfx"></div>
+
+    <!-- The galaxy map (J). Drawn by window.galaxy, below. -->
+    <div id="galaxy" role="dialog" aria-label="Galaxy map">
+        <canvas id="gx-canvas"></canvas>
+        <div class="gx-head">
+            <div>
+                <div class="gx-title">GALAXY</div>
+                <div class="gx-sub" id="gx-sub"></div>
+                <div class="gx-stats" id="gx-stats"></div>
+            </div>
+            <button id="gx-close" type="button" aria-label="Close">&times;</button>
+        </div>
+        <div class="gx-card" id="gx-card">
+            <div class="gx-name"><b id="gx-name"></b><span id="gx-gen"></span></div>
+            <div class="gx-kind" id="gx-kind"></div>
+            <div class="gx-worlds" id="gx-worlds"></div>
+            <div class="gx-meta" id="gx-meta"></div>
+            <button id="gx-jump" type="button">Jump</button>
+            <div class="gx-why" id="gx-why"></div>
+        </div>
+        <div class="gx-keys"><b>Drag</b> pan &nbsp; <b>Wheel</b> zoom &nbsp; <b>Click</b> a star &nbsp; <b>H</b> back here &nbsp; <b>J</b> / <b>Esc</b> close</div>
+    </div>
+
+    <!-- Naming a world you have charted (N). -->
+    <div id="namebox" role="dialog" aria-label="Name this world">
+        <div class="nb-box">
+            <div class="nb-title" id="nb-title">Name this world</div>
+            <div class="nb-sub" id="nb-sub"></div>
+            <input id="nb-input" type="text" maxlength="20" autocomplete="off" spellcheck="false" aria-label="Name">
+            <div class="nb-note" id="nb-note"></div>
+            <div class="nb-btns"><button id="nb-cancel" type="button">Cancel</button><button id="nb-ok" type="button">Name it</button></div>
+        </div>
+    </div>
     <!-- Phones: turn sideways, then on-screen controls (body.touch only),
          laid out like a gamepad. The left stick holds the movement keys (and
          tells the game how far it is pushed); the right stick aims the hand
@@ -939,6 +1040,7 @@
             <button class="t-ship" data-key="70">Fuel<span class="k">F</span></button>
             <button class="t-fly" data-key="84">Warp<span class="k">T</span></button>
             <button data-key="77">Map<span class="k">M</span></button>
+            <button data-key="74">Galaxy<span class="k">J</span></button>
             <button data-act="bag">Bag<span class="k">Tab</span></button>
             <button data-act="zoomout" aria-label="Zoom out">&minus;</button>
             <button data-act="zoomin" aria-label="Zoom in">+</button>
@@ -969,7 +1071,7 @@
         </div>
     </div>
     <div id="pickups"></div>
-    <div id="event"><div class="title" id="event-title"></div><div class="sub" id="event-sub"></div></div>
+    <div id="event"><div class="title" id="event-title"></div><div class="sub" id="event-sub"></div><button class="event-name" id="event-name" type="button">Name it (N)</button></div>
     <div id="message"></div>
     <div id="toast" role="status" aria-live="polite">
         <button id="toast-close" type="button" aria-label="Dismiss">&times;</button>
@@ -984,6 +1086,7 @@
         <div id="debug-system">
             <div class="dbg-head"><span>Star system</span><span class="val" id="debug-seed"></span></div>
             <button id="debug-newsystem">New random system</button>
+            <button id="debug-clearname">Clear a name&hellip;</button>
             <div class="hint">Warp to (dev):</div>
             <div id="debug-warp"></div>
         </div>
@@ -1593,7 +1696,7 @@
                 { name: 'Cargo bay', icon: 'crate', color: '#b9ad9c', group: 'Ship',
                   fx: function (v, l) { return 'hold takes ' + v + ' items and ' + (3 + l) + ' cows'; } },
                 { name: 'Star drive', icon: 'drive', color: '#c9a8ff', group: 'Ship',
-                  fx: function (v, l) { return l === 0 ? 'not built' : 'jump to the next star (J, clear of every world)'; } },
+                  fx: function (v, l) { return l === 0 ? 'not built' : 'jumps to any star ' + v + ' ly away (J: the galaxy map)'; } },
                 { name: 'Seals', icon: 'seal', color: '#7fd3ff', group: 'Suit',
                   fx: function (v, l) { return l === 0 ? 'stock suit' : 'the suit lasts ' + v + '× as long'; } },
                 { name: 'Pack', icon: 'bag', color: '#e3c48f', group: 'Suit',
@@ -2079,7 +2182,7 @@
             window.notifyUpgrade = function (id, level, value) {
                 var info = UPGRADES[id];
                 if (!info) return;
-                if (id === 2) window.showEvent('Star drive built', 'Fly clear of every world and press J to jump to the next star.');
+                if (id === 2 && level === 1) window.showEvent('Star drive built', 'Fly clear of every world, press J and pick a star within ' + value + ' ly.');
                 else window.showEvent(info.name + levelName(id, level) + ' built', info.fx(value, level));
             };
 
@@ -2288,10 +2391,24 @@
                 var el = document.getElementById('event');
                 document.getElementById('event-title').textContent = title;
                 document.getElementById('event-sub').textContent = sub || '';
+                el.classList.remove('offer');
                 el.classList.add('show');
                 if (eventTimer) clearTimeout(eventTimer);
                 eventTimer = setTimeout(function () { el.classList.remove('show'); }, 4500);
             };
+            // The banner just shown offers a name for what it announced (main.cpp:
+            // offerName): a button, and it stays up longer. N does the same.
+            window.offerName = function () {
+                var el = document.getElementById('event');
+                el.classList.add('offer', 'show');
+                if (eventTimer) clearTimeout(eventTimer);
+                eventTimer = setTimeout(function () { el.classList.remove('show', 'offer'); }, 9000);
+            };
+            document.getElementById('event-name').addEventListener('click', function (e) {
+                e.stopPropagation();
+                this.blur();
+                if (window.Module && Module._requestName) Module._requestName();
+            });
 
             // World name labels for the zoomed-out view. C++ sends one record
             // per visible world: "x,y,name,kind,distanceK,here;" in CSS pixels.
@@ -2661,6 +2778,13 @@
                 show(el, fresh);
             }
             function note(text) { var el = line('note'); el.textContent = text; show(el, true); }
+            // A world named (the Atlas tells everyone): "Keith named Selum Halcyon".
+            function named(m, fresh) {
+                var el = line('note named');
+                el.textContent = m.by + (m.old ? ' renamed ' : ' named ') + (m.old || m.gen || 'a world') + ' “' + m.n + '”' +
+                                 (m.sys && m.b !== 0 ? '  ·  ' + m.sys : '');
+                show(el, fresh);
+            }
             function connect() {
                 clearTimeout(retry);
                 var u;
@@ -2670,8 +2794,9 @@
                 ws.onmessage = function (ev) {
                     var m;
                     try { m = JSON.parse(ev.data); } catch (e) { return; }
-                    if (m.t === 'hist') { log.textContent = ''; (m.msgs || []).forEach(function (x) { add(x, false); }); }
+                    if (m.t === 'hist') { log.textContent = ''; (m.msgs || []).forEach(function (x) { if (x.t === 'named') named(x, false); else add(x, false); }); }
                     else if (m.t === 'msg') add(m, true);
+                    else if (m.t === 'named') { named(m, true); if (window.galaxy) window.galaxy.heard(m); }
                     else if (m.t === 'slow') note('Too fast: wait a moment between transmissions');
                 };
                 // Dropped while still online: try again in a few seconds.
@@ -2729,6 +2854,655 @@
                 if (document.getElementById('title').classList.contains('open')) return;
                 e.preventDefault();
                 api.show();
+            });
+            return api;
+        })();
+
+        // ---- The galaxy (docs/universe.md) -----------------------------------
+        // A 1000 x 1000 grid of stars where a system's seed is its cell
+        // (src/world/galaxy.cpp). Three things live here:
+        //   - the MEMORY of the systems you have been to (localStorage
+        //     'visitor:systems', by seed): what you charted there, the posts'
+        //     stock, and the names you gave. The game hands it each system's
+        //     state (main.cpp: rememberSystem) and asks for it back on arrival
+        //     (recallSystem). The most recent MEM_CAP keep everything; older
+        //     ones keep only the charted bits and the names.
+        //   - the ATLAS: everyone's names, online (worker/src/index.js: Atlas).
+        //     First name wins; only the namer may rename, within a day.
+        //   - the MAP (J): the stars around you, which ones the drive reaches,
+        //     where you have been, and the Jump button (Module._galaxyJump).
+        window.galaxy = (function () {
+            var SIZE = 1000, MEM_KEY = 'visitor:systems', MEM_CAP = 300;
+            var KIND_COL = ['#7fcf72', '#e0a35c', '#bfe0f0', '#e2683c', '#3fae6a', '#c78bff', '#a89f94'];
+            var KIND_NAME = ['Temperate', 'Desert', 'Ice', 'Volcanic', 'Jungle', 'Exotic', 'Barren'];
+            var STAR_COL = ['#ffd66e', '#ffa45a', '#d4e4ff', '#ff7a5c'];
+            var STAR_NAME = ['Yellow star', 'Orange star', 'White star', 'Red star'];
+            function M() { return window.Module; }
+            function ready() { var m = M(); return m && typeof m._galaxyState === 'function'; }
+            function state() { try { return JSON.parse(M().ccall('galaxyState', 'string', [], [])); } catch (e) { return null; } }
+
+            // ---- Memory ------------------------------------------------------
+            var mem = {};
+            try { mem = JSON.parse(localStorage.getItem(MEM_KEY) || '{}') || {}; } catch (e) { mem = {}; }
+            if (typeof mem !== 'object' || Array.isArray(mem)) mem = {};
+            // A system's state with only the charted bits left: [n, bits, 0, ...].
+            function liteOf(w) {
+                var out = [w[0] | 0], i = 1;
+                for (var b = 0; b < (w[0] | 0) && i < w.length; b++) {
+                    out.push(w[i++] | 0, 0);
+                    i += (w[i++] | 0) * 3;
+                }
+                return out;
+            }
+            function persist() {
+                var keys = Object.keys(mem);
+                if (keys.length > MEM_CAP) {
+                    keys.sort(function (a, b) { return (mem[b].t || 0) - (mem[a].t || 0); });
+                    for (var i = MEM_CAP; i < keys.length; i++) {
+                        var e = mem[keys[i]];
+                        if (e.w && !e.lite) { e.w = liteOf(e.w); e.lite = 1; }
+                    }
+                }
+                try { localStorage.setItem(MEM_KEY, JSON.stringify(mem)); } catch (e) {}
+            }
+            function entry(seed) { var k = String(seed >>> 0); return mem[k] || (mem[k] = {}); }
+            // Names you gave in a system: { body: { n, at, p (1 = not in the Atlas yet) } }.
+            function myNames(seed) { var e = mem[String(seed >>> 0)]; return (e && e.names) || {}; }
+            function setMine(seed, body, name, pending, gen) {
+                var e = entry(seed);
+                e.names = e.names || {};
+                var was = e.names[body];
+                if (name) e.names[body] = { n: name, at: Date.now(), p: pending ? 1 : 0, g: gen || (was && was.g) || '' };
+                else delete e.names[body];
+                persist();
+            }
+
+            // ---- Names ---------------------------------------------------------
+            function cleanName(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
+            function nameProblem(t) {
+                var n = Array.from(t).length;
+                if (n < 3) return 'At least 3 characters';
+                if (n > 20) return 'At most 20 characters';
+                if (!/^[\p{L}\p{N}][\p{L}\p{N} '\-]*$/u.test(t)) return "Letters, digits, spaces, ' and - only";
+                return '';
+            }
+            // The name the game shows for body b of the system here: the
+            // Atlas's if there is one, else yours.
+            var here = { seed: 0, atlas: {} };     // atlas: { body: { n, by, mine } }
+            function tellGame(body, name, by, mine) {
+                if (!ready() || !M().ccall) return;
+                M().ccall('setBodyName', null, ['number', 'string', 'string', 'number'], [body, name || '', by || '', mine ? 1 : 0]);
+            }
+            function pushNames() {
+                var mine = myNames(here.seed), done = {};
+                for (var b in here.atlas) {
+                    var a = here.atlas[b];
+                    tellGame(+b, a.n, a.by, a.mine);
+                    done[b] = 1;
+                }
+                for (var k in mine) if (!done[k]) tellGame(+k, mine[k].n, atlas.me(), true);
+            }
+
+            // ---- The Atlas (online) --------------------------------------------
+            var atlas = (function () {
+                function rand() {
+                    var a = new Uint8Array(16);
+                    (window.crypto || window.msCrypto).getRandomValues(a);
+                    var h = '';
+                    for (var i = 0; i < a.length; i++) h += ('0' + a[i].toString(16)).slice(-2);
+                    return h;
+                }
+                // A secret that proves a name is yours (the Atlas keeps only its
+                // hash) and a public id that says which names are yours.
+                function ident(k) {
+                    var v = null;
+                    try { v = localStorage.getItem(k); } catch (e) {}
+                    if (!v || !/^[0-9a-f]{32}$/.test(v)) { v = rand(); try { localStorage.setItem(k, v); } catch (e) {} }
+                    return v;
+                }
+                var key = ident('visitor:atlas-key'), pub = ident('visitor:atlas-id').slice(0, 16);
+                var region = {}, regionAt = {};    // chunk "cx,cy" (32 cells) -> { seed: { body: {n, by, o} } }
+                function live() { return !!(window.net && window.net.online && window.net.online()); }
+                function url(q) {
+                    var u = new URL(window.net.base().replace(/^ws/, 'http'));
+                    u.pathname = '/atlas';
+                    u.search = q || '';
+                    return u.toString();
+                }
+                function get(q) {
+                    return fetch(url(q)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+                }
+                function post(body) {
+                    // text/plain: a "simple" request, no preflight needed.
+                    return fetch(url(''), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
+                        .then(function (r) { return r.json(); }).catch(function () { return null; });
+                }
+                var api = {
+                    live: live,
+                    me: function () { return window.net && window.net.myName ? window.net.myName() : 'Visitor'; },
+                    // Everyone's names in this system, into the game; then yours
+                    // that the Atlas has not heard of yet go to it.
+                    system: function (seed) {
+                        if (!live()) { pushNames(); return; }
+                        get('?seed=' + (seed >>> 0)).then(function (d) {
+                            if (!d || !Array.isArray(d.names) || here.seed !== seed) { pushNames(); return; }
+                            here.atlas = {};
+                            d.names.forEach(function (r) { here.atlas[r.b] = { n: r.n, by: r.by, mine: r.o === pub }; });
+                            var mine = myNames(seed);
+                            for (var b in mine) {
+                                var a = here.atlas[b];
+                                if (a && !a.mine) {
+                                    // Somebody named it first: theirs it is.
+                                    window.showNotice && window.showNotice(mine[b].n + ' had already been named ' + a.n + ' by ' + a.by);
+                                    setMine(seed, b, null);
+                                } else if (mine[b].p) {
+                                    api.name(seed, +b, mine[b].n, '', mine[b].g).then(function () {});
+                                }
+                            }
+                            pushNames();
+                        });
+                    },
+                    // Name body b of a system. Resolves to the Atlas's answer:
+                    // { ok } or { ok: false, why: 'taken'|'blocked'|'bad'|'late'|'slow', n, by }
+                    // — or null when it could not be reached.
+                    name: function (seed, b, n, old, gen) {
+                        return post({ seed: seed >>> 0, b: b, name: n, by: api.me(), key: key, o: pub, old: old || '', gen: gen || '',
+                                      sys: (document.getElementById('hud-system') || {}).textContent || '' })
+                            .then(function (r) {
+                                if (r && r.ok) setMine(seed, b, n, false, gen);
+                                return r;
+                            });
+                    },
+                    clear: function (seed, b, admin) { return post({ clear: 1, seed: seed >>> 0, b: b, admin: admin || '', key: key }); },
+                    isMine: function (o) { return o === pub; },
+                    // Names in the cells around (x, y), for the map: fetched by
+                    // 32-cell chunk, kept a couple of minutes.
+                    region: function (x0, y0, x1, y1, then) {
+                        if (!live()) return;
+                        var now = Date.now();
+                        for (var cy = Math.floor(y0 / 32); cy <= Math.floor(y1 / 32); cy++) {
+                            for (var cx = Math.floor(x0 / 32); cx <= Math.floor(x1 / 32); cx++) {
+                                var k = cx + ',' + cy;
+                                if (regionAt[k] && now - regionAt[k] < 120000) continue;
+                                regionAt[k] = now;
+                                (function (k, cx, cy) {
+                                    get('?cells=' + cx * 32 + ',' + cy * 32 + ',' + (cx * 32 + 31) + ',' + (cy * 32 + 31)).then(function (d) {
+                                        if (!d || !Array.isArray(d.names)) { delete regionAt[k]; return; }
+                                        var m = {};
+                                        d.names.forEach(function (r) { (m[r.s] = m[r.s] || {})[r.b] = { n: r.n, by: r.by, o: r.o }; });
+                                        region[k] = m;
+                                        if (then) then();
+                                    });
+                                })(k, cx, cy);
+                            }
+                        }
+                    },
+                    namesOf: function (seed) {
+                        var x = (seed - 1 + 500500) % 1000000;    // galaxy.cpp: the cell's index
+                        var k = Math.floor((x % SIZE) / 32) + ',' + Math.floor(Math.floor(x / SIZE) / 32);
+                        return (region[k] && region[k][seed]) || null;
+                    },
+                    // A name just given (a transmission): drop the chunk so it is fetched again.
+                    heard: function (seed) {
+                        var x = (seed - 1 + 500500) % 1000000;
+                        delete regionAt[Math.floor((x % SIZE) / 32) + ',' + Math.floor(Math.floor(x / SIZE) / 32)];
+                    }
+                };
+                return api;
+            })();
+
+            // Everything known about the names in a system, for the map:
+            // { body: { n, by, mine } }, the Atlas's over yours.
+            function namesIn(seed) {
+                var out = {}, mine = myNames(seed), a = seed === here.seed ? here.atlas : null, r = atlas.namesOf(seed);
+                for (var b in mine) out[b] = { n: mine[b].n, by: atlas.me(), mine: true };
+                if (r) for (var b2 in r) out[b2] = { n: r[b2].n, by: r[b2].by, mine: atlas.isMine(r[b2].o) };
+                if (a) for (var b3 in a) out[b3] = a[b3];
+                return out;
+            }
+
+            // ---- The name box --------------------------------------------------
+            var nb = {
+                el: document.getElementById('namebox'), input: document.getElementById('nb-input'),
+                note: document.getElementById('nb-note'), ok: document.getElementById('nb-ok'), body: -1, gen: '', old: ''
+            };
+            var HINT = "3 to 20 letters, digits, spaces, ' and -";
+            function closeBox() {
+                nb.el.classList.remove('open');
+                nb.input.blur();
+                document.getElementById('canvas').focus();
+            }
+            window.openNameBox = function (body, gen, kind, current, isStar) {
+                nb.body = body; nb.gen = gen; nb.old = current || '';
+                document.getElementById('nb-title').textContent = isStar ? 'Name this star' : 'Name this world';
+                document.getElementById('nb-sub').textContent = gen + '  ·  ' + kind;
+                nb.input.value = current || '';
+                nb.note.textContent = HINT + (atlas.live() ? '. Everyone will see it.' : '. Kept in your save.');
+                nb.note.classList.remove('bad');
+                nb.ok.disabled = false;
+                nb.ok.textContent = current ? 'Rename' : 'Name it';
+                nb.el.classList.add('open');
+                if (M() && M()._galaxyOpened) M()._galaxyOpened();
+                setTimeout(function () { nb.input.focus(); nb.input.select(); }, 0);
+            };
+            function submitName() {
+                var t = cleanName(nb.input.value), why = nameProblem(t);
+                if (why) { nb.note.textContent = why; nb.note.classList.add('bad'); return; }
+                var seed = here.seed, body = nb.body, gen = nb.gen;
+                if (t === nb.old) { closeBox(); return; }
+                function done(pending) {
+                    setMine(seed, body, t, pending, gen);
+                    tellGame(body, t, atlas.me(), true);
+                    closeBox();
+                    window.showEvent('Named ' + t, gen + (pending ? '  ·  kept in your save' : '  ·  in the Atlas for everyone'));
+                }
+                if (!atlas.live()) { done(true); return; }
+                nb.ok.disabled = true;
+                nb.note.textContent = 'Writing it in the Atlas…';
+                atlas.name(seed, body, t, nb.old, gen).then(function (r) {
+                    nb.ok.disabled = false;
+                    if (!r) { done(true); return; }                 // unreachable: kept, sent later
+                    if (r.ok) { here.atlas[body] = { n: t, by: atlas.me(), mine: true }; done(false); return; }
+                    nb.note.classList.add('bad');
+                    if (r.why === 'taken') {
+                        here.atlas[body] = { n: r.n, by: r.by, mine: false };
+                        tellGame(body, r.n, r.by, false);
+                        nb.note.textContent = 'Already named ' + r.n + ' by ' + r.by;
+                    } else if (r.why === 'late') nb.note.textContent = 'A name can only be changed within a day of giving it';
+                    else if (r.why === 'blocked') nb.note.textContent = 'That name is not allowed';
+                    else if (r.why === 'slow') nb.note.textContent = 'Too fast: wait a moment';
+                    else nb.note.textContent = HINT;
+                });
+            }
+            nb.ok.addEventListener('click', submitName);
+            document.getElementById('nb-cancel').addEventListener('click', closeBox);
+            nb.input.addEventListener('keydown', function (e) {
+                e.stopPropagation();
+                if (e.key === 'Enter') { e.preventDefault(); submitName(); }
+                else if (e.key === 'Escape') { e.preventDefault(); closeBox(); }
+            });
+            nb.input.addEventListener('keyup', function (e) { e.stopPropagation(); });
+
+            // ---- The map -------------------------------------------------------
+            var el = document.getElementById('galaxy'), cv = document.getElementById('gx-canvas'), ctx = cv.getContext('2d');
+            var isOpen = false, st = null, sel = 0, hover = 0, dirty = false;
+            var view = { cx: 500, cy: 500, scale: 40 };
+            var chunks = {};                 // "cx,cy" (16 cells) -> [stars]; a star: {seed, x, y, cls, pl, mo, kinds, name}
+            var bySeed = {};
+            function chunk(cx, cy) {
+                var k = cx + ',' + cy;
+                if (chunks[k]) return chunks[k];
+                if (cx < 0 || cy < 0 || cx * 16 >= SIZE || cy * 16 >= SIZE) return (chunks[k] = []);
+                var txt = M().ccall('galaxyCells', 'string', ['number', 'number', 'number', 'number'],
+                                    [cx * 16, cy * 16, cx * 16 + 15, cy * 16 + 15]);
+                var out = [];
+                txt.split(';').forEach(function (r) {
+                    if (!r) return;
+                    var f = r.split(',');
+                    var s = { seed: +f[0], x: +f[1], y: +f[2], cls: +f[3], pl: +f[4], mo: +f[5], kinds: f[6], name: f[7] };
+                    out.push(s);
+                    bySeed[s.seed] = s;
+                });
+                return (chunks[k] = out);
+            }
+            function starOf(seed) {
+                if (bySeed[seed]) return bySeed[seed];
+                var x = (seed - 1 + 500500) % 1000000;
+                chunk(Math.floor((x % SIZE) / 16), Math.floor(Math.floor(x / SIZE) / 16));
+                return bySeed[seed] || null;
+            }
+            function dist(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
+            function W() { return cv.clientWidth; }
+            function H() { return cv.clientHeight; }
+            function toScreen(x, y) { return [(x - view.cx) * view.scale + W() / 2, (y - view.cy) * view.scale + H() / 2]; }
+            function toCells(px, py) { return [(px - W() / 2) / view.scale + view.cx, (py - H() / 2) / view.scale + view.cy]; }
+            function redraw() { if (!dirty) { dirty = true; requestAnimationFrame(draw); } }
+            function clampView() {
+                view.scale = Math.max(12, Math.min(110, view.scale));
+                view.cx = Math.max(0, Math.min(SIZE, view.cx));
+                view.cy = Math.max(0, Math.min(SIZE, view.cy));
+            }
+            function label(text, x, y, color, bold) {
+                ctx.font = (bold ? '600 ' : '') + '11px SFMono-Regular, Menlo, Consolas, monospace';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = 'rgba(0,0,0,0.75)';
+                ctx.fillText(text, x + 1, y + 1);
+                ctx.fillStyle = color;
+                ctx.fillText(text, x, y);
+            }
+            function draw() {
+                dirty = false;
+                if (!isOpen) return;
+                var dpr = window.devicePixelRatio || 1, w = W(), h = H();
+                if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+                    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+                }
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                var g = ctx.createRadialGradient(w / 2, h * 0.55, 0, w / 2, h * 0.55, Math.max(w, h) * 0.75);
+                g.addColorStop(0, '#0b1222'); g.addColorStop(1, '#03050a');
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, w, h);
+                if (!st) return;
+                var me = { x: st.px, y: st.py }, range = st.range, s = view.scale;
+                // The drive's reach.
+                if (range > 0) {
+                    var c = toScreen(me.x, me.y);
+                    ctx.beginPath();
+                    ctx.arc(c[0], c[1], range * s, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(120, 255, 220, 0.045)';
+                    ctx.fill();
+                    ctx.setLineDash([5, 6]);
+                    ctx.strokeStyle = 'rgba(120, 255, 220, 0.45)';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    label(range + ' ly', c[0], c[1] - range * s - 6, 'rgba(143, 255, 224, 0.75)');
+                }
+                // The stars on screen, a chunk at a time; ones not worked out
+                // yet are worked out a few at a time (each is a preview).
+                var a = toCells(0, 0), b = toCells(w, h), t0 = performance.now(), more = false;
+                var kx0 = Math.floor(a[0] / 16), ky0 = Math.floor(a[1] / 16), kx1 = Math.floor(b[0] / 16), ky1 = Math.floor(b[1] / 16);
+                var labels = [];
+                for (var ky = ky0; ky <= ky1; ky++) {
+                    for (var kx = kx0; kx <= kx1; kx++) {
+                        var key = kx + ',' + ky;
+                        if (!chunks[key] && performance.now() - t0 > 14) { more = true; continue; }
+                        var list = chunk(kx, ky);
+                        for (var i = 0; i < list.length; i++) {
+                            var q = list[i], p = toScreen(q.x, q.y);
+                            if (p[0] < -20 || p[1] < -20 || p[0] > w + 20 || p[1] > h + 20) continue;
+                            var d = dist(q, me), inRange = range > 0 && d <= range + 1e-4, isHere = q.seed === st.seed;
+                            var been = !!mem[String(q.seed)], names = namesIn(q.seed), named = Object.keys(names).length > 0;
+                            var alpha = range > 0 ? (inRange || isHere ? 1 : 0.32) : 0.7;
+                            var r = (0.9 + q.pl * 0.22) * Math.max(0.7, Math.min(1.7, s / 34));
+                            if (alpha > 0.9 && s > 20) {
+                                ctx.globalAlpha = 0.18;
+                                ctx.fillStyle = STAR_COL[q.cls];
+                                ctx.beginPath(); ctx.arc(p[0], p[1], r * 3.2, 0, Math.PI * 2); ctx.fill();
+                            }
+                            ctx.globalAlpha = alpha;
+                            ctx.fillStyle = STAR_COL[q.cls];
+                            ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fill();
+                            ctx.globalAlpha = 1;
+                            if (been && !isHere) {
+                                ctx.strokeStyle = 'rgba(120, 255, 220, 0.8)';
+                                ctx.lineWidth = 1.2;
+                                ctx.beginPath(); ctx.arc(p[0], p[1], r + 3.5, 0, Math.PI * 2); ctx.stroke();
+                            }
+                            if (named) {
+                                ctx.fillStyle = '#ffd66e';
+                                ctx.beginPath(); ctx.moveTo(p[0] + r + 4, p[1] - r - 5); ctx.lineTo(p[0] + r + 6.5, p[1] - r - 2.5);
+                                ctx.lineTo(p[0] + r + 4, p[1] - r); ctx.lineTo(p[0] + r + 1.5, p[1] - r - 2.5); ctx.fill();
+                            }
+                            if (isHere || q.seed === sel || q.seed === hover || ((been || named) && s >= 26) || (inRange && s >= 40)) {
+                                var nm = names[0] ? names[0].n : q.name;
+                                labels.push([nm, p[0], p[1] + r + 14, isHere ? '#8fffe0' : (names[0] ? '#ffd66e' : (alpha > 0.9 ? '#dfeaf6' : 'rgba(190,208,228,0.6)')), isHere || q.seed === sel]);
+                            }
+                            if (isHere || q.seed === sel) {
+                                ctx.strokeStyle = isHere ? '#8fffe0' : '#ffffff';
+                                ctx.lineWidth = 1.6;
+                                ctx.beginPath(); ctx.arc(p[0], p[1], r + 7, 0, Math.PI * 2); ctx.stroke();
+                            }
+                        }
+                    }
+                }
+                // Labels, the important ones first (where you are, the one
+                // picked); one that would overlap a label already placed is
+                // left out.
+                labels.sort(function (p, q) { return (q[4] ? 1 : 0) - (p[4] ? 1 : 0); });
+                ctx.font = '11px SFMono-Regular, Menlo, Consolas, monospace';
+                var placed = [];
+                labels.forEach(function (l) {
+                    var hw = ctx.measureText(l[0]).width / 2 + 3, box = [l[1] - hw, l[2] - 11, l[1] + hw, l[2] + 3];
+                    for (var i = 0; i < placed.length; i++) {
+                        var o = placed[i];
+                        if (box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]) return;
+                    }
+                    placed.push(box);
+                    label(l[0], l[1], l[2], l[3], l[4]);
+                });
+                if (more) redraw();
+            }
+            function pick(px, py) {
+                var c = toCells(px, py), best = 0, bestD = 18;
+                for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+                    var list = chunk(Math.floor((c[0] + dx) / 16), Math.floor((c[1] + dy) / 16));
+                    for (var i = 0; i < list.length; i++) {
+                        var p = toScreen(list[i].x, list[i].y);
+                        var d = Math.hypot(p[0] - px, p[1] - py);
+                        if (d < bestD) { bestD = d; best = list[i].seed; }
+                    }
+                }
+                return best;
+            }
+            function kindsHtml(q) {
+                var o = '<i class="gx-star" style="background:' + STAR_COL[q.cls] + '"></i>';
+                for (var i = 0; i < q.kinds.length; i++) {
+                    var k = +q.kinds[i], sz = 9;
+                    o += '<i title="' + KIND_NAME[k] + '" style="width:' + sz + 'px;height:' + sz + 'px;background:' + KIND_COL[k] + '"></i>';
+                }
+                return o;
+            }
+            function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+            function card() {
+                var box = document.getElementById('gx-card');
+                var q = sel ? starOf(sel) : null;
+                if (!q || !st) { box.classList.remove('show'); return; }
+                box.classList.add('show');
+                var names = namesIn(q.seed), isHere = q.seed === st.seed;
+                var cellIdx = (q.seed - 1 + 500500) % 1000000;
+                document.getElementById('gx-name').textContent = names[0] ? names[0].n : q.name;
+                document.getElementById('gx-gen').textContent = names[0] ? q.name + '  ·  named by ' + names[0].by : '';
+                document.getElementById('gx-kind').textContent = STAR_NAME[q.cls] + '  ·  ' + (cellIdx % SIZE) + ', ' + Math.floor(cellIdx / SIZE);
+                document.getElementById('gx-worlds').innerHTML = kindsHtml(q);
+                var d = dist(q, { x: st.px, y: st.py });
+                var lines = [q.pl + ' planets, ' + q.mo + (q.mo === 1 ? ' moon' : ' moons') + '  ·  ' + (isHere ? 'you are here' : d.toFixed(1) + ' ly away')];
+                var e = mem[String(q.seed)];
+                if (isHere) lines.push('Charted ' + st.found + ' of ' + st.total + ' worlds');
+                else if (e) lines.push('Been here' + (e.c ? '  ·  charted ' + (e.f || 0) + ' of ' + e.c : ''));
+                else lines.push('Never visited');
+                var named = [];
+                for (var b in names) if (+b !== 0) named.push(esc(names[b].n));
+                var html = lines.map(esc).join('<br>');
+                if (named.length) html += '<br><span class="named">Named: ' + named.join(', ') + '</span>';
+                document.getElementById('gx-meta').innerHTML = html;
+                var btn = document.getElementById('gx-jump'), why = '';
+                btn.style.display = isHere ? 'none' : '';
+                if (!isHere) {
+                    if (st.drive < 1) why = 'No star drive: a trader builds one from every crystal in a system';
+                    else if (d > st.range + 1e-4) why = 'Out of range: the drive reaches ' + st.range + ' ly';
+                    else why = st.why;
+                    if (st.jumping) why = 'The drive is spooling up';
+                }
+                btn.disabled = !!why;
+                btn.textContent = 'Jump  ·  ' + st.jumpFuel + ' fuel and a crystal';
+                document.getElementById('gx-why').textContent = why;
+            }
+            function head() {
+                if (!st) return;
+                var q = starOf(st.seed), names = namesIn(st.seed);
+                var nm = names[0] ? names[0].n : (q ? q.name : '');
+                document.getElementById('gx-sub').textContent = 'You are at ' + nm + '  ·  ' +
+                    (st.drive > 0 ? 'the drive reaches ' + st.range + ' ly' : 'no star drive yet');
+                var systems = 0, charted = 0, named = 0;
+                for (var k in mem) {
+                    systems++;
+                    charted += mem[k].f || 0;
+                    if (mem[k].names) named += Object.keys(mem[k].names).length;
+                }
+                document.getElementById('gx-stats').textContent = systems + (systems === 1 ? ' system' : ' systems') + ' visited  ·  ' +
+                    charted + (charted === 1 ? ' world' : ' worlds') + ' charted  ·  ' + named + ' named by you';
+            }
+            function refresh() {
+                if (!isOpen) return;
+                st = state();
+                head();
+                card();
+                redraw();
+            }
+            function fetchNames() {
+                var a = toCells(0, 0), b = toCells(W(), H());
+                atlas.region(Math.max(0, Math.floor(a[0])), Math.max(0, Math.floor(a[1])),
+                             Math.min(SIZE - 1, Math.ceil(b[0])), Math.min(SIZE - 1, Math.ceil(b[1])), function () { head(); card(); redraw(); });
+            }
+            var ticker = null;
+            var api = {
+                open: function () {
+                    if (isOpen || !ready()) return;
+                    if (document.getElementById('title').classList.contains('open')) return;
+                    if (window.toggleInventory) window.toggleInventory(false);
+                    st = state();
+                    if (!st) return;
+                    view.cx = st.px; view.cy = st.py;
+                    var span = Math.max(st.range, 3) * 2 + 3;
+                    view.scale = Math.min(W() || window.innerWidth, H() || window.innerHeight) / span;
+                    isOpen = true;
+                    el.classList.add('open');
+                    clampView();
+                    sel = 0;
+                    M()._galaxyOpened();
+                    refresh();
+                    fetchNames();
+                    clearInterval(ticker);
+                    ticker = setInterval(refresh, 500);
+                },
+                close: function () {
+                    if (!isOpen) return;
+                    isOpen = false;
+                    el.classList.remove('open');
+                    clearInterval(ticker);
+                    document.getElementById('canvas').focus();
+                },
+                isOpen: function () { return isOpen; },
+                remember: function (seed, text, found, total) {
+                    var e = entry(seed);
+                    try { e.w = JSON.parse(text); } catch (x) { return; }
+                    e.lite = 0; e.f = found; e.c = total; e.t = Date.now();
+                    persist();
+                },
+                recall: function (seed) { var e = mem[String(seed >>> 0)]; return e && e.w ? e.w : null; },
+                // The game is under way in this system: its names, yours and the Atlas's.
+                started: function (seed) {
+                    here.seed = seed >>> 0;
+                    here.atlas = {};
+                    pushNames();
+                    atlas.system(here.seed);
+                },
+                // A transmission: someone named something (chat). If it is here, show it.
+                heard: function (m) {
+                    atlas.heard(m.seed >>> 0);
+                    if ((m.seed >>> 0) === here.seed && typeof m.b === 'number') {
+                        here.atlas[m.b] = { n: m.n, by: m.by, mine: atlas.isMine(m.o) };
+                        tellGame(m.b, m.n, m.by, atlas.isMine(m.o));
+                    }
+                    if (isOpen) { fetchNames(); refresh(); }
+                },
+                atlas: atlas,
+                namesIn: namesIn
+            };
+
+            // Pointer: drag to pan, wheel or pinch to zoom, a tap picks a star.
+            var ptrs = {}, drag = null, pinch = null;
+            cv.addEventListener('pointerdown', function (e) {
+                cv.setPointerCapture(e.pointerId);
+                ptrs[e.pointerId] = [e.clientX, e.clientY];
+                var ids = Object.keys(ptrs);
+                if (ids.length === 2) {
+                    var p0 = ptrs[ids[0]], p1 = ptrs[ids[1]];
+                    pinch = { d: Math.hypot(p0[0] - p1[0], p0[1] - p1[1]), scale: view.scale };
+                    drag = null;
+                } else {
+                    drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false };
+                }
+            });
+            cv.addEventListener('pointermove', function (e) {
+                if (ptrs[e.pointerId]) ptrs[e.pointerId] = [e.clientX, e.clientY];
+                var ids = Object.keys(ptrs);
+                if (pinch && ids.length === 2) {
+                    var p0 = ptrs[ids[0]], p1 = ptrs[ids[1]];
+                    view.scale = pinch.scale * Math.hypot(p0[0] - p1[0], p0[1] - p1[1]) / Math.max(1, pinch.d);
+                    clampView(); redraw();
+                    return;
+                }
+                if (drag) {
+                    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+                    if (Math.abs(dx) + Math.abs(dy) > 5) { drag.moved = true; cv.classList.add('drag'); }
+                    if (drag.moved) {
+                        view.cx = drag.cx - dx / view.scale; view.cy = drag.cy - dy / view.scale;
+                        clampView(); redraw();
+                    }
+                    return;
+                }
+                var r = cv.getBoundingClientRect(), h2 = pick(e.clientX - r.left, e.clientY - r.top);
+                if (h2 !== hover) { hover = h2; redraw(); }
+            });
+            function up(e) {
+                delete ptrs[e.pointerId];
+                cv.classList.remove('drag');
+                if (pinch) { if (Object.keys(ptrs).length < 2) pinch = null; drag = null; return; }
+                if (drag && !drag.moved) {
+                    var r = cv.getBoundingClientRect();
+                    sel = pick(e.clientX - r.left, e.clientY - r.top);
+                    card(); redraw();
+                } else if (drag) fetchNames();
+                drag = null;
+            }
+            cv.addEventListener('pointerup', up);
+            cv.addEventListener('pointercancel', up);
+            cv.addEventListener('wheel', function (e) {
+                e.preventDefault();
+                var r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+                var before = toCells(px, py);
+                view.scale *= Math.exp(-e.deltaY * 0.0015);
+                clampView();
+                var after = toCells(px, py);
+                view.cx += before[0] - after[0]; view.cy += before[1] - after[1];
+                clampView(); redraw();
+                clearTimeout(api._wt); api._wt = setTimeout(fetchNames, 300);
+            }, { passive: false });
+            document.getElementById('gx-close').addEventListener('click', function () { api.close(); });
+            document.getElementById('gx-jump').addEventListener('click', function () {
+                this.blur();
+                if (sel && M()._galaxyJump(sel)) api.close();
+                else refresh();
+            });
+            // While the map is up its keys are its own: none reach the game
+            // (it listens on the document; this is the window, first).
+            window.addEventListener('keydown', function (e) {
+                if (!isOpen || e.metaKey || e.ctrlKey) return;
+                if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+                e.stopPropagation();
+                e.preventDefault();
+                var k = e.key, step = 60 / view.scale;
+                if (k === 'Escape' || k === 'j' || k === 'J') api.close();
+                else if (k === 'h' || k === 'H' || k === 'Home') { view.cx = st.px; view.cy = st.py; redraw(); fetchNames(); }
+                else if (k === 'ArrowLeft' || k === 'a' || k === 'A') { view.cx -= step; clampView(); redraw(); }
+                else if (k === 'ArrowRight' || k === 'd' || k === 'D') { view.cx += step; clampView(); redraw(); }
+                else if (k === 'ArrowUp' || k === 'w' || k === 'W') { view.cy -= step; clampView(); redraw(); }
+                else if (k === 'ArrowDown' || k === 's' || k === 'S') { view.cy += step; clampView(); redraw(); }
+                else if (k === '+' || k === '=') { view.scale *= 1.25; clampView(); redraw(); }
+                else if (k === '-' || k === '_') { view.scale /= 1.25; clampView(); redraw(); }
+                else if (k === 'Enter') document.getElementById('gx-jump').click();
+            }, true);
+            window.addEventListener('resize', function () { if (isOpen) redraw(); });
+
+            // Debug panel: take a name out of the Atlas (needs the admin key the
+            // worker was given: `npx wrangler secret put ATLAS_ADMIN`).
+            var clr = document.getElementById('debug-clearname');
+            if (clr) clr.addEventListener('click', function () {
+                var b = window.prompt('Clear the name of which body in this system? (0 = the star)', '0');
+                if (b === null || !/^\d+$/.test(b)) return;
+                var admin = '';
+                try { admin = localStorage.getItem('visitor:atlas-admin') || ''; } catch (e) {}
+                admin = window.prompt('Atlas admin key', admin);
+                if (admin === null) return;
+                try { localStorage.setItem('visitor:atlas-admin', admin); } catch (e) {}
+                setMine(here.seed, +b, null);
+                delete here.atlas[+b];
+                tellGame(+b, '', '', false);
+                if (atlas.live()) atlas.clear(here.seed, +b, admin).then(function (r) {
+                    window.showNotice && window.showNotice(r && r.ok ? 'Name cleared from the Atlas' : 'The Atlas said no (' + ((r && r.why) || 'unreachable') + ')');
+                });
             });
             return api;
         })();

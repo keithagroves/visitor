@@ -291,30 +291,37 @@ struct BodySpec {
 
 int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-}  // namespace
+// Everything decided before a single body is built: the star's name, the
+// planets (kinds, sizes, moons), the orbits and the star's colour. Only random
+// draws, no terrain, so it is cheap: the galaxy map's preview (previewSystem)
+// runs it for every star on screen. generateSystem runs exactly this and goes
+// on from the same generator, so the preview always agrees with the system.
+struct Lineup {
+    std::string starName;
+    int planetCount = 0;
+    bool hasInner = false;
+    int homeSlot = 0;
+    std::vector<BodySpec> specs;
+    std::vector<float> orbit;
+    float sunRadius = 0.0f;
+    float homeSpeed = 0.0f;
+    float starRoll = 0.0f;       // the star's colour class (see starClass)
+};
 
-void updateKeplerSpeeds(std::vector<Planet>& planets) {
-    for (Planet& p : planets) {
-        if (p.orbitParent < 0 || p.orbitParent >= (int)planets.size()) continue;
-        p.setKeplerSpeed(planets[p.orbitParent].gravity);
-    }
-}
-
-StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
-    Rng rng(seed * 2654435761u + 0x9e3779b9u);
-    std::vector<std::string> names;
-    StarSystem sys;
-    sys.seed = seed;
-    sys.starName = makeName(rng, names);
-
-    const float G0 = Planet::REFERENCE_DENSITY;   // generation happens at the reference knob
+Lineup planLineup(Rng& rng, std::vector<std::string>& names) {
+    Lineup L;
+    L.starName = makeName(rng, names);
 
     // ---- Decide the lineup -------------------------------------------------
     int planetCount = rng.irange(4, 6);
     bool hasInner = rng.chance(0.6f);
     int homeSlot = hasInner ? 1 : 0;
+    L.planetCount = planetCount;
+    L.hasInner = hasInner;
+    L.homeSlot = homeSlot;
 
-    std::vector<BodySpec> specs(planetCount);
+    std::vector<BodySpec>& specs = L.specs;
+    specs.resize(planetCount);
     // Variety: a system shouldn't hand out the same kind of world twice while
     // there are kinds it hasn't used (plain rock is the exception — there can
     // be several barren worlds).
@@ -428,8 +435,10 @@ StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
     }
 
     // ---- Orbit radii --------------------------------------------------------
-    std::vector<float> orbit(planetCount);
+    std::vector<float>& orbit = L.orbit;
+    orbit.resize(planetCount);
     float sunRadius = rng.range(36000.0f, 44000.0f);
+    L.sunRadius = sunRadius;
     // The whole lineup sits STAR_CLEARANCE farther out than it first did, so
     // the star is a small sun in the home sky (about 6 degrees across, not
     // 11-17) while the gaps between neighbours, and so the trips, stay the
@@ -447,8 +456,55 @@ StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
     // day (= its year; planets don't spin) turns over in roughly twenty minutes
     // (2*pi*r / v at r ~700-900k), slow enough that matching velocity with a
     // neighbor is a short burn.
-    float homeSpeed = rng.range(54.0f, 62.0f);                 // world units / frame
-    float sunGM = homeSpeed * homeSpeed * orbit[homeSlot];     // v^2 r
+    L.homeSpeed = rng.range(54.0f, 62.0f);                     // world units / frame
+    // The star's colour class: the next draw, as it always was (the build
+    // below used to make it right here).
+    L.starRoll = rng.next01();
+    return L;
+}
+
+// The star's colour class from its roll: most systems get a familiar yellow sun.
+int starClass(float roll) {
+    if (roll < 0.55f) return 0;      // yellow
+    if (roll < 0.75f) return 1;      // orange
+    if (roll < 0.90f) return 2;      // white
+    return 3;                        // red
+}
+
+}  // namespace
+
+SystemPreview previewSystem(unsigned int seed) {
+    Rng rng(seed * 2654435761u + 0x9e3779b9u);
+    std::vector<std::string> names;
+    Lineup L = planLineup(rng, names);
+    SystemPreview v;
+    v.seed = seed;
+    v.starName = L.starName;
+    v.starClass = starClass(L.starRoll);
+    v.planets = L.planetCount;
+    v.homeSlot = L.homeSlot;
+    for (int i = 0; i < L.planetCount && i < 6; i++) {
+        v.kinds[i] = (int)L.specs[i].arch;
+        v.moons += L.specs[i].hasMoon ? 1 : 0;
+    }
+    return v;
+}
+
+StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
+    Rng rng(seed * 2654435761u + 0x9e3779b9u);
+    std::vector<std::string> names;
+    StarSystem sys;
+    sys.seed = seed;
+    Lineup L = planLineup(rng, names);
+    sys.starName = L.starName;
+    const int planetCount = L.planetCount;
+    const int homeSlot = L.homeSlot;
+    const std::vector<BodySpec>& specs = L.specs;
+    const std::vector<float>& orbit = L.orbit;
+    const float sunRadius = L.sunRadius;
+    float sunGM = L.homeSpeed * L.homeSpeed * orbit[homeSlot];   // v^2 r
+
+    const float G0 = Planet::REFERENCE_DENSITY;   // generation happens at the reference knob
 
     // ---- Build the bodies ---------------------------------------------------
     planets.clear();
@@ -460,11 +516,12 @@ StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
         sun.atmosphere = false;
         sun.name = sys.starName;
         // Star color class (corona tint); most systems get a familiar yellow sun.
-        float roll = rng.next01();
-        if (roll < 0.55f)      { sun.kind = "Yellow star"; set3(sun.look.sig, 1.0f, 0.86f, 0.39f); }
-        else if (roll < 0.75f) { sun.kind = "Orange star"; set3(sun.look.sig, 1.0f, 0.64f, 0.30f); }
-        else if (roll < 0.90f) { sun.kind = "White star";  set3(sun.look.sig, 0.80f, 0.88f, 1.0f); }
-        else                   { sun.kind = "Red star";    set3(sun.look.sig, 1.0f, 0.44f, 0.30f); }
+        switch (starClass(L.starRoll)) {
+            case 0:  sun.kind = "Yellow star"; set3(sun.look.sig, 1.0f, 0.86f, 0.39f); break;
+            case 1:  sun.kind = "Orange star"; set3(sun.look.sig, 1.0f, 0.64f, 0.30f); break;
+            case 2:  sun.kind = "White star";  set3(sun.look.sig, 0.80f, 0.88f, 1.0f); break;
+            default: sun.kind = "Red star";    set3(sun.look.sig, 1.0f, 0.44f, 0.30f); break;
+        }
         sun.gmRef = sunGM;
         sun.discovered = true;
         sun.generate(Vec2(0, 0), sunRadius, 500.0f, 64, G0, rng.nextSeed());
@@ -521,4 +578,11 @@ StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
     // Settle every body onto its starting orbit position (parents first).
     for (Planet& p : planets) p.updateOrbit(planets, 0.0f);
     return sys;
+}
+
+void updateKeplerSpeeds(std::vector<Planet>& planets) {
+    for (Planet& p : planets) {
+        if (p.orbitParent < 0 || p.orbitParent >= (int)planets.size()) continue;
+        p.setKeplerSpeed(planets[p.orbitParent].gravity);
+    }
 }

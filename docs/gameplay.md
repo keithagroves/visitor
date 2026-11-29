@@ -54,6 +54,9 @@ Every decision below exists to make one of those seven steps a choice.
 That is the win, and it is also how the "whole universe" arrives: a system is
 a chapter, the jump is the chapter break, and equipment carries over.
 *Not:* a score to chase, a quota of cows, an endless sandbox with no end.
+(Since 2026-11-28 the next system is yours to pick: the galaxy map, J, shows
+every star the drive reaches, and the worlds you are first to chart are
+yours to name. See [universe.md](universe.md).)
 
 **2. Progress is equipment, and equipment is never lost.** Not in a crash,
 not when the suit fails, not on a jump. What you have built is the save file
@@ -127,7 +130,7 @@ carry is both your air and your range, and a world with nothing growing (a
 moon) is somewhere you bring your way home to. What keeps it from stranding
 anyone: landed on under 6 fuel, **R calls a rescue** (as adrift with an empty
 tank: the cargo is lost), and a rescue always sets you down on a world where
-plants grow, with 20 fuel. Arriving in a new system after a jump starts on 20
+plants grow, with 20 fuel. Arriving in a new system after a jump starts with what the jump left in the tank, never less than 20
 too. The tank is saved; a bigger tank is room, not fuel.
 
 **11. The terrain cutter is the first thing you buy.** You start with the
@@ -320,7 +323,7 @@ Everything you can own, and nothing else:
 |---|---|---|---|
 | **Ship** | Fuel tank | 3 | stock 160; then 1.5x / 2.2x / 3x: the moon comfortably, then the near planets, then anywhere (see *Tuning*) |
 | | Cargo bay | 3 | +100 items in the hold and one more cow stall |
-| | **Star drive** | 1 | the jump |
+| | **Star drive** | 3 | the jump, to any star 3 ly away; then 6 / 12 ly. Kept after a jump; each jump burns 40 fuel and a crystal |
 | **Suit** | Seals | 3 | suit time 2x / 3x / 4x |
 | | Pack | 3 | carries 40 items stock, then 70 / 100 / 140 |
 | | Jetpack cell | 3 | +40% jetpack fuel each |
@@ -341,7 +344,7 @@ Any trader builds anything you have the materials for.
 | – | moon crystal | the moon | **Laser II**, **Scanner** | **gold** |
 | II | gold | deep, on any world | Tank II, Seals II, Pack II, Jetpack II, Cargo II | **the near planets** |
 | III | far crystals, two kinds | other planets | Tank III, Seals III, Laser III, Pack III, Jetpack III, Cargo III | **the far and hostile worlds** |
-| ★ | every kind of crystal in the system, and gold | everywhere | **Star drive** | **the next system** |
+| ★ | every kind of crystal in the system, and gold | everywhere | **Star drive** (II and III: more of the same) | **the next system, then further** |
 
 First-pass costs: ten to twenty of the key material and credits rising from
 150 (the cutter) to about 1,500 (tier III); the star drive is ten of every
@@ -425,9 +428,10 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
   distance to alien bases"): a new game starts in the same first system
   (seed 1) for all, dropping in near one of the home world's trading posts
   picked at random, about 400 to 750 units to one side. Players
-  start apart but always with a trader close by. A jump's next system depends
-  only on the system jumped from, so everyone who leaves a system arrives in
-  the same next one. Starts stay on the home world (my call, unconfirmed):
+  start apart but always with a trader close by. Where every star is, and
+  what is there, is the same for everyone (the galaxy map,
+  [universe.md](universe.md)), so whoever jumps to the same star arrives in
+  the same system, and names given there are seen by all. Starts stay on the home world (my call, unconfirmed):
   the stock suit and tank are tuned for it. Online is the default (the
   user: "play online should be the default. We can add the other options
   later if we want them"): the title is a name and Play, with no New game
@@ -448,8 +452,9 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
 ## Keys
 
 Ship: W thrust, A/D turn, Space tractor beam, E step out, **F make fuel
-from carbon**, M map, **T time warp** (open space only), **J jump** (star
-drive, clear of every world), **R rescue** (after a crash, adrift with an
+from carbon**, M map, **T time warp** (open space only), **J galaxy map**
+(jump from it with a star drive, clear of every world), **N name** the world
+you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the sword out, each click
 is a cut), **Q laser / cutter / sword, or 1 / 2 / 3**, **F breathe carbon**,
@@ -507,7 +512,9 @@ picks the saved seed; the recipes and the ladder are `Trade::recipe` in
 trade.cpp, with materials named by role and resolved per system by
 `Trade::systemOf`; the generator guarantee is in system_gen.cpp (bare-rock
 planets nearest home turned into missing kinds); the jump saves the next
-seed and reloads the page into it. `?notitle` in the URL skips the title
+seed and reloads the page into it. (Since 2026-11-28 the seed is the star
+you pick on the galaxy map, the drive is kept, and the systems you leave are
+remembered: [universe.md](universe.md).) `?notitle` in the URL skips the title
 into a fresh game and drops in at the ranch (-90 degrees, by the herd) every
 time; the capture rig and the tests use it.
 

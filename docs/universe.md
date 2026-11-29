@@ -1,7 +1,9 @@
 # Plan: a big universe
 
-Status: **plan, not built** (written 2026-11-27). Open decisions are marked
-**Decide** with a suggested default.
+Status: **built** 2026-11-28, stages 1 to 5 (stage 6 in part: the map
+counts what you have visited, charted and named). The plan was written
+2026-11-27. Each **Decide** below was settled on its suggested default; *As
+built* notes say where the build differs from the plan or adds to it.
 
 ## Goal
 
@@ -52,7 +54,11 @@ seed  = 1 + k, or no star if k >= 999,998  (the two cells left over are empty)
 - **Decide: the galaxy's shape.** Default: every cell has a star (a square
   field). Alternative: a density map (a disc, or spiral arms) where some cells
   are empty. That looks better, but leaves fewer than a million systems and
-  makes some routes impossible at low range.
+  makes some routes impossible at low range. **Taken: the square field.**
+- *As built:* [src/world/galaxy.cpp](../src/world/galaxy.cpp). The jitter is up
+  to 0.32 of a cell each way, and the drive's range is measured between the
+  jittered spots, so what the map shows lit is exactly what the drive reaches.
+  The two empty cells are (498, 500) and (499, 500), just left of seed 1.
 
 ## Stages
 
@@ -68,6 +74,14 @@ Each stage leaves the game playable.
   and always agrees with the real system.
 - The preview is what the map shows: star name and colour, and how many
   worlds.
+- *As built:* the colour is drawn after the orbits, so the preview runs the
+  whole lineup (every random draw before the first body is built:
+  `planLineup` in system_gen.cpp), and `generateSystem` runs the same
+  function. It is still only random numbers, about half a microsecond a star.
+  It also gives each planet's kind, which the map shows as coloured dots.
+  Tests (native, not in the repo): seed ↔ cell both ways for every seed; 600
+  systems byte-identical before and after the refactor; preview against the
+  built system for 300 seeds.
 
 ### Stage 2 — The galaxy map, and jumping where you choose
 
@@ -81,11 +95,22 @@ Each stage leaves the game playable.
   into the seed you picked.
 - **Range:** **Decide.** Default: the drive reaches 3 cells, and further drive
   upgrades reach 6, then 12. This makes range part of the equipment ladder in
-  [gameplay.md](gameplay.md).
+  [gameplay.md](gameplay.md). **Taken.** Star drive II is 5,000 credits, 15 of
+  every crystal kind in the system and 40 gold; III is 9,000, 20 of every
+  kind and 60 gold (my numbers).
 - **Does the drive still burn out each jump?** **Decide.** Default: no. The
   drive is kept, and each jump costs fuel plus a crystal instead. With a map
   you can go back, and rebuilding the drive every jump would make that
-  tiresome.
+  tiresome. **Taken.** A jump burns 40 fuel and one crystal (of the kind you
+  have most of, from the hold first). You arrive with what is left in the
+  tank, but never less than 20 (the stock drop-in), so the first landing in
+  a new system is always possible (my numbers and rule).
+- *As built:* J opens the map anywhere (not only with a drive), so you can
+  look before you can go; the card under a star says why Jump is not
+  available (no drive, out of range, take off, fly clear, fuel, no crystal).
+  The map: drag or arrows to pan, wheel, pinch or +/- to zoom, H back here,
+  J or Esc to close; on touch, a Galaxy button. Stars you have been to have
+  a teal ring; systems with names a gold mark, and named stars a gold label.
 - **Online:** nothing changes. Players are already grouped by system on the
   server (one room per seed), so whoever picks the same star meets there.
 
@@ -103,6 +128,12 @@ show everything uncharted again.
   Older ones forget the posts' stock but keep the charted bits, which cost
   only a few bytes each.
 - The map reads this block to mark where you have been.
+- *As built:* the block is its own localStorage key, `visitor:systems` (a JSON
+  object by seed), beside `visitor:save`, so the save stays a flat array of
+  numbers and needed no version bump. The game writes the system you are in
+  to it on every save and on the jump (`rememberSystem`), and reads it back
+  on arrival (`recallSystem`). A save made just after a jump now also keeps
+  the flares and the tank.
 
 ### Stage 4 — Naming worlds (on your own)
 
@@ -114,7 +145,12 @@ show everything uncharted again.
 - **Offline:** names live in your save (Stage 3's block).
 - **Decide: what can be named.** Default: planets and moons now, and the star
   (the system's name) once you have charted every world in it. That gives a
-  reason to finish a system before moving on.
+  reason to finish a system before moving on. **Taken.**
+- *As built:* N names, at any time: the world just charted (for 20 s after
+  the banner), else the world you are at, else the star, whichever has no
+  name yet; failing that, it renames your own. The banner has a Name it
+  button (for touch). The HUD's Type row becomes "Selum · Temperate world"
+  under the new name.
 
 ### Stage 5 — Shared names (online)
 
@@ -133,7 +169,20 @@ So that a name is seen by everyone, and the first to arrive gets the credit.
 - **Cost:** one row written per name. The free tier's 100,000 writes a day is
   far above what naming needs.
 - **Decide: moderation beyond the blocklist.** Default: a debug-only Clear
-  button for names, and nothing more until it is needed.
+  button for names, and nothing more until it is needed. **Taken.** The
+  button (debug panel, "Clear a name…") needs the worker's `ATLAS_ADMIN`
+  secret (`npx wrangler secret put ATLAS_ADMIN`); without the secret, nothing
+  can be cleared.
+- *As built:* the rules (length, characters, blocklist, seed → cell) are one
+  file shared by both servers, [worker/src/atlas_rules.js](../worker/src/atlas_rules.js);
+  server/server.mjs keeps an Atlas in memory for local tests. Who you are is
+  two random ids in localStorage: a secret key (the Atlas keeps only its
+  hash) that proves a name is yours, and a public id that marks your names
+  as yours on other screens. The page posts as text/plain so there is no
+  CORS preflight. A name given offline is marked pending and goes to the
+  Atlas the next time you are online in that system, unless someone named
+  it first (theirs wins, and you are told). The map fetches names by
+  32-cell block, kept two minutes.
 
 ### Stage 6 — Exploration credit (later)
 

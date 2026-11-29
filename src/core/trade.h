@@ -86,6 +86,7 @@ float jetpackScale(int level);   // x the jetpack's tank
 float cutterScale(int level);    // x how fast the terrain cutter bites (level 0 = no cutter)
 float laserScale(int level);     // x how fast the mining laser works
 bool  laserMinesGold(int level);
+int   driveRange(int level);     // how far the star drive jumps, in galaxy cells (0 = no drive)
 // The same as one number for the panel (percent, items, cows, x).
 int   effect(int upgrade, int level);
 

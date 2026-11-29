@@ -13,6 +13,7 @@
 #include "../graphics/plume.h"
 #include "../world/planet.h"
 #include "../world/system_gen.h"
+#include "../world/galaxy.h"
 #include "../world/nearfield.h"
 #include "../world/cavefield.h"
 #include "../world/deposits.h"
@@ -1451,9 +1452,18 @@ struct App {
     // The front door: the simulation waits while the title screen is up.
     bool titleOpen = true;
     bool hasSave = false;           // a save for this system was found at start
-    // The jump: the drive spooling up (seconds; < 0 = not jumping).
+    // The jump: the drive spooling up (seconds; < 0 = not jumping), and the
+    // star it is taking you to (a seed: the galaxy map picks it).
     float jumpTime = -1.0f;
+    unsigned int jumpTarget = 0;
     bool prevJumpKey = false;
+    // Naming worlds (docs/universe.md): the body just offered for a name (the
+    // "Discovered" banner says N), and until when (seconds of play) the offer
+    // stands; -1 = none.
+    int nameOffer = -1;
+    float nameOfferUntil = 0.0f;
+    float playTime = 0.0f;          // seconds played this session (real time)
+    bool prevNameKey = false;
     std::string objectiveShown;     // the HUD's objective line, as last sent
     // Multiplayer (Net, below): in a shared system's room, my id there, and
     // the system's clock in frame-units — the orbits are computed from it
@@ -1600,7 +1610,8 @@ static constexpr int KEY_F = 70;   // on foot: breathe carbon into the suit
 static constexpr int KEY_T = 84;   // in open space: time warp
 static constexpr int KEY_C = 67;   // on foot: scanner pulse
 static constexpr int KEY_1 = 49;   // on foot: 1 laser, 2 cutter, 3 light sword
-static constexpr int KEY_J = 74;   // with a star drive, clear of every world: jump
+static constexpr int KEY_J = 74;   // the galaxy map (and from it, with a star drive, the jump)
+static constexpr int KEY_N = 78;   // name the world you have just charted (docs/universe.md)
 static constexpr int KEY_G = 71;   // on foot: throw a flare
 static constexpr float LANDING_MAX_SLOPE = 40.0f; // degrees off the local tangent
 static constexpr int NUM_COWS = 5;
@@ -1633,10 +1644,17 @@ static void closeTrade();   // defined with the trading code
 // multiplayer code; does nothing when playing alone).
 namespace Net { void op(int kind, double a, double b = 0, double c = 0, double d = 0, double e = 0); }
 static void saveGame();     // defined with the progress code
+static void rememberSystem();   // ...and the memory of systems you have been to, with the jump
+static void recallSystem();
 // A short line at the bottom of the screen ("Pack full", "Needs Laser II").
 static void notice(const std::string& text) {
     EM_ASM({ if (window.showNotice) window.showNotice(UTF8ToString($0)); }, text.c_str());
 }
+
+// What a body is called on screen: the name a player gave it, if any (with
+// the generated one kept underneath, in kindLine), else the generated one.
+static const std::string& displayName(const Planet& p) { return p.given.empty() ? p.name : p.given; }
+static std::string kindLine(const Planet& p) { return p.given.empty() ? p.kind : p.name + "  \xc2\xb7  " + p.kind; }
 
 // Barycentric point-in-triangle test (ported from lander.js).
 static bool pointInTriangle(Vec2 p, Vec2 a, Vec2 b, Vec2 c) {
@@ -2449,7 +2467,7 @@ static void pushTrade() {
     Planet::Outpost& o = p.outposts[app.tradePost];
     bool hold = holdAtPost(app.tradePost);
     auto num = [](int v) { return std::to_string(v); };
-    std::string j = "{\"keeper\":\"" + o.keeper + "\",\"world\":\"" + p.name + "\",\"say\":\"" +
+    std::string j = "{\"keeper\":\"" + o.keeper + "\",\"world\":\"" + displayName(p) + "\",\"say\":\"" +
                     Outposts::phrase(o) + "\",\"line\":" + num((int)(o.seed % 9973u)) +
                     ",\"want\":" + num(Trade::wanted(p, o)) + ",\"credits\":" + num(app.credits) +
                     ",\"hold\":" + num(hold ? 1 : 0) + ",\"sell\":[";
@@ -2701,7 +2719,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int invMove(int item, int from, int to, int coun
 //    lastPostIdx, parkPlanet (-1 = drop in fresh), parkAngle * 1000, cows,
 //    upgrades x UPGRADES, pack x ITEMS, hold x ITEMS, planetCount,
 //    then per planet: discovered | visited << 1, postCount,
-//    then per post: stock0, stock1, met]
+//    then per post: stock0, stock1, met, then flares, fuel x 10]
+// Just after a jump the worlds' count is 0 and the flares and fuel follow it.
+// The systems you have left are kept beside it, per seed, by the page
+// (rememberSystem; shell.html: galaxy), with the names you gave there.
 // What has been dug is not saved; what has been built is.
 // ============================================================================
 static constexpr int SAVE_VERSION = 1;
@@ -2751,7 +2772,12 @@ static std::string saveText(unsigned int seed, bool arriving) {
     for (int i = 0; i < App::ITEM_COUNT; i++) v.push_back(app.pack[i]);
     for (int i = 0; i < App::ITEM_COUNT; i++) v.push_back(app.hold[i]);
     if (arriving) {
+        // No worlds yet (this system's are in the page's memory: rememberSystem),
+        // then the flares and the tank as they came through the jump.
         v.push_back(0);
+        v.push_back(app.flares);
+        float fuel = std::min(std::max(app.lander.fuel, gDebug.startFuel), maxFuel());
+        v.push_back((long long)lroundf(fuel * 10.0f));
     } else {
         v.push_back((long long)app.planets.size());
         for (const Planet& p : app.planets) {
@@ -2777,6 +2803,7 @@ static void saveGame() {
     if (app.titleOpen || app.jumpTime >= 0.0f) return;
     std::string s = saveText(app.system.seed, false);
     EM_ASM({ try { localStorage.setItem('visitor:save', UTF8ToString($0)); } catch (e) {} }, s.c_str());
+    rememberSystem();
 }
 
 // Read the stored save into window.SAVE_ARR; true when there is one for
@@ -2846,7 +2873,8 @@ static void applySave() {
     for (int k = 0; k < App::ITEM_COUNT; k++) app.pack[k] = std::max(0, (int)at(i++));
     for (int k = 0; k < App::ITEM_COUNT; k++) app.hold[k] = std::max(0, (int)at(i++));
     int n = (int)at(i++);
-    if (n == (int)app.planets.size()) {
+    bool worlds = n == (int)app.planets.size();
+    if (worlds) {
         for (Planet& p : app.planets) {
             int bits = (int)at(i++);
             p.discovered = p.isSun || (bits & 1);
@@ -2861,18 +2889,32 @@ static void applySave() {
                 }
             }
         }
-        app.flares = std::clamp((int)at(i++), 0, (int)App::FLARES_MAX);
     }
-    // The tank (tenths), if the save has it; one from before fuel was made
-    // from carbon had it refill on every landing, so it gets a full one.
-    bool hasFuel = EM_ASM_INT({ var a = window.SAVE_ARR; return a && $0 < a.length ? 1 : 0; }, i) != 0;
-    float fuel = hasFuel ? at(i++) / 10.0f : 1e9f;
+    // The flares and the tank (tenths), if the save has them (a save from just
+    // after a jump has them too, since the galaxy map: the worlds' count is 0).
+    // One from before fuel was made from carbon had it refill on every
+    // landing, so it gets a full one.
+    auto has = [](int k) { return EM_ASM_INT({ var a = window.SAVE_ARR; return a && $0 < a.length ? 1 : 0; }, k) != 0; };
+    bool hasFuel = false;
+    float fuel = 1e9f;
+    if ((worlds || n == 0) && has(i)) {
+        app.flares = std::clamp((int)at(i++), 0, (int)App::FLARES_MAX);
+        hasFuel = has(i);
+        if (hasFuel) fuel = at(i++) / 10.0f;
+    }
     app.cargo = std::clamp(app.cargo, 0, maxCargo());
     app.inventoryDirty = true;
     app.creditsDirty = true;
     applyUpgrades();
-    if (park >= 0) parkShip(park, angle, fuel);
-    else startRun();                          // just arrived in this system
+    if (park >= 0) {
+        parkShip(park, angle, fuel);
+    } else {
+        // Just arrived in this system: what you knew of it, if you have been
+        // here before, and the tank as it came through the jump.
+        recallSystem();
+        startRun();
+        if (hasFuel) app.lander.fuel = std::min(std::max(fuel, gDebug.startFuel), maxFuel());
+    }
 }
 
 // The title screen's buttons: carry on from the save, or start over.
@@ -2885,6 +2927,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void gameStart(int carryOn) {
         app.hasSave = false;
     }
     app.titleOpen = false;
+    // The galaxy map's memory gets this system (where you are counts as been
+    // to), and the page brings in its names (yours, and the Atlas's online).
+    rememberSystem();
+    EM_ASM({ if (window.galaxy) window.galaxy.started($0 >>> 0); }, app.system.seed);
 }
 
 // ============================================================================
@@ -2900,7 +2946,7 @@ static void onLanded() {
         p.visited = true;
         if (app.dominantIdx != app.homeIdx) {
             addCredits(150);
-            showEvent("First landing: " + p.name, p.kind + "  \xc2\xb7  the locals pay 150 for your survey");
+            showEvent("First landing: " + displayName(p), p.kind + "  \xc2\xb7  the locals pay 150 for your survey");
         }
     }
     saveGame();
@@ -2975,7 +3021,7 @@ static void rescue() {
     rescueSpot(planet, angle);
     parkShip(planet, angle, gDebug.startFuel);
     const Planet& p = app.planets[planet];
-    showEvent("Rescued", "The locals set you down on " + p.name + ". Your cargo is gone; your equipment is not.");
+    showEvent("Rescued", "The locals set you down on " + displayName(p) + ". Your cargo is gone; your equipment is not.");
     saveGame();
 }
 
@@ -3657,28 +3703,121 @@ static bool clearOfWorlds() {
     return true;
 }
 
-static void tryJump() {
-    if (app.upgrades[Trade::StarDrive] < 1) { notice("No star drive: a trader can build one from every crystal in the system"); return; }
-    if (app.state != PLAYING || !app.lander.active) { notice("Take off first"); return; }
-    if (!clearOfWorlds()) { notice("Fly clear of every world first"); return; }
+// What a jump costs (docs/universe.md): the drive is kept, and each jump
+// burns fuel and one crystal. You arrive with what is left in the tank, but
+// never less than the stock drop-in needs (startFuel), so the first landing
+// in a new system is always possible.
+static constexpr float JUMP_FUEL = 40.0f;
+// The crystal a jump would burn: of the kind you have most of, from the hold
+// first (-1 = none). `inHold` says where it is.
+static int jumpCrystal(bool& inHold) {
+    int best = -1, bestN = 0;
+    for (int pass = 0; pass < 2 && best < 0; pass++) {
+        const int* a = pass == 0 ? app.hold : app.pack;
+        for (int i = 0; i < App::ITEM_COUNT; i++)
+            if (Trade::isCrystal(i) && a[i] > bestN) { best = i; bestN = a[i]; inHold = pass == 0; }
+    }
+    return best;
+}
+
+// Why a jump to `target` can't happen now ("" = it can). The galaxy map shows
+// the same reason under its Jump button (galaxyState).
+static std::string jumpBlocker(unsigned int target) {
+    if (app.upgrades[Trade::StarDrive] < 1) return "No star drive: a trader can build one from every crystal in the system";
+    if (target == app.system.seed) return "You are here";
+    float d = Galaxy::distance(app.system.seed, target);
+    if (d < 0.0f) return "No star there";
+    if (d > Trade::driveRange(app.upgrades[Trade::StarDrive]) + 1e-4f) return "Out of the drive's range";
+    if (app.jumpTime >= 0.0f) return "The drive is already spooling up";
+    if (app.state != PLAYING || !app.lander.active || app.spacewalking) return "Take off first";
+    if (!clearOfWorlds()) return "Fly clear of every world first";
+    if (app.lander.fuel < JUMP_FUEL) return "A jump takes " + std::to_string((int)JUMP_FUEL) + " fuel";
+    bool inHold = false;
+    if (jumpCrystal(inHold) < 0) return "A jump burns one crystal: you have none";
+    return "";
+}
+
+// Start the jump to `target` (a seed the galaxy map picked): the drive spools
+// up for a moment, then finishJump. Returns false, with a notice, if it can't.
+static bool tryJump(unsigned int target) {
+    std::string why = jumpBlocker(target);
+    if (!why.empty()) { notice(why); return false; }
+    app.lander.fuel -= JUMP_FUEL;
+    bool inHold = false;
+    int c = jumpCrystal(inHold);
+    (inHold ? app.hold : app.pack)[c]--;
+    app.inventoryDirty = true;
+    app.jumpTarget = target;
     app.jumpTime = 0.0f;
     app.warp = 1;
     closeTrade();
-    EM_ASM({ if (window.startJump) window.startJump(); });
+    EM_ASM({ if (window.galaxy) window.galaxy.close(); if (window.startJump) window.startJump(); });
+    return true;
 }
 
-// The drive has spooled up: the next system. Everything you own comes with
-// you except the drive itself, which burns out; the page reloads into the new
-// seed and drops you in over its home world. The next system depends only on
-// this one, so the universe is the same for everyone: whoever jumps from here
-// arrives in the same place.
+// This system's own state (which worlds are charted and visited, each post's
+// stock) for the save's memory of the systems you have been to
+// (rememberSystem), in the same layout as the save's block for the current
+// system: count, then per body: bits, post count, then per post stock0,
+// stock1, met.
+static std::string systemStateText() {
+    std::string s = "[" + std::to_string(app.planets.size());
+    for (const Planet& p : app.planets) {
+        s += "," + std::to_string((p.discovered ? 1 : 0) | (p.visited ? 2 : 0)) + "," + std::to_string(p.outposts.size());
+        for (const Planet::Outpost& o : p.outposts)
+            s += "," + std::to_string(o.stock[0]) + "," + std::to_string(o.stock[1]) + "," + (o.met ? "1" : "0");
+    }
+    return s + "]";
+}
+// Hand it to the page, which keeps it per seed (shell.html: galaxy.remember).
+static void rememberSystem() {
+    std::string s = systemStateText();
+    int found = 0, total = 0;
+    for (const Planet& p : app.planets) if (!p.isSun) { total++; found += p.discovered ? 1 : 0; }
+    EM_ASM({ if (window.galaxy) window.galaxy.remember($0 >>> 0, UTF8ToString($1), $2, $3); },
+           app.system.seed, s.c_str(), found, total);
+}
+// Arriving in a system you have been to before: bring back what you charted
+// there and what the posts had left (from the page's memory, if it has it).
+static void recallSystem() {
+    int n = EM_ASM_INT({
+        var w = window.galaxy ? window.galaxy.recall($0 >>> 0) : null;
+        window.MEM_ARR = w;
+        return w && w.length ? (w[0] | 0) : -1;
+    }, app.system.seed);
+    if (n != (int)app.planets.size()) return;
+    auto at = [](int i) {
+        return (int)EM_ASM_DOUBLE({ var a = window.MEM_ARR; return a && $0 < a.length ? (+a[$0] || 0) : 0; }, i);
+    };
+    int i = 1;
+    for (Planet& p : app.planets) {
+        int bits = at(i++);
+        p.discovered = p.discovered || p.isSun || (bits & 1);
+        p.visited = p.visited || (bits & 2);
+        int posts = at(i++);
+        for (int k = 0; k < posts; k++) {
+            int s0 = at(i++), s1 = at(i++), met = at(i++);
+            if (k < (int)p.outposts.size()) {
+                p.outposts[k].stock[0] = s0;
+                p.outposts[k].stock[1] = s1;
+                p.outposts[k].met = met != 0;
+            }
+        }
+    }
+    app.navHudKey = -1;
+}
+
+// The drive has spooled up: the star you picked. Everything you own comes
+// with you, the drive too; this system is remembered (rememberSystem), the
+// page reloads into the new seed and drops you in over its home world. Where
+// a star is, and what is there, is the same for everyone (Galaxy), so
+// whoever picks the same star arrives in the same system.
 static void finishJump() {
-    unsigned int h = app.system.seed * 2654435761u + 0x9e3779b9u;
-    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-    unsigned int next = 1 + h % 999998u;
+    unsigned int next = app.jumpTarget;
+    if (Galaxy::distance(app.system.seed, next) < 0.0f) { app.jumpTime = -1.0f; return; }
+    rememberSystem();
     app.jumps++;
     app.flags |= App::F_JUMPED;
-    app.upgrades[Trade::StarDrive] = 0;
     app.lastPostPlanet = app.lastPostIdx = -1;
     std::string s = saveText(next, true);
     EM_ASM({
@@ -3693,6 +3832,136 @@ static void finishJump() {
     app.jumpTime = 1e9f;   // nothing more happens here
 }
 
+// ---- The galaxy map's side of it (shell.html: window.galaxy) ---------------
+// Everything the map needs to know about you, as JSON: where you are, the
+// drive's range, and whether a jump could go now (and if not, why — `why` is
+// the reason for any star in range; the map works out "out of range" itself).
+extern "C" EMSCRIPTEN_KEEPALIVE const char* galaxyState() {
+    static std::string out;
+    int cx = 0, cy = 0;
+    Galaxy::seedToCell(app.system.seed, cx, cy);
+    float px, py;
+    Galaxy::starPos(app.system.seed, px, py);
+    // The reason as it would be for a star next door, in range.
+    unsigned int probe = Galaxy::cellToSeed(cx + 1, cy);
+    if (!probe) probe = Galaxy::cellToSeed(cx - 1, cy);
+    std::string why = jumpBlocker(probe);
+    if (why == "Out of the drive's range" || why == "You are here" || why == "No star there") why = "";
+    int found = 0, total = 0;
+    for (const Planet& p : app.planets) if (!p.isSun) { total++; found += p.discovered ? 1 : 0; }
+    bool inHold = false;
+    int c = jumpCrystal(inHold);
+    out = "{\"seed\":" + std::to_string(app.system.seed) + ",\"x\":" + std::to_string(cx) + ",\"y\":" + std::to_string(cy) +
+          ",\"px\":" + std::to_string(px) + ",\"py\":" + std::to_string(py) +
+          ",\"drive\":" + std::to_string(app.upgrades[Trade::StarDrive]) +
+          ",\"range\":" + std::to_string(Trade::driveRange(app.upgrades[Trade::StarDrive])) +
+          ",\"fuel\":" + std::to_string((int)app.lander.fuel) + ",\"jumpFuel\":" + std::to_string((int)JUMP_FUEL) +
+          ",\"crystal\":" + std::to_string(c) +
+          ",\"found\":" + std::to_string(found) + ",\"total\":" + std::to_string(total) +
+          ",\"jumps\":" + std::to_string(app.jumps) +
+          ",\"jumping\":" + (app.jumpTime >= 0.0f ? "1" : "0") + ",\"why\":\"" + why + "\"}";
+    return out.c_str();
+}
+// The map's Jump button. 1 = the drive is spooling up.
+extern "C" EMSCRIPTEN_KEEPALIVE int galaxyJump(unsigned int seed) { return tryJump(seed) ? 1 : 0; }
+// What the map shows for the stars in a block of cells (x0..x1, y0..y1, at
+// most 64 x 64): one record per star, "seed,x,y,class,planets,moons,kinds,
+// name;" — x, y its spot in cells (Galaxy::starPos), kinds one digit per
+// planet (its archetype) from the star out. No system is built for it.
+extern "C" EMSCRIPTEN_KEEPALIVE const char* galaxyCells(int x0, int y0, int x1, int y1) {
+    static std::string out;
+    out.clear();
+    x0 = std::max(x0, 0); y0 = std::max(y0, 0);
+    x1 = std::min({x1, Galaxy::SIZE - 1, x0 + 63}); y1 = std::min({y1, Galaxy::SIZE - 1, y0 + 63});
+    char buf[128];
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            unsigned int seed = Galaxy::cellToSeed(x, y);
+            if (!seed) continue;
+            SystemPreview v = previewSystem(seed);
+            float px, py;
+            Galaxy::starPos(seed, px, py);
+            char kinds[8] = {0};
+            for (int k = 0; k < v.planets && k < 6; k++) kinds[k] = (char)('0' + v.kinds[k]);
+            snprintf(buf, sizeof(buf), "%u,%.3f,%.3f,%d,%d,%d,%s,%s;", seed, px, py, v.starClass, v.planets, v.moons,
+                     kinds, v.starName.c_str());
+            out += buf;
+        }
+    }
+    return out.c_str();
+}
+// The map is open: the game lets go of every key and the pointer, so nothing
+// stays held down behind it (the page keeps new key presses from the game
+// while it is up).
+extern "C" EMSCRIPTEN_KEEPALIVE void galaxyOpened() { Input::releaseAll(); }
+// Dev hook: jump to `seed` now — no drive, range, fuel or crystal needed, no
+// spool-up. Module._debugJumpTo(seed)
+extern "C" EMSCRIPTEN_KEEPALIVE void debugJumpTo(unsigned int seed) {
+    if (Galaxy::distance(app.system.seed, seed) < 0.0f) return;
+    app.jumpTarget = seed;
+    finishJump();
+}
+
+// ---- Naming worlds (docs/universe.md) ----------------------------------------
+// Bodies are keyed by their index in the system (0 = the star). A world can be
+// named once you have charted it and nobody has named it yet (or you did, and
+// may change it); the star once every world in the system is charted. The page
+// keeps the names (yours in the save's memory, everyone's in the Atlas online)
+// and tells the game with setBodyName.
+static bool allCharted() {
+    for (const Planet& p : app.planets) if (!p.isSun && !p.discovered) return false;
+    return true;
+}
+static bool nameable(int i) {
+    if (i < 0 || i >= (int)app.planets.size()) return false;
+    const Planet& p = app.planets[i];
+    if (!p.given.empty() && !p.givenMine) return false;
+    return p.isSun ? allCharted() : p.discovered;
+}
+// N, or the banner's "Name it": open the name box for the world on offer, else
+// the one you are at, else the star (when it can be named) — whichever has no
+// name yet; failing that, rename your own (the one you are at, then the star).
+extern "C" EMSCRIPTEN_KEEPALIVE int requestName() {
+    if (app.titleOpen || app.jumpTime >= 0.0f) return -1;
+    int pick = -1;
+    auto fresh = [](int i) { return nameable(i) && app.planets[i].given.empty(); };
+    if (app.nameOffer >= 0 && app.playTime < app.nameOfferUntil && fresh(app.nameOffer)) pick = app.nameOffer;
+    else if (fresh(app.dominantIdx)) pick = app.dominantIdx;
+    else if (fresh(app.sunIdx)) pick = app.sunIdx;
+    else if (nameable(app.dominantIdx)) pick = app.dominantIdx;
+    else if (nameable(app.sunIdx)) pick = app.sunIdx;
+    if (pick < 0) {
+        const Planet& d = dominantPlanet();
+        if (!d.discovered) notice("Chart this world first: fly close to it");
+        else if (!d.given.empty() && !d.givenMine) notice(displayName(d) + " was named by " + (d.givenBy.empty() ? std::string("someone") : d.givenBy));
+        else notice("Nothing to name here");
+        return -1;
+    }
+    const Planet& p = app.planets[pick];
+    EM_ASM({ if (window.openNameBox) window.openNameBox($0, UTF8ToString($1), UTF8ToString($2), UTF8ToString($3), $4); },
+           pick, p.name.c_str(), p.kind.c_str(), p.given.c_str(), p.isSun ? 1 : 0);
+    return pick;
+}
+// The page: body i of this system is called `name` now (by `by`; mine = this
+// player gave it). An empty name takes it away.
+extern "C" EMSCRIPTEN_KEEPALIVE void setBodyName(int i, const char* name, const char* by, int mine) {
+    if (i < 0 || i >= (int)app.planets.size()) return;
+    Planet& p = app.planets[i];
+    p.given = name ? name : "";
+    p.givenBy = by ? by : "";
+    p.givenMine = mine != 0 && !p.given.empty();
+    if (i == app.sunIdx) app.system.starName = p.given.empty() ? p.name : p.given;
+    if (app.nameOffer == i && !p.given.empty()) app.nameOffer = -1;
+    app.navHudKey = -1;
+}
+// Offer a name for body i: the banner says N for a while.
+static void offerName(int i) {
+    if (!nameable(i)) return;
+    app.nameOffer = i;
+    app.nameOfferUntil = app.playTime + 20.0f;
+    EM_ASM({ if (window.offerName) window.offerName(); });
+}
+
 // ============================================================================
 // The objective line (decision 14): the next rung of the ladder.
 // ============================================================================
@@ -3704,7 +3973,7 @@ static std::string objective() {
         return std::string(id >= 0 && id < App::ITEM_COUNT ? names[id] : "?");
     };
     int moon = homeMoon();
-    std::string moonName = moon >= 0 ? app.planets[moon].name : std::string("the moon");
+    std::string moonName = moon >= 0 ? displayName(app.planets[moon]) : std::string("the moon");
     if (!(app.flags & App::F_LANDED)) return "Land the ship: slow, upright, on level ground";
     if (!(app.flags & App::F_POST)) return "Step out (E) and walk to the trading post";
     if (!(app.flags & App::F_SOLD)) return "Sell something at the trading post";
@@ -3725,7 +3994,7 @@ static std::string objective() {
                    std::to_string(app.sys.kindCount) + ")";
         return "Build the star drive at a trader";
     }
-    return "Fly clear of every world and press J to jump";
+    return "Fly clear of every world, J for the galaxy map: pick a star";
 }
 
 // The herd grows back, one cow at a time, out of sight.
@@ -7107,8 +7376,8 @@ static void drawNavOverlay(const Mat3& viewMat) {
         float dd = dist(ship.x, ship.y, b.center.x, b.center.y) - b.baseRadius;
         char line[160];
         snprintf(line, sizeof(line), "%d,%d,%s,%s,%d,%d;", (int)sx, (int)sy,
-                 b.discovered ? b.name.c_str() : "?",
-                 b.discovered ? b.kind.c_str() : "Uncharted",
+                 b.discovered ? displayName(b).c_str() : "?",
+                 b.discovered ? kindLine(b).c_str() : "Uncharted",
                  (int)(dd > 0 ? dd / 1000.0f : 0), i == app.dominantIdx ? 1 : 0);
         app.labelBuf += line;
     }
@@ -7557,6 +7826,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
     }
     if (app.tradePost >= 0) pushTrade();
 }
+// Dev hook: the ship's tank, clamped to its size. Module._debugSetFuel(f)
+extern "C" EMSCRIPTEN_KEEPALIVE void debugSetFuel(float f) { app.lander.fuel = std::clamp(f, 0.0f, maxFuel()); }
 // Dev hook: every upgrade at `level` (clamped to each one's top), or the
 // whole ladder climbed with level >= 9 (the star drive included).
 // Module._debugUpgrade(level).
@@ -7643,9 +7914,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     for (int i = 0; i < (int)app.planets.size(); i++) {
         const Planet& p = app.planets[i];
         char buf[256];
-        snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"name\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"vx\":%.3f,\"vy\":%.3f,\"r\":%.0f,\"found\":%d}",
-                 i ? "," : "", i, p.name.c_str(), p.center.x, p.center.y, p.orbitVel.x, p.orbitVel.y,
-                 p.baseRadius, p.discovered ? 1 : 0);
+        snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"name\":\"%s\",\"given\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"vx\":%.3f,\"vy\":%.3f,\"r\":%.0f,\"found\":%d,\"visited\":%d}",
+                 i ? "," : "", i, p.name.c_str(), p.given.c_str(), p.center.x, p.center.y, p.orbitVel.x, p.orbitVel.y,
+                 p.baseRadius, p.discovered ? 1 : 0, p.visited ? 1 : 0);
         bodies += buf;
     }
     bodies += "]";
@@ -7755,6 +8026,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     items += ",\"suit\":" + std::to_string(app.suit) + ",\"flags\":" + std::to_string(app.flags) +
              ",\"everHeld\":" + std::to_string(app.everHeld) + ",\"warp\":" + std::to_string(app.warp) +
              ",\"jumps\":" + std::to_string(app.jumps) + ",\"seed\":" + std::to_string(app.system.seed) +
+             ",\"jumpTime\":" + std::to_string(app.jumpTime) + ",\"jumpTarget\":" + std::to_string(app.jumpTarget) +
+             ",\"nameOffer\":" + std::to_string(app.nameOffer) + ",\"flares\":" + std::to_string(app.flares) +
              ",\"fuel\":" + std::to_string(app.lander.fuel) + ",\"maxFuel\":" + std::to_string(maxFuel()) +
              ",\"title\":" + std::to_string(app.titleOpen ? 1 : 0) + ",\"stuck\":" + std::to_string(app.stuckIdx) +
              ",\"scan\":" + std::to_string((int)app.scanMarks.size()) + ",\"online\":" +
@@ -7845,7 +8118,21 @@ static void updateDiscovery() {
         p.discovered = true;
         // The locals pay for your survey (decision 9).
         addCredits(50);
-        showEvent("Discovered " + p.name, p.kind + "  \xc2\xb7  charted for 50 credits");
+        int idx = (int)(&p - &app.planets[0]);
+        // The last world of the system charted: the star may be named now
+        // (N, once this world has its name, or from anywhere in open space).
+        bool last = allCharted() && app.planets[app.sunIdx].given.empty();
+        std::string more = last ? "  \xc2\xb7  every world charted: the star can be named" : "";
+        if (p.given.empty()) {
+            showEvent("Discovered " + p.name, p.kind + "  \xc2\xb7  50 credits  \xc2\xb7  N to name it" + more);
+            offerName(idx);
+        } else {
+            // Somebody got here first and named it.
+            showEvent("Discovered " + p.given, kindLine(p) + "  \xc2\xb7  named by " +
+                      (p.givenBy.empty() ? std::string("another visitor") : p.givenBy) + more);
+            if (last) offerName(app.sunIdx);
+        }
+        saveGame();
     }
 }
 
@@ -7864,7 +8151,7 @@ static void updateNavHud() {
     EM_ASM({
         if (window.updateNav) window.updateNav(UTF8ToString($0), UTF8ToString($1),
                                                UTF8ToString($2), $3, $4, $5);
-    }, b.discovered ? b.name.c_str() : "Uncharted world", b.discovered ? b.kind.c_str() : "",
+    }, b.discovered ? displayName(b).c_str() : "Uncharted world", b.discovered ? kindLine(b).c_str() : "",
        app.system.starName.c_str(), found, total, (int)app.system.seed);
 }
 
@@ -8248,13 +8535,19 @@ static void mainLoop() {
 
     // The suit, the scanner's clock, the herd, the jump.
     if (live) {
+        app.playTime += dt;
         updateSuit(dt);
         app.scanTime = std::max(0.0f, app.scanTime - dt);
         app.scanCooldown = std::max(0.0f, app.scanCooldown - dt);
         updateHerd(dt);
+        // J: the galaxy map (the jump is picked there: galaxyJump). N: name
+        // the world just charted, or the one you are at.
         bool jumpKey = Input::isKeyDown(KEY_J);
-        if (jumpKey && !app.prevJumpKey && app.jumpTime < 0.0f) tryJump();
+        if (jumpKey && !app.prevJumpKey && app.jumpTime < 0.0f) EM_ASM({ if (window.galaxy) window.galaxy.open(); });
         app.prevJumpKey = jumpKey;
+        bool nameKey = Input::isKeyDown(KEY_N);
+        if (nameKey && !app.prevNameKey) requestName();
+        app.prevNameKey = nameKey;
         if (app.jumpTime >= 0.0f && app.jumpTime < 1e8f) {
             app.jumpTime += dt;
             if (app.jumpTime > 2.6f) finishJump();

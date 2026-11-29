@@ -48,8 +48,14 @@
 //                      {t:'msg', name, hue, from, text, at}
 //                      {t:'slow'}                        too fast: not sent
 //
+// THE ATLAS (the names players give worlds, docs/universe.md) is plain HTTP
+// at /atlas, as the hosted server has it (see worker/src/index.js for the
+// requests; the rules are shared: worker/src/atlas_rules.js). Here it is kept
+// in memory only. A new name goes out on the chat as {t:'named', ...}.
+//
 // Run: cd server && npm install && npm start   (PORT=9001 by default)
 import uWS from 'uWebSockets.js';
+import { RENAME_MS, NAME_GAP, MAX_BODY, SEEDS, cellOf, parseNaming, sha256 } from '../worker/src/atlas_rules.js';
 
 const PORT = +(process.env.PORT || 9001);
 const MAX_OPS = 500000;          // per room: a few hours of hard digging
@@ -229,6 +235,76 @@ app.ws('/*', {
         app.publish(roomTopic(r), roster(r));
         console.log(`${u.name} (#${u.id}) left room ${r.seed}: ${r.players.size} playing`);
     },
+});
+// ---- The Atlas -----------------------------------------------------------
+const atlas = new Map();         // "seed/b" -> {seed, b, name, by, o, owner, at, x, y}
+const lastNamed = new Map();     // owner hash -> when they last named something
+function answer(res, body, status = '200 OK') {
+    res.cork(() => {
+        res.writeStatus(status).writeHeader('Content-Type', 'application/json')
+            .writeHeader('Access-Control-Allow-Origin', '*').end(JSON.stringify(body));
+    });
+}
+app.options('/atlas', (res) => {
+    res.writeStatus('204 No Content').writeHeader('Access-Control-Allow-Origin', '*')
+        .writeHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        .writeHeader('Access-Control-Allow-Headers', 'Content-Type').end();
+});
+app.get('/atlas', (res, req) => {
+    const q = new URLSearchParams(req.getQuery() || '');
+    const seed = Number(q.get('seed')) >>> 0;
+    if (seed >= 1 && seed <= SEEDS) {
+        const names = [];
+        for (const r of atlas.values()) if (r.seed === seed) names.push({ b: r.b, n: r.name, by: r.by, o: r.o, at: r.at });
+        return answer(res, { names });
+    }
+    const c = String(q.get('cells') || '').split(',').map(Number);
+    if (c.length === 4 && c.every(Number.isInteger) && c[2] >= c[0] && c[3] >= c[1] && c[2] - c[0] < 128 && c[3] - c[1] < 128) {
+        const names = [];
+        for (const r of atlas.values())
+            if (r.x >= c[0] && r.x <= c[2] && r.y >= c[1] && r.y <= c[3]) names.push({ s: r.seed, b: r.b, n: r.name, by: r.by, o: r.o });
+        return answer(res, { names });
+    }
+    answer(res, { error: 'which names? ?seed=N or ?cells=x0,y0,x1,y1' }, '400 Bad Request');
+});
+app.post('/atlas', (res) => {
+    let aborted = false, buf = '';
+    res.onAborted(() => { aborted = true; });
+    res.onData(async (chunk, last) => {
+        buf += Buffer.from(chunk).toString();
+        if (buf.length > 2048) { if (!aborted) answer(res, { ok: false, why: 'bad' }, '413 Payload Too Large'); aborted = true; return; }
+        if (!last || aborted) return;
+        let m;
+        try { m = JSON.parse(buf); } catch (e) { return answer(res, { ok: false, why: 'bad' }, '400 Bad Request'); }
+        if (!m || typeof m !== 'object') return answer(res, { ok: false, why: 'bad' }, '400 Bad Request');
+        if (m.clear) {
+            const admin = process.env.ATLAS_ADMIN;
+            if (!admin || m.admin !== admin) return answer(res, { ok: false, why: 'denied' }, '403 Forbidden');
+            const b = Number(m.b);
+            if (!Number.isInteger(b) || b < 0 || b > MAX_BODY) return answer(res, { ok: false, why: 'bad' });
+            atlas.delete(`${Number(m.seed) >>> 0}/${b}`);
+            return answer(res, { ok: true });
+        }
+        const q = parseNaming(m);
+        if (q.why) return answer(res, { ok: false, why: q.why });
+        const owner = await sha256(q.key);
+        if (aborted) return;
+        const now = Date.now();
+        if (now - (lastNamed.get(owner) || 0) < NAME_GAP) return answer(res, { ok: false, why: 'slow' });
+        const k = `${q.seed}/${q.b}`, was = atlas.get(k);
+        if (was && was.owner !== owner) return answer(res, { ok: false, why: 'taken', n: was.name, by: was.by });
+        if (was && now - was.at > RENAME_MS) return answer(res, { ok: false, why: 'late', n: was.name, by: was.by });
+        if (was && was.name === q.name) return answer(res, { ok: true });
+        lastNamed.set(owner, now);
+        const { x, y } = cellOf(q.seed);
+        atlas.set(k, { seed: q.seed, b: q.b, name: q.name, by: q.by, o: q.o, owner, at: was ? was.at : now, x, y });
+        const msg = { t: 'named', seed: q.seed, b: q.b, n: q.name, by: q.by, o: q.o, old: was ? was.name : '', gen: q.gen, sys: q.sys, at: now };
+        chatLog.push(msg);
+        if (chatLog.length > CHAT_KEEP) chatLog.shift();
+        app.publish('chat', JSON.stringify(msg));
+        console.log(`[atlas] ${q.by} named ${q.seed}/${q.b} ${q.name}`);
+        answer(res, { ok: true });
+    });
 });
 app.get('/*', (res) => { res.end('Visitor multiplayer server: connect with a WebSocket.'); });
 app.listen(PORT, (token) => {

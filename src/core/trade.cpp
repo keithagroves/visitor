@@ -56,8 +56,12 @@ const UpgradeInfo kUpgrades[UPGRADES] = {
     {3, {{200,  {{FERRITE, 15}, {CARBON, 10}, {0, 0}}},
          {600,  {{GOLD, 8}, {FERRITE, 15}, {0, 0}}},
          {1300, {{FAR_B, 12}, {GOLD, 10}, {0, 0}}}}},
-    // StarDrive: ten of every kind of crystal in the system, and gold
-    {1, {{3000, {{EVERY, 10}, {GOLD, 30}, {0, 0}}}}},
+    // StarDrive: ten of every kind of crystal in the system, and gold; then
+    // two more levels of range (docs/universe.md), from whatever system you
+    // are in by then
+    {3, {{3000, {{EVERY, 10}, {GOLD, 30}, {0, 0}}},
+         {5000, {{EVERY, 15}, {GOLD, 40}, {0, 0}}},
+         {9000, {{EVERY, 20}, {GOLD, 60}, {0, 0}}}}},
     // Seals
     {3, {{250,  {{HOME, 10}, {GLOWCAP, 6}, {0, 0}}},
          {700,  {{GOLD, 12}, {MOON, 10}, {0, 0}}},
@@ -215,6 +219,7 @@ float jetpackScale(int level) { return 1.0f + 0.40f * level; }
 float cutterScale(int level)  { static const float k[4] = {0.0f, 1.0f, 1.35f, 1.75f}; return k[std::clamp(level, 0, 3)]; }
 float laserScale(int level)   { static const float k[3] = {1.0f, 1.4f, 2.0f}; return k[std::clamp(level, 0, 2)]; }
 bool  laserMinesGold(int level) { return level >= 1; }
+int   driveRange(int level)   { static const int k[4] = {0, 3, 6, 12}; return k[std::clamp(level, 0, 3)]; }
 
 int effect(int upgrade, int level) {
     auto pct = [](float x) { return (int)lroundf((x - 1.0f) * 100.0f); };
@@ -226,6 +231,7 @@ int effect(int upgrade, int level) {
         case Jetpack:  return pct(jetpackScale(level));
         case Cutter:   return level <= 0 ? 0 : pct(cutterScale(level));
         case Laser:    return pct(laserScale(level));
+        case StarDrive: return driveRange(level);
         default:       return level;
     }
 }

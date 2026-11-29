@@ -24,6 +24,8 @@ enum Key {
 void init(const char* canvasId);
 
 bool isKeyDown(int keyCode);
+// Let go of every key, button and stick (a panel has opened over the game).
+void releaseAll();
 bool isPointerLocked();
 
 float getMouseDeltaX();

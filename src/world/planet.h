@@ -221,6 +221,12 @@ public:
     // Identity (system generator).
     std::string name;        // generated proper name
     std::string kind;        // archetype label ("Ice world", "Barren moon", ...)
+    // A name a player gave it (docs/universe.md), shown in place of `name`
+    // with the generated one underneath; who gave it; and whether that was
+    // this player (who may still rename it, within a day, online). Empty =
+    // not named.
+    std::string given, givenBy;
+    bool givenMine = false;
     int archetype = 0;       // 0 temperate, 1 desert, 2 ice, 3 volcanic, 4 jungle,
                              // 5 exotic, 6 barren — also picks which crystal grows here
     PlanetLook look;

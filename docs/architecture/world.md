@@ -76,9 +76,20 @@ flowchart TD
   (54–62 units/frame → a home day of roughly twenty minutes, 19–28). Names come from a
   syllable generator. The shaders handle 10 bodies including the star; moons
   are trimmed from the outside in if a lineup exceeds that.
-- **Seed** — chosen by the host page: `?seed=N` in the URL, else the seed
-  remembered in `localStorage` (reloading returns you to the same system), else
-  random. Published as `window.GAME_SEED` before the wasm starts.
+  The draws that decide the lineup, orbits and star colour come first and
+  build nothing (`planLineup`); `previewSystem(seed)` runs only those, so the
+  galaxy map can describe any star (name, colour, planet kinds, moons) in
+  about half a microsecond and always agree with the built system.
+- **Galaxy** — [galaxy.cpp](../../src/world/galaxy.cpp): a 1000 × 1000 grid
+  where a system's seed is its cell (seed 1 at the centre, 500, 500), each
+  star jittered inside its cell from its seed, and the distance between
+  stars the star drive's range is measured in. Nothing about it is stored;
+  it never reaches the physics (one system is loaded at a time). See
+  [universe.md](../universe.md).
+- **Seed** — chosen by the host page: `?seed=N` in the URL, else the seed of
+  the saved game (`visitor:save`), else the universe's first (1). Published as
+  `window.GAME_SEED` before the wasm starts. A jump saves the star picked on
+  the galaxy map as the save's seed and reloads the page.
 - **Planet** — generates a star-shaped terrain silhouette (radius varies with
   angle via Perlin noise plus a couple of "mountain range" clusters), a 1/r²
   gravity field (`setDensity` sets the GM term), and a soft atmosphere shell

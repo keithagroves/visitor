@@ -33,6 +33,7 @@ SOURCES="
     $SRC_DIR/graphics/plume.cpp
     $SRC_DIR/world/planet.cpp
     $SRC_DIR/world/system_gen.cpp
+    $SRC_DIR/world/galaxy.cpp
     $SRC_DIR/world/nearfield.cpp
     $SRC_DIR/world/terrain_field.cpp
     $SRC_DIR/world/carve_map.cpp

@@ -111,7 +111,8 @@ own flow:
   system", per-world "Warp to" buttons).
 - **Controls** — W/Up thrust, A/D rotate, Space tractor beam, E exit/enter the
   ship (and, on foot beside a trader's stall, trade), M system map, T time
-  warp in open space, J jump (with a star drive), R rescue after a crash, wheel or +/- zoom, R restart after a crash. On foot:
+  warp in open space, J galaxy map (jump from it, with a star drive), N name a
+  world you have charted, R rescue after a crash, wheel or +/- zoom, R restart after a crash. On foot:
   A/D walk (and steer in the air), W jump, Space jetpack, hold the mouse
   button to use the hand tool at the cursor, Q (or 1/2/3) to switch it
   between mining laser, terrain cutter (once bought) and light sword (each

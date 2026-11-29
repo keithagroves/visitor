@@ -87,6 +87,14 @@ void init(const char* canvasId) {
     printf("Input system initialized (keyboard + wheel + mouse)\n");
 }
 
+void releaseAll() {
+    memset(keys, 0, sizeof(keys));
+    mouseDown = rightDown = false;
+    clicked = rightClicked = false;
+    moveX = moveY = 0.0f;
+    aimDown = false;
+}
+
 bool isKeyDown(int keyCode) {
     return keyCode < 256 && keys[keyCode];
 }
