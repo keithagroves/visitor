@@ -1,0 +1,23 @@
+{
+  "title": "VISITOR",
+  "subtitle": "Game update · 11/28/2026",
+  "endSubtitle": "Play free at visitor.quest",
+  "output": "Visitor - Game update 11-28-2026.mp4",
+  "fps": 60,
+  "music": { "drop": 7.2, "b": 32.4, "break": 49.2, "lift": 55.2, "end": 66.0 },
+  "segments": [
+    { "shot": "title",    "in": 0.2, "dur": 7.2, "push": 1.18, "card": "title", "cardAt": 0.9, "cardDur": 5.7 },
+    { "shot": "galaxy",   "in": 0.0, "dur": 4.8, "caption": "Explore a galaxy of a million stars", "kicker": "The galaxy map" },
+    { "shot": "jump",     "in": 0.4, "dur": 4.8, "caption": "Jump to any star in reach", "kicker": "The star drive" },
+    { "shot": "name",     "in": 1.0, "dur": 4.8, "caption": "Name the worlds you discover", "kicker": "First to chart it" },
+    { "shot": "trade",    "in": 0.2, "dur": 6.0, "caption": "Trade with the locals", "kicker": "A trading post in the snow" },
+    { "shot": "gear",     "in": 0.0, "dur": 4.8, "caption": "Build better equipment", "kicker": "Star drive II" },
+    { "shot": "water",    "in": 2.4, "dur": 6.0, "caption": "Splash down on lakes and seas" },
+    { "shot": "crawlers", "in": 0.3, "dur": 6.0, "caption": "Fight off night crawlers", "kicker": "The light sword" },
+    { "shot": "flares",   "in": 0.2, "dur": 4.8, "caption": "Light up dark caves with flares", "kicker": "Underground" },
+    { "shot": "online",   "in": 0.0, "dur": 6.0, "caption": "Explore together online", "kicker": "Multiplayer" },
+    { "shot": "phone",    "in": -3.6, "dur": 3.6, "caption": "Play on phones and tablets", "kicker": "Touch controls" },
+    { "shot": "liftoff",  "in": 0.0, "dur": 14.4, "caption": "Lift off on a column of fire", "kicker": "New rocket exhaust",
+      "captionDur": 6.3, "card": "end", "cardAt": 7.2, "cardDur": 7.2 }
+  ]
+}

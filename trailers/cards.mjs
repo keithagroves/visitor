@@ -44,9 +44,10 @@ const BASE = `
           background: radial-gradient(ellipse 52% 40% at 50% 46%, rgba(3,6,12,.55) 0%, rgba(3,6,12,0) 100%); }
 `;
 
-function titleCard(lift) {
+// (The end card can say something else under the title: `endSubtitle`.)
+function titleCard(lift, sub = spec.subtitle) {
     return `<div class="glow"></div><div class="title" style="transform: translateY(${lift}px)">
-      <div class="big">${esc(spec.title)}</div><div class="rule"></div><div class="sub">${esc(spec.subtitle)}</div></div>`;
+      <div class="big">${esc(spec.title)}</div><div class="rule"></div><div class="sub">${esc(sub)}</div></div>`;
 }
 
 function kickerFor(seg) {
@@ -79,7 +80,7 @@ for (const [i, seg] of spec.segments.entries()) {
         made.push(`${n}-caption.png  ${k ? k + ' / ' : ''}${seg.caption}`);
     }
     if (seg.card) {
-        await render(titleCard(seg.card === 'title' ? -60 : -150), `${n}-${seg.card}.png`);
+        await render(seg.card === 'title' ? titleCard(-60) : titleCard(-150, spec.endSubtitle || spec.subtitle), `${n}-${seg.card}.png`);
         made.push(`${n}-${seg.card}.png`);
     }
 }

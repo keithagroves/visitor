@@ -106,13 +106,15 @@ const KEYS = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', e: 'KeyE', q: 'KeyQ',
                space: 'Space', tab: 'Tab', esc: 'Escape', left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp' };
 const keyName = (k) => KEYS[k] || k;
 
-export async function launch({ width = 1920, height = 1080, base = 'http://localhost:8080' } = {}) {
+// `scale`: device pixels per CSS pixel (2 = the page laid out at half the
+// video's size, as on a phone or tablet, and captured at full size).
+export async function launch({ width = 1920, height = 1080, base = 'http://localhost:8080', scale = 1 } = {}) {
     const browser = await chromium.launch({
         headless: true,
         channel: 'chromium',        // new headless mode: real GPU via ANGLE
         args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio'],
     });
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
     await context.addInitScript(VT_INIT);
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
@@ -121,7 +123,7 @@ export async function launch({ width = 1920, height = 1080, base = 'http://local
     await cdp.send('Network.clearBrowserCache');
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     page.on('pageerror', (e) => console.error('[page error]', e.message));
-    return new Rig(browser, page, cdp, { width, height, base });
+    return new Rig(browser, page, cdp, { width, height, base, scale });
 }
 
 export class Rig {
@@ -132,10 +134,11 @@ export class Rig {
 
     // Load game.html?seed=N and wait for the wasm. `hide`: extra selectors
     // to hide on top of the dev chrome (e.g. '#event' for no banners);
-    // `css`: extra styles for the video.
-    async goto(seed, { clean = true, hide = [], css = '' } = {}) {
+    // `css`: extra styles for the video; `query`: more of the address (e.g.
+    // 'online=Ann' to join the server, 'touch' for the touch pad).
+    async goto(seed, { clean = true, hide = [], css = '', query = '' } = {}) {
         // notitle: straight into a new game (no title screen, no saved game).
-        await this.page.goto(`${this.base}/game.html?seed=${seed}&notitle`);
+        await this.page.goto(`${this.base}/game.html?seed=${seed}&notitle${query ? '&' + query : ''}`);
         await this.page.waitForFunction(() => typeof Module !== 'undefined' && Module._debugDump &&
             document.getElementById('status').style.display === 'none' && window.DBG, null, { timeout: 30000 });
         if (clean) await this.page.addStyleTag({ content: CLEAN_CSS });
@@ -168,12 +171,12 @@ export class Rig {
     async dump() {
         return this.page.evaluate(() => { Module._debugDump(); return window.GAME_DUMP; });
     }
+    // (The tool in hand is in dump(): `tool`, 0 laser / 1 cutter / 2 sword.)
     hud() {
         return this.page.evaluate(() => ({
             world: document.getElementById('hud-world').textContent,
             kind: document.getElementById('hud-kind').textContent,
             status: document.getElementById('hud-status').textContent,
-            tool: document.getElementById('hud-tool').textContent,
         }));
     }
 
@@ -187,8 +190,14 @@ export class Rig {
     mouseUp() { return this.page.mouse.up(); }
     wheel(dy) { return this.page.mouse.wheel(0, dy); }
 
+    // A capture of the page at the device scale (see launch: `scale`).
+    capture(opts) {
+        const clip = this.scale !== 1 ? { clip: { x: 0, y: 0, width: this.width, height: this.height, scale: this.scale } } : {};
+        return this.cdp.send('Page.captureScreenshot', { ...opts, ...clip });
+    }
+
     async shot(file) {
-        const { data } = await this.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
+        const { data } = await this.capture({ format: 'jpeg', quality: 92 });
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, Buffer.from(data, 'base64'));
     }
@@ -227,7 +236,7 @@ export class Recorder {
     // Advance one video frame (1 or more game frames) and capture it.
     async frame() {
         await this.rig.page.evaluate((k) => { for (let i = 0; i < k; i++) window.__vt.step(1000 / 60); }, this.stepsPerFrame);
-        const { data } = await this.rig.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 95, optimizeForSpeed: true });
+        const { data } = await this.rig.capture({ format: 'jpeg', quality: 95, optimizeForSpeed: true });
         const buf = Buffer.from(data, 'base64');
         if (!this.ff.stdin.write(buf)) await new Promise((r) => this.ff.stdin.once('drain', r));
         this.n++;
