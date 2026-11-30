@@ -49,7 +49,7 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | W | Jump |
 | Space | Jetpack |
 | Hold mouse button | Fire your tool at the cursor |
-| Q | Switch between the mining laser and the terrain cutter (once you have one) |
+| 1 / 2 / 3 | Take the mining laser, the terrain cutter or the light sword in hand (Q cycles them; so does a click on the tool bar) |
 | F | Breathe carbon into the suit |
 | C | Scan for ore (once you have a scanner) |
 | E | Trade, when standing at a trader's stall |

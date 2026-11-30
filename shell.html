@@ -455,6 +455,40 @@
         #hud-suit-label.warn #hud-suit { color: #ff7a6c; animation: blink 0.8s steps(2) infinite; }
         @keyframes blink { 50% { opacity: 0.35; } }
 
+        /* ---- The tool bar (on foot): the three hand tools, 1 / 2 / 3 ---- */
+        #toolbar {
+            position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 56;
+            display: none; gap: 6px; user-select: none;
+        }
+        #toolbar.live { display: flex; }
+        .tb-slot {
+            --tc: #ffb27a;
+            position: relative; width: 76px; height: 66px; padding: 5px 4px 9px; box-sizing: border-box;
+            display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px;
+            background: rgba(9, 13, 21, 0.70); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 9px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #c9d6e3;
+            cursor: pointer; transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+        }
+        .tb-slot:hover { border-color: rgba(255, 255, 255, 0.3); }
+        .tb-slot:focus-visible { outline: 2px solid #8fffe0; outline-offset: 2px; }
+        .tb-slot.on { border-color: var(--tc); background: rgba(16, 24, 36, 0.86); color: #fff; transform: translateY(-4px);
+                      box-shadow: 0 0 0 1px var(--tc) inset, 0 6px 18px rgba(0, 0, 0, 0.35); }
+        .tb-slot svg { width: 30px; height: 30px; opacity: 0.72; }
+        .tb-slot.on svg { opacity: 1; }
+        .tb-key { position: absolute; left: 5px; top: 4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 4px; box-sizing: border-box;
+                  background: rgba(255, 255, 255, 0.12); color: #cfe3f5; font: 700 10px/15px 'SFMono-Regular', Menlo, Consolas, monospace; text-align: center; }
+        .tb-slot.on .tb-key { background: var(--tc); color: #0b1420; }
+        .tb-lvl { position: absolute; right: 5px; top: 4px; font: 600 9.5px/15px 'SFMono-Regular', Menlo, Consolas, monospace; color: var(--tc); opacity: 0.85; }
+        .tb-name { font-size: 10.5px; line-height: 1.1; white-space: nowrap; }
+        /* The starter cutter's heat: a bar along the slot's foot, hot colours as it climbs. */
+        .tb-heat { position: absolute; left: 7px; right: 7px; bottom: 4px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.10); overflow: hidden; display: none; }
+        .tb-heat i { display: block; height: 100%; width: 0; background: #8fffe0; }
+        .tb-slot.heats .tb-heat { display: block; }
+        .tb-slot.hot { border-color: #ff7a5c; }
+        .tb-slot.hot .tb-heat i { background: #ff6a4a; animation: blink 0.7s steps(2) infinite; }
+        .tb-slot.hot .tb-name { color: #ffb4a0; }
+        .tb-slot.hot svg { opacity: 0.45; }
+
         /* ---- Short notices ---- */
         #notice {
             position: fixed; left: 50%; bottom: 134px; transform: translateX(-50%); z-index: 58;
@@ -582,6 +616,8 @@
             display: none; pointer-events: none;
         }
         #chat.live { display: block; }
+        /* (On foot the tool bar has the bottom centre: in a narrow window the chat stops short of it.) */
+        body:not(.touch):has(#toolbar.live) #chat { width: min(420px, calc(100vw - 32px), max(200px, calc(50vw - 146px))); }
         #chat-log { max-height: 34vh; overflow: hidden; display: flex; flex-direction: column; gap: 3px; }
         #chat.open #chat-log { overflow-y: auto; pointer-events: auto; padding: 8px 10px; border-radius: 9px 9px 0 0;
             background: rgba(9, 13, 21, 0.78); border: 1px solid rgba(255, 255, 255, 0.12); border-bottom: none; }
@@ -870,8 +906,13 @@
         body.touch #hud .keys, body.touch #hud .sep,
         body.touch #hud-kind, body.touch #hud .row:has(#hud-kind), body.touch #hud .row:has(#hud-system),
         body.touch #hud .row:has(#hud-charted), body.touch #hud .row:has(#hud-online) { display: none !important; }
-        /* (The Tool button names the tool in hand; a short screen keeps only what changes.) */
-        body.touch #hud-tool-row { display: none !important; }
+        /* (The Tool button names the tool in hand, and carries the cutter's heat.) */
+        body.touch #toolbar { display: none !important; }
+        #t-tool-heat { position: absolute; left: 9px; right: 9px; bottom: 5px; height: 3px; border-radius: 2px; overflow: hidden;
+                       background: rgba(255, 255, 255, 0.12); display: none; }
+        #t-tool-heat i { display: block; height: 100%; width: 0; background: #8fffe0; }
+        #t-tool.heats #t-tool-heat { display: block; }
+        #t-tool.hot #t-tool-heat i { background: #ff6a4a; }
         @media (max-height: 350px) { body.touch #hud .row:has(#hud-world) { display: none !important; } }
         body.touch #hud-obj-text { font-size: 10.5px; }
         body.touch #hud-obj { margin-bottom: 6px; padding-bottom: 5px; }
@@ -934,7 +975,6 @@
             <div class="row"><span class="label">Pack</span><span id="hud-pack">0/40</span></div>
             <div class="row"><span class="label">Flares (G)</span><span id="hud-flares">0</span></div>
         </div>
-        <div class="row on-foot" id="hud-tool-row" style="display:none"><span class="label">Tool (Q)</span><span id="hud-tool">Mining laser</span></div>
         <div class="row in-ship"><span class="label">Hold</span><span id="hud-hold">0/150</span></div>
         <div class="row"><span class="label">Credits</span><span class="cr" id="hud-credits"></span></div>
         <!-- Kept up to date for the capture rig and tests; the big message in
@@ -947,7 +987,7 @@
         <div class="row in-ship"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
         <div class="row" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> time warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>Q</b> tool</span><span class="on-foot"><b>F</b> breathe</span><span class="on-foot"><b>G</b> flare</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
+        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> time warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot"><b>F</b> breathe</span><span class="on-foot"><b>G</b> flare</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
     </div>
 
     <div id="nav-labels"></div>
@@ -1020,6 +1060,8 @@
         <div class="tp-foot" id="trade-holdnote"></div>
     </div>
     <div id="prompt"><span class="key">E</span><span id="prompt-text"></span></div>
+    <!-- The hand tools, on foot (window.updateTools fills it; a click picks one). -->
+    <div id="toolbar" role="toolbar" aria-label="Hand tools"></div>
     <div id="notice"></div>
     <div id="jumpfx"></div>
 
@@ -1075,7 +1117,7 @@
         </div>
         <button id="t-up" class="t-ship" data-key="87">Thrust<span class="k">W</span></button>
         <button id="t-space" class="t-ship" data-key="32">Beam<span class="k">Space</span></button>
-        <button id="t-tool" class="t-foot" data-key="81" data-tool="0"><span id="t-tool-name">Laser</span><span class="k">Tool</span></button>
+        <button id="t-tool" class="t-foot" data-key="81" data-tool="0"><span id="t-tool-name">Laser</span><span class="k">Tool</span><span id="t-tool-heat"><i></i></span></button>
         <button id="t-e" data-key="69"><span class="t-ship">Out</span><span class="t-foot">Use</span><span class="k">E</span></button>
         <div id="t-row">
             <button class="t-foot" data-key="71">Flare<span class="k">G</span></button>
@@ -1104,7 +1146,7 @@
             <div class="title-note" id="title-note"></div>
             <div class="title-keys">
                 <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; M map &middot; T time warp &middot; Enter transmit</div>
-                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; Q (or 1/2/3) laser / cutter / sword &middot; F breathe carbon &middot; C scan &middot; E trade / board &middot; Tab inventory</div>
+                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) laser / cutter / sword &middot; F breathe carbon &middot; C scan &middot; E trade / board &middot; Tab inventory</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
             <div class="title-keys touch-keys">
@@ -1323,8 +1365,9 @@
 
             // Equipment: every upgrade (by Trade::Upgrade in trade.h) at any of
             // its levels, on or off, without trading for it. 0 = as you start:
-            // no star drive, cutter or scanner; the stock tank, hold, suit,
-            // pack, jetpack and mining laser (which cannot mine gold).
+            // no star drive or scanner; the stock tank, hold, suit, pack,
+            // jetpack, mining laser (which cannot mine gold) and starter
+            // cutter (which overheats).
             var EQUIP = ['Fuel tank', 'Cargo bay', 'Star drive', 'Seals', 'Pack', 'Jetpack cell',
                          'Terrain cutter', 'Mining laser', 'Scanner'];
             var equipRows = [];
@@ -1476,12 +1519,67 @@
                 document.getElementById('hud-charted').textContent = found + '/' + total;
             };
 
-            // Hand tool mode (Q cycles, 1/2/3 pick): 0 = mining laser,
-            // 1 = terrain cutter, 2 = light sword.
-            window.setTool = function (mode) {
-                var el = document.getElementById('hud-tool');
-                el.textContent = ['Mining laser', 'Terrain cutter', 'Light sword'][mode] || 'Mining laser';
-                el.style.color = ['#ffb27a', '#8fffe0', '#e8f4ff'][mode] || '#ffb27a';
+            // ---- The tool bar ---------------------------------------------
+            // The three hand tools, as main.cpp numbers them, with their keys.
+            // Levels come with each update (laser: the stock one is I;
+            // cutter: the stock one is the starter).
+            var TOOLS = [
+                { name: 'Mining laser', icon: 'lens', color: '#ffb27a',
+                  tip: 'Hold the mouse on plants, rocks, crystals and ore to take them.' },
+                { name: 'Terrain cutter', icon: 'coil', color: '#8fffe0',
+                  tip: 'Hold the mouse on the ground to dig into it: tunnels, shafts, a way down to buried ore.' },
+                { name: 'Light sword', icon: 'blade', color: '#e8f4ff',
+                  tip: 'Click to cut toward the cursor. For crawlers at night and bats in the caves.' }
+            ];
+            var toolSlots = null;
+            function buildToolbar() {
+                var bar = document.getElementById('toolbar');
+                toolSlots = TOOLS.map(function (t, i) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'tb-slot';
+                    b.style.setProperty('--tc', t.color);
+                    b.innerHTML = '<span class="tb-key">' + (i + 1) + '</span><span class="tb-lvl"></span>' +
+                                  iconSvg(t) + '<span class="tb-name">' + t.name + '</span>' +
+                                  '<span class="tb-heat"><i></i></span>';
+                    // (mousedown would otherwise move focus off the game's keys)
+                    b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+                    b.addEventListener('click', function () {
+                        if (window.Module && Module._selectTool) Module._selectTool(i);
+                        b.blur();
+                    });
+                    bar.appendChild(b);
+                    return b;
+                });
+            }
+            // mode = the tool in hand; heat 0..1 = the starter cutter's (hot = overheated).
+            window.updateTools = function (mode, laserLvl, cutLvl, heat, hot, onFoot) {
+                if (!toolSlots) buildToolbar();
+                document.getElementById('toolbar').classList.toggle('live', !!onFoot);
+                var lvl = [['I', 'II', 'III'][laserLvl] || '', ['Starter', 'I', 'II', 'III'][cutLvl] || '', ''];
+                var heats = cutLvl === 0;
+                toolSlots.forEach(function (b, i) {
+                    b.classList.toggle('on', i === mode);
+                    b.querySelector('.tb-lvl').textContent = lvl[i];
+                    var tip = TOOLS[i].name + (lvl[i] ? ' ' + lvl[i] : '') + ' (' + (i + 1) + '). ' + TOOLS[i].tip;
+                    if (i === 1 && heats) tip += ' This starter cutter overheats after a short burst; Cutter I from a trader never does.';
+                    b.title = tip;
+                });
+                var cut = toolSlots[1], fill = cut.querySelector('.tb-heat i');
+                cut.classList.toggle('heats', heats && (heat > 0 || !!hot));
+                cut.classList.toggle('hot', !!hot);
+                fill.style.width = (Math.max(0, Math.min(1, heat)) * 100) + '%';
+                fill.style.background = hot ? '' : heat > 0.75 ? '#ff9a4a' : heat > 0.45 ? '#ffd36a' : '#8fffe0';
+                cut.querySelector('.tb-name').textContent = hot ? 'Cooling' : TOOLS[1].name;
+                // (The touch pad's Tool button names the tool in hand and carries the same bar.)
+                var tb = document.getElementById('t-tool');
+                if (tb) {
+                    tb.dataset.tool = mode;
+                    document.getElementById('t-tool-name').textContent = ['Laser', 'Cutter', 'Sword'][mode] || 'Laser';
+                    tb.classList.toggle('heats', heats && mode === 1 && (heat > 0 || !!hot));
+                    tb.classList.toggle('hot', !!hot);
+                    document.getElementById('t-tool-heat').firstChild.style.width = (Math.max(0, Math.min(1, heat)) * 100) + '%';
+                }
             };
 
             // ---- Inventory ------------------------------------------------
@@ -1571,6 +1669,11 @@
                 } else if (item.icon === 'radar') {
                     body = '<circle cx="20" cy="20" r="16" fill="' + d + '"/><circle cx="20" cy="20" r="11" fill="none" stroke="' + c + '" stroke-width="2"/>' +
                            '<circle cx="20" cy="20" r="5" fill="none" stroke="' + c + '" stroke-width="2"/><path d="M20 20 L33 11 L35 18 Z" fill="' + c + '"/>';
+                } else if (item.icon === 'blade') {
+                    body = '<path d="M12 26 L33 4 L37 3 L36 7 L14 28 Z" fill="' + c + '" opacity="0.35"/>' +
+                           '<path d="M14 26 L34 5 L36 4 L35 6 L15 27 Z" fill="' + c + '"/>' +
+                           '<path d="M8 22 L18 32 L16 34 L6 24 Z" fill="' + d + '"/>' +
+                           '<path d="M12 29 L5 36 L3 34 L10 27 Z" fill="' + d + '"/>';
                 } else if (item.icon === 'flare') {
                     body = '<path d="M7 31 L26 12 L30 16 L11 35 Z" fill="' + d + '"/>' +
                            '<circle cx="29" cy="11" r="8" fill="' + c + '" opacity="0.45"/>' +
@@ -1748,7 +1851,7 @@
                 { name: 'Jetpack cell', icon: 'pack', color: '#f58f33', group: 'Suit',
                   fx: function (v, l) { return l === 0 ? 'stock jetpack' : '+' + v + '% jetpack fuel'; } },
                 { name: 'Terrain cutter', icon: 'coil', color: '#8fffe0', group: 'Tool',
-                  fx: function (v, l) { return l === 0 ? 'not owned' : (l === 1 ? 'digs (Q to switch)' : '+' + v + '% digging speed'); } },
+                  fx: function (v, l) { return l === 0 ? 'starter: overheats after a short burst' : (l === 1 ? 'never overheats' : 'never overheats, +' + v + '% digging speed'); } },
                 { name: 'Mining laser', icon: 'lens', color: '#ffb27a', group: 'Tool',
                   fx: function (v, l) { return l === 0 ? 'stock: too weak for gold' : 'mines gold, +' + v + '% speed'; } },
                 { name: 'Scanner', icon: 'radar', color: '#9effa8', group: 'Tool',
@@ -1758,11 +1861,12 @@
             var GROUP_FOR = { Ship: 'where you can go', Suit: 'how long you can stay', Tool: 'what you can take' };
             var LEVEL = ['', ' I', ' II', ' III'];
             // A level's name: the laser you start with is the first (so the
-            // first one you build is II); the cutter's first level is the
-            // cutter itself.
+            // first one you build is II); the cutter you start with is the
+            // starter, and the first one you build is I; the drive's and the
+            // scanner's first level is the thing itself.
             function levelName(id, l) {
                 if (id === 7) return l > 0 ? LEVEL[l + 1] : '';
-                if (id === 6 || id === 2 || id === 8) return l > 1 ? LEVEL[l] : '';
+                if (id === 2 || id === 8) return l > 1 ? LEVEL[l] : '';
                 return LEVEL[l] || '';
             }
             // Where each material comes from, for one you have never held.
@@ -2521,12 +2625,11 @@
                 if (enteredSpacewalk && !spacewalkToastDismissed && document.body.classList.contains('touch')) {
                     showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. Tool switches laser, cutter and sword. Use trades at a stall and boards the ship. Breathe tops the SUIT up with carbon.', 10000);
                 } else if (enteredSpacewalk && !spacewalkToastDismissed) {
-                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to fire the mining laser at the cursor. Q switches the hand tool (or 1, 2, 3): mining laser, terrain cutter once you own one, and the light sword, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. Watch the SUIT bar on worlds without good air; F breathes carbon to top it up. E at a stall trades with the locals.', 20000);
+                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to fire the mining laser at the cursor. 1, 2 and 3 pick the hand tool (so does Q, or a click on the bar at the bottom): the mining laser, the terrain cutter, which digs into rock (yours overheats after a short burst: a trader builds a better one), and the light sword, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. Watch the SUIT bar on worlds without good air; F breathes carbon to top it up. E at a stall trades with the locals.', 20000);
                 }
                 wasSpacewalking = !!spacewalking;
-                // On foot the pointer aims the hand tool, and the HUD says which mode it is in.
+                // On foot the pointer aims the hand tool.
                 document.getElementById('canvas').style.cursor = spacewalking ? 'crosshair' : 'default';
-                document.getElementById('hud-tool-row').style.display = spacewalking ? 'flex' : 'none';
                 // The HUD keeps to what you are doing: flying, parked, or out on foot.
                 var mode = spacewalking ? 'foot' : (state === 0 ? 'fly' : 'land');
                 if (mode !== hudMode) { hudMode = mode; document.getElementById('hud').dataset.mode = mode; }
@@ -3906,14 +4009,6 @@
                 aimZone.classList.toggle('fire', held && Math.hypot(x, y) > 0.58);
                 var m = M(); if (m && m._inputAim) m._inputAim(x, y, held ? 1 : 0);
             });
-            // The Tool button names the tool in hand (setTool is the HUD's).
-            var hudSetTool = window.setTool, toolBtn = document.getElementById('t-tool');
-            window.setTool = function (mode) {
-                if (hudSetTool) hudSetTool(mode);
-                toolBtn.dataset.tool = mode;
-                document.getElementById('t-tool-name').textContent = ['Laser', 'Cutter', 'Sword'][mode] || 'Laser';
-            };
-
             // A finger on the world: the first is the mouse; a second turns it
             // into a pinch (and lets the first go, so the tool stops firing).
             // Only fingers that came down on the world count (targetTouches):

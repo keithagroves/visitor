@@ -1349,11 +1349,16 @@ struct App {
     // which cuts plants / rocks / crystals, the terrain cutter, which eats
     // rock, and the light sword, for what attacks you. All on the mouse button.
     int toolMode = 0;               // 0 = mining laser, 1 = terrain cutter, 2 = light sword
-    // (The terrain cutter is bought: upgrades[Trade::Cutter] >= 1.)
+    // (Everyone has a terrain cutter: the starter one, upgrades[Trade::Cutter]
+    // == 0, overheats after a short burst — Trade::cutterBurst.)
     bool prevToolKey = false;
     bool prevPickKey[3] = {false, false, false};   // 1 / 2 / 3: pick a tool
     bool laserCutting = false;      // this frame's beam is the cutter (for its color)
     float cutTimer = 0.0f;          // time banked toward the next bite
+    float cutHeat = 0.0f;           // the starter cutter's heat, 0..1 (1 = overheated)
+    bool cutOverheat = false;       // locked until it has cooled right down
+    float cutWarm = 0.0f;           // seconds since it last took heat (it cools once this is past CUT_COOL_DELAY)
+    int toolsShown = -1;            // what the tool bar was last told, packed (the main loop sends it on a change)
     int cutBites = 0;               // bites taken (paces the smoke)
     // The last few bites, still hot (planet-local, cooling) — the body shader
     // makes the rock around them glow.
@@ -1437,6 +1442,7 @@ struct App {
     bool crawlersMet = false;       // the first one has been announced (this session)
     bool pavingSeen = false;        // ...and the first to give up at a post's paving
     float pavedNoticeIn = 0.0f;     // seconds before the cutter says again that paving won't cut
+    float hotNoticeIn = 0.0f;       // ...or that it is too hot to cut
     bool bittenOnce = false;        // ...and the first bite
     bool batsMet = false;           // ...and the first bat waking
     float swordT = -1.0f;           // seconds into the current swing (< 0 = not swinging)
@@ -1623,7 +1629,6 @@ static float maxFuel() { return gDebug.maxFuel * Trade::fuelScale(app.upgrades[T
 static int maxCargo() { return Trade::cowStalls(app.upgrades[Trade::CargoBay]); }
 static int packSize() { return Trade::packSize(app.upgrades[Trade::Pack]); }
 static int holdSize() { return Trade::holdSize(app.upgrades[Trade::CargoBay]); }
-static bool hasCutter() { return app.upgrades[Trade::Cutter] >= 1; }
 static int itemTotal(const int* a) {
     int n = 0;
     for (int i = 0; i < App::ITEM_COUNT; i++) n += a[i];
@@ -1634,10 +1639,8 @@ static int holdRoom() { return std::max(0, holdSize() - itemTotal(app.hold)); }
 // The upgrades that live in other objects' fields.
 static void applyUpgrades() {
     app.astronaut.jetpackMax = Astronaut::JETPACK_MAX_FUEL * Trade::jetpackScale(app.upgrades[Trade::Jetpack]);
-    if (!hasCutter() && app.toolMode == 1) {
-        app.toolMode = 0;
-        EM_ASM({ if (window.setTool) window.setTool(0); });
-    }
+    // A cutter that no longer overheats starts cool.
+    if (Trade::cutterBurst(app.upgrades[Trade::Cutter]) <= 0) { app.cutHeat = 0.0f; app.cutOverheat = false; }
 }
 static void closeTrade();   // defined with the trading code
 // Tell the other players about a change to the world (defined with the
@@ -1764,6 +1767,8 @@ static void startRun() {
     app.laserProp = app.hoverProp = -1;
     app.laserOre = app.hoverOre = -1;
     app.burnOre = -1;
+    app.cutHeat = 0.0f;
+    app.cutOverheat = false;
     closeTrade();
     spawnCows();
     app.spacewalking      = false;
@@ -2173,6 +2178,8 @@ static constexpr float CUT_REACH = 120.0f;          // how far the cutter reache
 static constexpr float CUT_RADIUS = 20.0f;          // a bite is a circle this big (a tunnel 40 high: the figure needs 36.5)
 static constexpr float CUT_BITE = 3.0f;             // how deep each bite goes into the face
 static constexpr float CUT_INTERVAL = 0.06f;        // seconds between bites while held (~50 units/s)
+static constexpr float CUT_COOL_DELAY = 0.3f;       // the starter cutter starts cooling this long after it last cut...
+static constexpr float CUT_COOL_TIME = 5.0f;        // ...and takes this long to cool from overheated (locked till then)
 
 static float fxRand() {
     app.fxSeed ^= app.fxSeed << 13;
@@ -3174,12 +3181,6 @@ static constexpr float BAT_ROOST_RANGE = 520.0f;    // roosts this near someone 
 static constexpr float BAT_BACK = 180.0f;           // seconds before a killed bat's roost has another
 static constexpr int TOOL_SWORD = 2;
 
-// The hand tool's mode, and the HUD's word for it.
-static void setToolMode(int mode) {
-    app.toolMode = mode;
-    EM_ASM({ if (window.setTool) window.setTool($0); }, mode);
-}
-
 // How high the sun stands at a point on a world (-1..1: the dot of "up" there
 // with the way to the sun; < 0 is night).
 static float sunHeight(const Planet& p, Vec2 local) {
@@ -3491,6 +3492,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     app.hurtFlash = std::max(0.0f, app.hurtFlash - dt / 0.6f);
     app.equipHintIn = std::max(0.0f, app.equipHintIn - dt);
     app.pavedNoticeIn = std::max(0.0f, app.pavedNoticeIn - dt);
+    app.hotNoticeIn = std::max(0.0f, app.hotNoticeIn - dt);
     if (!live) return;
     // A sword hit has the fight frozen for an instant.
     if (app.hitStop > 0.0f) { app.hitStop -= dt; return; }
@@ -4039,7 +4041,7 @@ static std::string objective() {
     if (!(app.flags & App::F_POST)) return "Step out (E) and walk to the trading post";
     if (!(app.flags & App::F_SOLD)) return "Sell something at the trading post";
     if (!(app.flags & App::F_FUELED)) return "Make fuel: cut plants for carbon, then F in the ship";
-    if (!hasCutter()) return "Buy the terrain cutter (10 ferrite: mine rocks with the laser)";
+    if (app.upgrades[Trade::Cutter] < 1) return "Build Cutter I, which never overheats (10 ferrite: mine rocks with the laser)";
     if (!((app.everHeld >> Trade::CALCITE) & 1u)) return "Bring back calcite from a cave (under a mesa)";
     if (app.upgrades[Trade::Seals] < 1) return "Get Seals I at a trader, for worlds without air";
     if (!(app.flags & App::F_MOON)) return "Fly to " + moonName + " and land on it";
@@ -5090,6 +5092,13 @@ static void updateLaser(float dt, float time) {
     app.hoverOre = -1;
     app.burnOre = -1;
     a.aiming = false;
+    // The starter cutter cools a moment after it last cut; overheated, it
+    // stays locked until it is cold again.
+    app.cutWarm += dt;
+    if (app.cutHeat > 0.0f && (app.cutWarm > CUT_COOL_DELAY || app.cutOverheat)) {
+        app.cutHeat = std::max(0.0f, app.cutHeat - dt / CUT_COOL_TIME);
+        if (app.cutOverheat && app.cutHeat <= 0.0f) app.cutOverheat = false;
+    }
     // The sword is out (or still mid-swing): no laser, no target brackets.
     if (app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { app.cutTimer = 0.0f; return; }
     float mx = Input::getMouseX(), my = Input::getMouseY();
@@ -5119,6 +5128,47 @@ static void updateLaser(float dt, float time) {
         }
         return;
     }
+
+    // Where the cutter's beam leaves the tool, as drawn.
+    auto cutterMouth = [&]() {
+        Vec2 u = (a.pos - p.center).normalize();
+        return a.pos + u * (CUT_RADIUS - Astronaut::FOOT_R - NearField::WALK_DROP);
+    };
+    static const float steam[3] = {0.62f, 0.64f, 0.68f};
+    if (cutter && app.cutOverheat) {
+        // Too hot: the tool comes up, hisses, and does nothing.
+        a.aiming = true;
+        a.aimWorld = cursor;
+        app.cutTimer = 0.0f;
+        if (fxRand() < dt * 8.0f) {
+            Vec2 u = (a.pos - p.center).normalize();
+            spawnParticle(cutterMouth(), u * (0.4f + fxRand() * 0.5f) + Vec2((fxRand() - 0.5f) * 0.6f, (fxRand() - 0.5f) * 0.6f),
+                          0.7f + fxRand() * 0.5f, 2.0f + fxRand() * 2.0f, steam, 3);
+        }
+        if (app.hotNoticeIn <= 0.0f) {
+            notice("The cutter is cooling down. Cutter I from a trader never overheats");
+            app.hotNoticeIn = 3.0f;
+        }
+        return;
+    }
+    // Each bite (or the same time spent burning ore) heats the starter
+    // cutter; a full burst overheats it.
+    auto heatUp = [&](float bites) {
+        int burst = Trade::cutterBurst(app.upgrades[Trade::Cutter]);
+        if (burst <= 0) return;
+        app.cutWarm = 0.0f;
+        app.cutHeat += bites / (float)burst;
+        if (app.cutHeat < 1.0f) return;
+        app.cutHeat = 1.0f;
+        app.cutOverheat = true;
+        app.cutTimer = 0.0f;
+        notice("The cutter overheated: it cools in a few seconds. Cutter I from a trader never overheats");
+        app.hotNoticeIn = 3.0f;
+        Vec2 u = (a.pos - p.center).normalize();
+        for (int i = 0; i < 7; i++)
+            spawnParticle(cutterMouth(), u * (0.6f + fxRand() * 0.9f) + Vec2((fxRand() - 0.5f) * 1.4f, (fxRand() - 0.5f) * 1.4f),
+                          0.8f + fxRand() * 0.6f, 2.5f + fxRand() * 2.5f, steam, 3);
+    };
 
     app.laserOn = true;
     a.aiming = true;
@@ -5196,6 +5246,7 @@ static void updateLaser(float dt, float time) {
             if (ore >= 0) {
                 app.cutTimer = 0.0f;
                 burnOre(p, ore, dt, a.pos);
+                heatUp(dt / cutInterval);
             }
             app.cutTimer += dt;
             if (ore < 0 && app.cutTimer >= cutInterval && !nearShip) {
@@ -5205,6 +5256,7 @@ static void updateLaser(float dt, float time) {
                 CarveMap::Rect rc = p.dig(c, CUT_RADIUS);
                 if (!rc.empty()) {
                     uploadCarveRegion(rc);
+                    heatUp(1.0f);
                     // Cut through into water from a dry tunnel, and it comes
                     // in: far more space floods than the one bite opened. A
                     // rush of bubbles from the breach back along the tunnel.
@@ -7887,6 +7939,17 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
     }
     if (app.tradePost >= 0) pushTrade();
 }
+// The tool bar's slots: take that tool in hand (on foot only).
+// Module._selectTool(mode): 0 laser, 1 cutter, 2 sword.
+extern "C" EMSCRIPTEN_KEEPALIVE void selectTool(int mode) {
+    if (app.spacewalking && mode >= 0 && mode <= 2) app.toolMode = mode;
+}
+// Dev hook: the starter cutter's heat (0..1; 1 overheats it). Module._debugCutHeat(h)
+extern "C" EMSCRIPTEN_KEEPALIVE void debugCutHeat(float h) {
+    app.cutHeat = std::clamp(h, 0.0f, 1.0f);
+    app.cutOverheat = app.cutHeat >= 1.0f;
+    app.cutWarm = 0.0f;
+}
 // Dev hook: the ship's tank, clamped to its size. Module._debugSetFuel(f)
 extern "C" EMSCRIPTEN_KEEPALIVE void debugSetFuel(float f) { app.lander.fuel = std::clamp(f, 0.0f, maxFuel()); }
 // Dev hook: every upgrade at `level` (clamped to each one's top), or the
@@ -8076,7 +8139,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     }
     items += ",\"hoverProp\":" + std::to_string(app.hoverProp) + ",\"hoverOre\":" + std::to_string(app.hoverOre) +
              ",\"burnOre\":" + std::to_string(app.burnOre) +
-             ",\"tool\":" + std::to_string(app.toolMode) + ",\"inv\":[";
+             ",\"tool\":" + std::to_string(app.toolMode) + ",\"cutHeat\":" + std::to_string(app.cutHeat) +
+             ",\"cutOverheat\":" + std::to_string((int)app.cutOverheat) + ",\"inv\":[";
     for (int i = 0; i < App::ITEM_COUNT; i++) items += (i ? "," : "") + std::to_string(app.pack[i]);
     items += "],\"hold\":[";
     for (int i = 0; i < App::ITEM_COUNT; i++) items += (i ? "," : "") + std::to_string(app.hold[i]);
@@ -8528,21 +8592,14 @@ static void mainLoop() {
             slideDust(timeScale);
         }
 
-        // Q cycles the hand tool: mining laser, terrain cutter (once you
-        // have bought it), light sword. 1, 2 and 3 pick one directly.
+        // Q cycles the hand tool: mining laser, terrain cutter, light sword.
+        // 1, 2 and 3 pick one directly (so does a click on the tool bar).
         bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
-        if (toolKey && !app.prevToolKey) {
-            int next = (app.toolMode + 1) % 3;
-            if (next == 1 && !hasCutter()) next = TOOL_SWORD;
-            setToolMode(next);
-        }
+        if (toolKey && !app.prevToolKey) app.toolMode = (app.toolMode + 1) % 3;
         app.prevToolKey = toolKey;
         for (int k = 0; k < 3; k++) {
             bool down = live && Input::isKeyDown(KEY_1 + k);
-            if (down && !app.prevPickKey[k] && app.toolMode != k) {
-                if (k == 1 && !hasCutter()) notice("No terrain cutter yet: a trader builds one (10 ferrite)");
-                else setToolMode(k);
-            }
+            if (down && !app.prevPickKey[k]) app.toolMode = k;
             app.prevPickKey[k] = down;
         }
         // F breathes carbon into the suit; C sends out a scanner pulse.
@@ -8890,6 +8947,18 @@ static void mainLoop() {
            holdSize(), app.cargo, maxCargo(), app.warp,
            app.astronaut.jetpackMax > 0.0f ? app.astronaut.jetpackFuel / app.astronaut.jetpackMax : 0.0f, (int)dry,
            app.flares, haveItem(Trade::CARBON, true));
+        // The tool bar: which tool is in hand, their levels, the cutter's
+        // heat (only told when something it shows has changed).
+        int heat = (int)lroundf(app.cutHeat * 50.0f);
+        int tools = app.toolMode | app.upgrades[Trade::Laser] << 2 | app.upgrades[Trade::Cutter] << 4 | heat << 6 |
+                    (int)app.cutOverheat << 12 | (int)app.spacewalking << 13;
+        if (tools != app.toolsShown) {
+            app.toolsShown = tools;
+            EM_ASM({
+                if (window.updateTools) window.updateTools($0, $1, $2, $3, $4, $5);
+            }, app.toolMode, app.upgrades[Trade::Laser], app.upgrades[Trade::Cutter], heat / 50.0f,
+               (int)app.cutOverheat, (int)app.spacewalking);
+        }
         std::string obj = app.titleOpen ? std::string() : objective();
         if (obj != app.objectiveShown) {
             app.objectiveShown = obj;

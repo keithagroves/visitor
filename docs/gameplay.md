@@ -133,9 +133,16 @@ tank: the cargo is lost), and a rescue always sets you down on a world where
 plants grow, with 20 fuel. Arriving in a new system after a jump starts with what the jump left in the tank, never less than 20
 too. The tank is saved; a bigger tank is room, not fuel.
 
-**11. The terrain cutter is the first thing you buy.** You start with the
-mining laser only. Natural caves are the way underground until the cutter;
-it should be yours inside ten minutes. (The current build hands it out.)
+**11. Cutter I is the first thing you buy.** (Revised 2026-11-29: the user
+asked to start the player off with a limited cutter, "there is a cool down
+and this will motivate them to get an upgrade but learn what it does early in
+the game".) You start with a *starter cutter*: it digs like the real one, but
+after a burst of 24 bites (about a second and a half, two body-lengths of
+tunnel) it overheats and locks for five seconds while it cools; short bursts
+cool on their own. Burning ore heats it too. Cutter I, the first purchase,
+never overheats; it should be yours inside ten minutes. The tool bar at the
+foot of the screen shows the heat. (Trade::cutterBurst; CUT_COOL_* in
+main.cpp.)
 
 **12. Every system is winnable by construction.** Recipes never name a
 crystal a system might not have. They ask for the *home crystal*, the *moon
@@ -327,7 +334,7 @@ Everything you can own, and nothing else:
 | **Suit** | Seals | 3 | suit time 2x / 3x / 4x |
 | | Pack | 3 | carries 40 items stock, then 70 / 100 / 140 |
 | | Jetpack cell | 3 | +40% jetpack fuel each |
-| **Tool** | Terrain cutter | 3 | the cutter itself (dig, Q); then +35% / +75% cutting speed |
+| **Tool** | Terrain cutter | 3 | you start with the starter (overheats after a short burst); I never overheats; then +35% / +75% cutting speed |
 | | Mining laser | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
 | | Scanner | unlock | a pulse that shows buried ore nearby for a few seconds |
 | | Light sword | owned | the tool's third mode (Q, or 3): a click is a cut toward the cursor (see *Night*); not upgraded yet |
@@ -339,7 +346,7 @@ Any trader builds anything you have the materials for.
 
 | Tier | Key material | Where it is | What it builds | What that opens |
 |---|---|---|---|---|
-| 0 | ferrite | home, on the ground | **Terrain cutter** | the underground |
+| 0 | ferrite | home, on the ground | **Cutter I** | the underground, without stopping to cool |
 | I | calcite, glowcap, home crystal | home: caves, ground | Seals I, Tank I, Pack I, Jetpack I, Cargo I, cutter speed | **the moon** |
 | – | moon crystal | the moon | **Laser II**, **Scanner** | **gold** |
 | II | gold | deep, on any world | Tank II, Seals II, Pack II, Jetpack II, Cargo II | **the near planets** |
@@ -376,7 +383,7 @@ credits prove you have **worked**. Every upgrade costs both.
 The objective line walks a new player up the first rungs, one at a time:
 
 1. Land. → 2. Step out and walk to the trading post. → 3. Sell something.
-→ 4. Buy the terrain cutter. → 5. Bring back calcite from a cave.
+→ 4. Build Cutter I. → 5. Bring back calcite from a cave.
 → 6. Get Seals I. → 7. Land on the moon. → 8. Bring back moon crystal.
 → 9. Mine gold. → 10. Reach another planet. → 11. Collect every kind of
 crystal (n of N). → 12. Build the star drive. → 13. Jump.
@@ -457,7 +464,8 @@ from carbon**, M map, **T time warp** (open space only), **J galaxy map**
 you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the sword out, each click
-is a cut), **Q laser / cutter / sword, or 1 / 2 / 3**, **F breathe carbon**,
+is a cut), **1 / 2 / 3 laser / cutter / sword** (or Q to cycle, or a click on the
+tool bar), **F breathe carbon**,
 **C scan**, E trade / board, Tab pack and hold. The right mouse button is
 kept for interacting with things (chests, later). Online: **Enter
 transmits** (global chat).

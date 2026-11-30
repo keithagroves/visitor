@@ -74,7 +74,8 @@ const UpgradeInfo kUpgrades[UPGRADES] = {
     {3, {{150,  {{GLOWCAP, 8}, {FERRITE, 10}, {0, 0}}},
          {500,  {{GOLD, 8}, {MOON, 8}, {0, 0}}},
          {1100, {{FAR_B, 12}, {GOLD, 8}, {0, 0}}}}},
-    // Cutter: the first thing you buy, then two levels of speed
+    // Cutter: everyone starts with one that overheats after a short burst;
+    // Cutter I (the first thing you buy) never does, then two levels of speed
     {3, {{150,  {{FERRITE, 10}, {0, 0}, {0, 0}}},
          {300,  {{CALCITE, 8}, {FERRITE, 10}, {0, 0}}},
          {800,  {{GOLD, 10}, {FERRITE, 10}, {0, 0}}}}},
@@ -216,7 +217,10 @@ int   cowStalls(int level)    { return 3 + level; }
 float suitScale(int level)    { return 1.0f + level; }
 int   packSize(int level)     { static const int k[4] = {40, 70, 100, 140}; return k[std::clamp(level, 0, 3)]; }
 float jetpackScale(int level) { return 1.0f + 0.40f * level; }
-float cutterScale(int level)  { static const float k[4] = {0.0f, 1.0f, 1.35f, 1.75f}; return k[std::clamp(level, 0, 3)]; }
+float cutterScale(int level)  { static const float k[4] = {1.0f, 1.0f, 1.35f, 1.75f}; return k[std::clamp(level, 0, 3)]; }
+// The starter cutter: about a second and a half of cutting (two body-lengths
+// of tunnel), then it locks while it cools (main.cpp, CUT_COOL_*).
+int   cutterBurst(int level)  { return level <= 0 ? 24 : 0; }
 float laserScale(int level)   { static const float k[3] = {1.0f, 1.4f, 2.0f}; return k[std::clamp(level, 0, 2)]; }
 bool  laserMinesGold(int level) { return level >= 1; }
 int   driveRange(int level)   { static const int k[4] = {0, 3, 6, 12}; return k[std::clamp(level, 0, 3)]; }
@@ -229,7 +233,7 @@ int effect(int upgrade, int level) {
         case Seals:    return (int)lroundf(suitScale(level));
         case Pack:     return packSize(level);
         case Jetpack:  return pct(jetpackScale(level));
-        case Cutter:   return level <= 0 ? 0 : pct(cutterScale(level));
+        case Cutter:   return pct(cutterScale(level));
         case Laser:    return pct(laserScale(level));
         case StarDrive: return driveRange(level);
         default:       return level;
