@@ -63,25 +63,31 @@ struct Frame {
     float time = 0;          // animation clock
     Vec2 toSun;              // unit vector, planet -> star
     float strength = 1;      // surface-dressing fade (0 = don't draw)
+    float px = 1;            // world units to a screen pixel (plants leave out what is too small to see)
+    float wind = 0;          // how hard the wind blows along the ground here, -1 .. 1 (+ = the way angles grow)
     float light[3] = {1, 1, 1};  // day/dusk/night light on the strip
 };
 
 // Where a harvestable is, in world space, as drawn.
 Vec2 base(const Planet& p, const Planet::Harvestable& h);
 Vec2 center(const Planet& p, const Planet::Harvestable& h);
-float radius(const Planet::Harvestable& h);
+float radius(const Planet& p, const Planet::Harvestable& h);
 
 // Harvest rules. Resources: 0 = carbon (plants), 1 = ferrite (rock),
-// 2 = crystal.
+// 2 = crystal. A world's own plants give what their species does: a tree a
+// good deal more than a flower, and it takes longer to cut.
 struct Yield { int resource; int amount; };
-Yield yield(const Planet::Harvestable& h);          // by kind, and less from the small ones
-float toughness(Planet::Harvestable::Kind kind);   // beam-seconds to cut one
+Yield yield(const Planet& p, const Planet::Harvestable& h);        // by kind, and less from the small ones
+float toughness(const Planet& p, const Planet::Harvestable& h);    // beam-seconds to cut one
 bool alive(const Planet::Harvestable& h);
 const float* color(const Planet& p, Planet::Harvestable::Kind kind);   // its resource color
 
 // Draw the items behind the walking line (front = false) or in front of it
 // (front = true). Must be inside an active world-space renderer batch. `hot`
 // is the index currently under the laser (-1 = none).
+// A tree in front of the line is in both: its crown goes with the things
+// behind (over them), and only its bare trunk in front, so whoever walks
+// through a wood goes behind the trunks and is never lost in the leaves.
 void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot);
 
 // Index of the live harvestable under `cursor` and within `range` of `from`
@@ -94,7 +100,7 @@ int pick(const Planet& p, const Frame& f, Vec2 cursor, Vec2 from, float range, f
 void update(Planet& p, float dtSeconds, int cutting);
 
 // Cut a harvestable down: it vanishes and will grow back later.
-void harvest(Planet::Harvestable& h);
+void harvest(const Planet& p, Planet::Harvestable& h);
 
 // A circular bite has just been cut at a world point, on the walking line.
 // Whatever stood on ground that is now gone goes with it (no yield): only

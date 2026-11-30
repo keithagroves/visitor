@@ -348,8 +348,9 @@ void Planet::generate(Vec2 c, float radius, float noiseIntensityIn,
     }
 
     // Harvestables: the plants and minerals on the ground strip around the
-    // walking line (harvest_gen.cpp).
-    growHarvest();
+    // walking line (harvest_gen.cpp), the plants of this world's own species.
+    flora = isSun ? Flora::Kit{} : Flora::kit(seed, archetype);
+    growHarvest(style);
 
     // The locals and their trading posts (outposts.cpp).
     foundOutposts(style);

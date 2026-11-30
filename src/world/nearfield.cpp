@@ -31,8 +31,13 @@ void window(const Planet& p, const Frame& f, int& i0, int& n) {
     int count = (int)p.harvest.size();
     i0 = 0;
     n = count;
-    // A little past the edges: things have width.
-    float span = f.halfSpanDeg + 80.0f / (p.baseRadius * DEG2RAD);
+    // A little past the edges: things have width, a tree's crown most of all.
+    float reach = 80.0f;
+    if (p.flora.tall >= 0) {
+        const Flora::Species& s = p.flora.species[p.flora.tall];
+        reach = std::max(reach, s.sizeMax * s.halfWidth() * scale(FRONT_DEPTH) + 20.0f);
+    }
+    float span = f.halfSpanDeg + reach / (p.baseRadius * DEG2RAD);
     if (count == 0 || span >= 179.0f) return;
     auto firstAtOrAfter = [&](float a) {
         int lo = 0, hi = count;
@@ -51,10 +56,32 @@ void window(const Planet& p, const Frame& f, int& i0, int& n) {
     if (i0 >= count) i0 = 0;
 }
 
+// A plant's species (nullptr for grass and stone).
+const Flora::Species* speciesOf(const Planet& p, const Planet::Harvestable& h) {
+    if (h.kind != Planet::Harvestable::Plant || h.species >= p.flora.count) return nullptr;
+    return &p.flora.species[h.species];
+}
+
 struct Rgb { float r, g, b; };
 Rgb rgb(const float c[3]) { return Rgb{c[0], c[1], c[2]}; }
 Rgb mixc(Rgb a, Rgb b, float t) { return Rgb{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; }
 Rgb mul(Rgb a, float k) { return Rgb{a.r * k, a.g * k, a.b * k}; }
+
+// Where Flora draws a plant: straight into the renderer, in the tones this
+// one has here and now (its depth's haze, the hour's light, the laser's heat).
+struct PlantCanvas : Flora::Canvas {
+    Renderer2D& r;
+    float alpha;
+    Rgb tones[Flora::TONES];
+    PlantCanvas(Renderer2D& renderer, float a) : r(renderer), alpha(a) {}
+    void tone(Flora::Tone t) override { r.fill(tones[t].r, tones[t].g, tones[t].b, alpha); }
+    void poly(const float* xy, int n) override {
+        Vec2 pts[24];
+        if (n > 24) n = 24;
+        for (int i = 0; i < n; i++) pts[i] = Vec2(xy[2 * i], -xy[2 * i + 1]);     // (things grow along -Y here)
+        r.convexPolygon(pts, n);
+    }
+};
 
 }  // namespace
 
@@ -74,21 +101,31 @@ Vec2 center(const Planet& p, const Planet::Harvestable& h) {
     return Vec2(p.center.x + cosd(a) * r, p.center.y + sind(a) * r);
 }
 
-float radius(const Planet::Harvestable& h) { return h.size * scale(h.depth) * 0.55f; }
+// (A tree's is a circle round the whole of it; pick() is narrower.)
+float radius(const Planet& p, const Planet::Harvestable& h) {
+    const Flora::Species* s = speciesOf(p, h);
+    return h.size * scale(h.depth) * (s && s->tall ? 0.50f : 0.55f);
+}
 
-Yield yield(const Planet::Harvestable& h) {
+Yield yield(const Planet& p, const Planet::Harvestable& h) {
     switch (h.kind) {
         case Planet::Harvestable::Grass:   return Yield{0, 1};
-        case Planet::Harvestable::Bulb:    return Yield{0, h.size < 26.0f ? 2 : 3};
+        case Planet::Harvestable::Plant: {
+            const Flora::Species* s = speciesOf(p, h);
+            return Yield{0, s ? s->carbon(h.size) : 2};
+        }
         case Planet::Harvestable::Rock:    return Yield{1, h.size < 11.0f ? 1 : 2};   // a stone / a boulder
         default:                           return Yield{2, h.size < 21.0f ? 1 : 2};
     }
 }
 
-float toughness(Kind kind) {
-    switch (kind) {
+float toughness(const Planet& p, const Planet::Harvestable& h) {
+    switch (h.kind) {
         case Planet::Harvestable::Grass:   return 0.30f;
-        case Planet::Harvestable::Bulb:    return 0.55f;
+        case Planet::Harvestable::Plant: {
+            const Flora::Species* s = speciesOf(p, h);
+            return s ? s->toughness(h.size) : 0.55f;
+        }
         case Planet::Harvestable::Rock:    return 0.90f;
         default:                           return 0.75f;
     }
@@ -97,17 +134,18 @@ float toughness(Kind kind) {
 bool alive(const Planet::Harvestable& h) { return h.regrowIn <= 0.0f && h.grow > 0.7f; }
 
 const float* color(const Planet& p, Kind kind) {
-    if (kind == Planet::Harvestable::Grass || kind == Planet::Harvestable::Bulb) return p.look.flora;
+    if (kind == Planet::Harvestable::Grass || kind == Planet::Harvestable::Plant) return p.look.flora;
     if (kind == Planet::Harvestable::Rock) return p.look.tones[3];
     return p.look.mineral;
 }
 
-void harvest(Planet::Harvestable& h) {
-    bool plant = h.kind == Planet::Harvestable::Grass || h.kind == Planet::Harvestable::Bulb;
+void harvest(const Planet& p, Planet::Harvestable& h) {
+    bool plant = h.kind == Planet::Harvestable::Grass || h.kind == Planet::Harvestable::Plant;
+    const Flora::Species* s = speciesOf(p, h);
     h.grow = 0.0f;
     h.hp = 1.0f;
-    // Plants are back within a minute or so; rock and crystal take a few.
-    h.regrowIn = plant ? 35.0f + var(h, 5.0f) * 35.0f : 120.0f + var(h, 5.0f) * 80.0f;
+    // Plants are back within a minute or so; rock, crystal and trees take a few.
+    h.regrowIn = plant && !(s && s->tall) ? 35.0f + var(h, 5.0f) * 35.0f : 120.0f + var(h, 5.0f) * 80.0f;
 }
 
 int uproot(Planet& p, const Frame& f, Vec2 world, float radius) {
@@ -127,7 +165,7 @@ int uproot(Planet& p, const Frame& f, Vec2 world, float radius) {
         // The bite's footprint on the ground is a circle in (along, depth).
         float along = wrapDeg(h.angle - cutAngle) * DEG2RAD * surf;
         if (along * along + h.depth * h.depth > radius * radius) continue;
-        harvest(h);
+        harvest(p, h);
         removed++;
     }
     return removed;
@@ -161,11 +199,22 @@ int pick(const Planet& p, const Frame& f, Vec2 cursor, Vec2 from, float range, f
         const Planet::Harvestable& h = p.harvest[i];
         if (!alive(h)) continue;
         Vec2 c = center(p, h);
-        float rad = radius(h) + slack;
+        float rad = radius(p, h) + slack;
         float dc = dist(cursor.x, cursor.y, c.x, c.y);
         if (dc > rad) continue;
         if (dist(from.x, from.y, c.x, c.y) > range) continue;
         float score = dc / rad;
+        // A tree is taller than it is wide: an ellipse round it, not the
+        // circle, or the air a long way either side of the trunk would be it.
+        const Flora::Species* s = speciesOf(p, h);
+        if (s && s->tall) {
+            Vec2 up(cosd(h.angle), sind(h.angle));
+            float side = (cursor.x - c.x) * -up.y + (cursor.y - c.y) * up.x;
+            float rise = (cursor.x - c.x) * up.x + (cursor.y - c.y) * up.y;
+            float half = std::max(14.0f, h.size * scale(h.depth) * s->halfWidth() * 0.8f) + slack;
+            score = sqrtf(side * side / (half * half) + rise * rise / (rad * rad));
+            if (score > 1.0f) continue;
+        }
         if (score < bestScore) { bestScore = score; best = i; }
     }
     return best;
@@ -182,6 +231,10 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
     const Rgb flora = rgb(p.look.flora), mineral = rgb(p.look.mineral);
     const Rgb rockLight = rgb(p.look.tones[3]), rockDark = rgb(p.look.tones[1]);
     const Rgb white{1.0f, 0.93f, 0.78f};
+    // The world's species, each in its own tones of the flora colour.
+    float speciesTones[3][Flora::TONES][3];
+    for (int s = 0; s < p.flora.count; s++)
+        Flora::tones(p.flora.species[s], p.look.flora, p.look.mineral, speciesTones[s]);
 
     // Farthest first, so nearer things overlap the ones behind them (a patch
     // of grass is a dozen tufts at slightly different depths).
@@ -190,7 +243,9 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
     for (int k = 0; k < n; k++) {
         int i = ((i0 + k) % count + count) % count;
         const Planet::Harvestable& h = p.harvest[i];
-        if ((h.depth >= 0.0f) != front) continue;
+        // (A tree in front of the line is in both passes: see nearfield.h.)
+        const Flora::Species* s = speciesOf(p, h);
+        if ((h.depth >= 0.0f) != front && !(s && s->tall && h.depth >= 0.0f)) continue;
         if (h.regrowIn > 0.0f || h.grow <= 0.01f) continue;
         order.push_back(i);
     }
@@ -220,10 +275,12 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
             };
             auto fill = [&](Rgb c) { Rgb t = tone(c); r.fill(t.r, t.g, t.b, f.strength); };
 
-            bool plant = h.kind == Planet::Harvestable::Grass || h.kind == Planet::Harvestable::Bulb;
+            bool plant = h.kind == Planet::Harvestable::Grass;
             float grown = smooth(0.0f, 1.0f, h.grow);
             float S = h.size * grown * (1.0f - 0.25f * heat);
-            float sway = plant ? sinf(f.time * 0.6f + h.phase) : 0.0f;
+            // (Grass leans downwind and shivers in a gust, as the plants do.)
+            float blow = fabsf(f.wind);
+            float sway = plant ? sinf(f.time * (0.6f + 1.3f * blow) + h.phase) * (1.0f + 1.2f * blow) + f.wind * 2.4f : 0.0f;
             // Under the beam it shudders.
             float shake = heat > 0.0f ? sinf(f.time * 9.0f + h.phase * 3.0f) * heat * 1.2f : 0.0f;
 
@@ -248,22 +305,14 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
                 }
                 break;
             }
-            case Planet::Harvestable::Bulb: {
-                // A stem with two leaves and a bright bulb in the crystal color.
-                float lean = sway * 0.05f * S + (var(h, 1.0f) - 0.5f) * 0.18f * S;
-                float topY = -0.78f * S;
-                fill(mul(flora, 0.72f));
-                r.line(0, 0, lean, topY, S * 0.075f);
-                fill(flora);
-                float l1 = 0.30f, l2 = 0.52f;
-                r.triangle(lean * l1, topY * l1, lean * l1 - 0.34f * S, topY * l1 - 0.10f * S,
-                           lean * l1 - 0.10f * S, topY * l1 - 0.24f * S);
-                r.triangle(lean * l2, topY * l2, lean * l2 + 0.32f * S, topY * l2 - 0.12f * S,
-                           lean * l2 + 0.09f * S, topY * l2 - 0.24f * S);
-                fill(mineral);
-                r.circle(lean, topY - 0.06f * S, S * 0.17f, 16);
-                fill(mixc(mineral, Rgb{1, 1, 1}, 0.55f));
-                r.circle(lean - 0.05f * S, topY - 0.11f * S, S * 0.06f, 10);
+            case Planet::Harvestable::Plant: {
+                // One of the world's own species, grown from its recipe.
+                const Flora::Species* s = speciesOf(p, h);
+                if (!s) break;
+                PlantCanvas canvas(r, f.strength);
+                for (int t = 0; t < Flora::TONES; t++) canvas.tones[t] = tone(rgb(speciesTones[h.species][t]));
+                Flora::Part part = s->tall && h.depth >= 0.0f ? (front ? Flora::Stem : Flora::Crown) : Flora::Whole;
+                Flora::draw(*s, S, h.phase, f.time, f.px / scale(h.depth), canvas, part, f.wind);
                 break;
             }
             case Planet::Harvestable::Crystal: {

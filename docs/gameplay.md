@@ -133,7 +133,8 @@ for free on every landing.) The ship drops in with a little over what a shaky
 landing takes (20 of the stock 160) and landing no longer tops it up. **F
 aboard** turns carbon into fuel, 8 a piece, as much as the tank has room for:
 from the pack, then the hold, parked or adrift. Carbon comes from cutting
-plants, and from crawlers and bats. So mining feeds flying, the carbon you
+plants (a tuft of grass gives 1, a flower 2 or 3, a tree 5 to 12), and from
+crawlers and bats. So mining feeds flying, the carbon you
 carry is both your air and your range, and a world with nothing growing (a
 moon) is somewhere you bring your way home to. What keeps it from stranding
 anyone: landed on under 6 fuel, **R calls a rescue** (as adrift with an empty
@@ -172,12 +173,12 @@ weapon.** You place nothing in the world. *Revised 2026-11-25* (the user:
 "We should add a light sword for attacking hostile creatures. It slashes in
 any direction your mouse is pointing. We would have to add some hostile
 creatures that come out at night."): the night has **crawlers**, the caves
-have **bats** day and night, and you have a **light sword** to fight them
+have **bats** day and night, and you have a **blade** to fight them
 with (see *Night*). 2026-11-25, the user again: "I think the sword should be
 the same button as the laser. You have to equip it when enemies are near.
 Right click can be for opening chests or something. In the caves there
 should be some enemies in the day. e.g. flying bats. I'm kind of going for
-hallow knight vibes here." So the sword is the hand tool's third mode, and
+hallow knight vibes here." So the blade is the hand tool's third mode, and
 the right mouse button is kept free for interacting with things. That is all the
 combat there is: nothing shoots, there is no health bar (a bite comes off
 the suit meter, decision 5), and whether players can hurt each other is
@@ -207,7 +208,102 @@ Two rules make this more than a timer:
   and cold drain at half rate. Digging in is a way to stay longer. (It does
   nothing for no air or bad air.)
 
+## What grows: the world is the biome
+
+(Decided 2026-11-29. The user: "I think you're right about the planet being
+the biome", and "randomized sort of fractal plants that are different on
+various planets".) A world is one place: there are no regions inside it, no
+biome map. What tells one world from the next, on the ground, is what grows
+there.
+
+- **Every world grows its own species.** One or two low plants and, on most
+  worlds, a tree, grown from the world's seed: the same for everyone who
+  lands there, and found nowhere else. A species is a recipe (how many
+  times it branches, at what angle, what its tips carry) inside one of
+  seven families: stalks with flowers, ferns and palms, trees and bushes,
+  firs, cacti, corals and thorn bushes, mushrooms. (src/world/flora.h;
+  tools/flora_sheet.cpp draws a sheet of them.)
+- **The kind of world steers the recipe.** Temperate: broadleaf trees and
+  firs over flowers and ferns. Jungle: palms, weeping trees and giant
+  mushrooms, everything bigger. Desert: cacti, each standing alone. Ice:
+  firs and bare frost trees. Volcanic: charred skeletons, and often no
+  tree at all. Exotic: anything, in its own hue. Nothing grows on a moon.
+- **Trees stand in woods.** Stretches a few screens long where the tall
+  species grows thick, on ground plants like, with single trees and small
+  stands between. How much is wooded goes with the kind: most of a jungle,
+  about a third of a temperate world, a little of an ice world, none of a
+  desert or a volcanic world. The drop-in point and the trading posts stay
+  open ground.
+- **A wood is the best place for carbon.** A tree takes about a second and
+  a half to two of the laser and gives 5 to 12 carbon by its size; it is
+  back in a few minutes. Per second of beam that is no better than
+  flowers: the gain is that the next one is a step away.
+- **You walk through a wood, not past it.** Most trees stand behind the
+  walking line, some in front; you pass behind the trunks of those, and
+  their leaves are never drawn over you.
+
+Not built, on purpose for now: trees do not stop the ship from landing,
+woods are not darker or more dangerous at night, and nothing but carbon
+comes from a plant.
+
+## Warp
+
+(2026-11-30. It replaced the time warp, which ran the whole system faster
+and so could not work online, where everyone shares one clock. The user's
+note: "a warp feature that can only be used in space, that increase their
+velocity but then reduces it back to what it was before the warp started.
+Ideally it takes them along their current trajectory faster rather than
+increasing their velocity.")
+
+**T** in open space runs the ship ahead along the way it is already going:
+x4, T again for x16, T again for off. It is not made to go faster. Each
+frame it covers that many frames of its own coasting flight, and when the
+warp ends it is moving, against the worlds round it, as it was when the
+warp began (bent only by what those worlds' pull did on the way). It eases
+up to speed in about a second and back more quickly. No fuel.
+
+- **Open space only.** Out of the air and well clear of every world and of
+  the star. Steering ends it. So does coming up on a world: it stops about
+  nine seconds of closing speed short, which leaves room to turn and burn.
+- **The worlds keep their own time.** Only the ship runs ahead, so it works
+  online and nobody else's clock moves. A world is still where it was when
+  you arrive: aim for where it is, not for where it will be. (The map's
+  predicted path still assumes ordinary flight.)
+- **"The way it is going" is against the worlds.** Everything in a system
+  is swept round the star together, the home world at some 60 units a
+  frame, far more than a ship makes against it. The warp leaves that
+  shared motion out, or a ship would run away from its own planet
+  sideways. Near a world it follows its path round that world (an orbit,
+  an escape), faster.
+
+Measured (seed 6): 46 units a frame against the worlds, x16 for ten
+seconds, went 409,000 units, 4 degrees off its heading, and came out at 40
+(the home world's pull had slowed it).
+
+## Wind, and a camera that eases back
+
+(Both from the user's notes, 2026-11-30.)
+
+- **Every world with air has wind.** It blows one way round the world and
+  comes in gusts some 700 units from one to the next, moving downwind.
+  How windy goes with the kind of world: a desert most, then ice,
+  volcanic, temperate, and a jungle least; an exotic world anything; a
+  moon none. You see it as thin pale strokes in the air near the ground,
+  each drawing itself downwind, some curling once round into a loop, and
+  in the grass and the plants, which lean with it and shiver in a gust.
+  It is off the shared clock: online, everyone sees the same gust. It
+  moves nothing else yet (not the ship, not smoke).
+- **Stand still and the camera eases back.** On foot, after four seconds
+  without moving, firing or cutting, it pulls out slowly to 0.6 of the
+  usual zoom (most of it over the next ten seconds) to show more of the
+  place, and comes back in under a second when you move. Not while
+  trading or on the map. (`idleAfter`, `idleZoom`.)
+
 ## Night (and the caves)
+
+(The **blade** was called the light sword until 2026-11-30, when the user
+said: "instead of light sword, let's call it a blade". Their earlier words
+below are quoted as they were said; the code still says sword.)
 
 Worlds do not spin, so night is a place (see *Heat follows the sun*): the
 half of a world facing away from the star, and the line creeps round as the
@@ -215,7 +311,7 @@ world orbits. On every world with life on it — not the airless moons —
 **crawlers** come up out of the ground there after dark, and the natural
 caves have **bats** whatever the hour. Built 2026-11-25; the rules below
 are first passes. The user's: crawlers at night, bats in the caves by day,
-a sword that cuts toward the mouse on the laser's button and has to be
+a blade that cuts toward the mouse on the laser's button and has to be
 drawn, right-click left for interacting, the Hollow Knight feel. The rest
 is my call, not yet confirmed.
 
@@ -235,14 +331,28 @@ is my call, not yet confirmed.
   200 of one and it drops off the ceiling, circles above and to one side
   of you, holds still with its wings high and its eyes flaring — the tell —
   and dives straight at where you were. A bite is two thirds of a
-  crawler's. One cut kills it; its roost stays empty for three minutes.
+  crawler's. One cut kills it; its roost stays empty for eight minutes (it
+  was three: the user, 2026-11-30, "Bad guys respawn a little too quickly
+  in the cave"; the `batBack` knob).
   Bats never fly out into the open air. Seen from the front: dark wings
   and a pale mask with dark eye holes, which is what reads in an unlit cave.
-- **The light sword** is everyone's from the start (a new player can land
+- **Sea serpents** hunt whoever swims in deep water (the user's note,
+  2026-11-30: "Sea Monsters in the water"; the rest is my call). Deep
+  means 110 units or more: a sea, not a lake or a pond (the home world of
+  seed 6 has two such seas, 260 and 270 deep). One comes after six to
+  thirteen seconds in the water, from 250 to 520 units off to one side and
+  below. It circles some 170 away, stops and rears back with its jaws open
+  and its eyes alight (0.6 s: the tell), and lunges straight at where you
+  were. A bite is one and a quarter crawler's. Three cuts of the blade
+  kill it, for 6 carbon, and none comes for five minutes after. It never
+  leaves the water and cannot reach the shallows: getting out is always
+  an answer, and six seconds after you do it goes. One at a time. (The
+  `serpents` knob; src/entities/serpent.h.)
+- **The blade** is everyone's from the start (a new player can land
   at night). It is the hand tool's third mode: **Q** cycles laser → cutter
-  (once bought) → sword, and **1 / 2 / 3** pick one, so you **draw it**
+  (once bought) → blade, and **1 / 2 / 3** pick one, so you **draw it**
   when something comes for you (the game says so, at most every 25 s, when
-  something is coming and the sword is not out). Drawn, it is always out:
+  something is coming and the blade is not out). Drawn, it is always out:
   held lit at a guard in your hand (the user: "When your light sword is out
   it should be always out and should be brighter when it swings"). Drawing
   it ignites it like a light saber (the user: "it should extend out like a
@@ -259,7 +369,7 @@ is my call, not yet confirmed.
   more normal position (e.g. how it was before) but maybe he still turns
   toward the mouse. But when you swing it's going to be pointing wherever
   your mouse is and stay that way for a while before returning to the
-  normal sword holding position." So the sword is **carried at the guard**
+  normal sword holding position." So the blade is **carried at the guard**
   it had before (the arm forward, the blade up and forward), and you still
   turn to face the mouse. **A cut puts the blade on the mouse**, and it
   stays pointed at it, following it, for 3 s after the last cut, then goes
@@ -293,7 +403,7 @@ is my call, not yet confirmed.
   you are out of reach; they give up after a few seconds.
 - **Dawn.** When the sun reaches a crawler it digs back in.
 - **They are yours alone.** Online, other players do not see your crawlers,
-  your bats or your sword: not shared yet.
+  your bats or your blade: not shared yet.
 
 Tunable on the debug panel: *Night crawlers* (0 = none, 1 = as above),
 *Cave bats* (0 = none, 1 = a third of the stalactites) and *bite*.
@@ -301,7 +411,7 @@ Tunable on the debug panel: *Night crawlers* (0 = none, 1 = as above),
 **The caves are dark** (the user, 2026-11-25: "only lit in your immediate
 surroundings and more by your light sword … some material to buy some kind
 of light source … maybe flares"). Underground you see only what your lights
-reach: the suit lamp (a small pool), the light sword when drawn (a wider
+reach: the suit lamp (a small pool), the blade when drawn (a wider
 one, thrown the way the blade points: further ahead of it, less far behind
 — the user, 2026-11-27: "it should light more in the direction you're
 pointing the sword, and less on the other side"; it swells only a little on
@@ -345,7 +455,7 @@ Everything you can own, and nothing else:
 | **Tool** | Terrain cutter | 3 | you start with the starter (overheats after a short burst); I never overheats; then +35% / +75% cutting speed |
 | | Mining laser | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
 | | Scanner | unlock | a pulse that shows buried ore nearby for a few seconds |
-| | Light sword | owned | the tool's third mode (Q, or 3): a click is a cut toward the cursor (see *Night*); not upgraded yet |
+| | Blade | owned | the tool's third mode (Q, or 3): a click is a cut toward the cursor (see *Night*); not upgraded yet |
 
 ## The ladder
 
@@ -367,13 +477,38 @@ crystal kind, thirty gold and 3,000 credits. The trade panel shows each
 recipe with have / need counts and, for a material you have never held,
 where it is found.
 
+## The shop grows with you
+
+(2026-11-30. The user: "the initial amount of items in the shop is a little
+overwhelming. We should keep it simple and add more items as they hit
+different milestones." A new player's first post offered nine things to
+build, eight of them from materials they had never seen.)
+
+A trader offers only what the next stretch of the ladder is about, and each
+step up puts the next few things on the shelf:
+
+| When | The traders add |
+|---|---|
+| to begin with | the terrain cutter |
+| Cutter I built (the caves are open) | seals, pack, jetpack cell; flares |
+| Seals I built (the moon is in reach) | fuel tank, cargo bay |
+| landed on the moon, or holding its crystal | mining laser, scanner |
+| Laser II, or gold, or another planet | the star drive |
+
+Under the tiles a line says what brings more ("The traders build more once
+you have Cutter I"), so the shop never looks finished when it is not. What
+has just arrived is tagged NEW until the panel is closed. Whatever you
+already own some of is always offered, and the two goods a post sells are
+there from the start. (shopStage / offered in main.cpp; the stages and what
+goes in each are my call.)
+
 ## What every resource is for
 
 Nothing in the pack should be junk.
 
 | Resource | From | Used for | Sells for |
 |---|---|---|---|
-| Carbon | plants | **suit air in the field** (5 carbon = a quarter of the bar); flares | almost nothing; a lot where nothing grows |
+| Carbon | plants, most from trees | **suit air in the field** (5 carbon = a quarter of the bar); flares | almost nothing; a lot where nothing grows |
 | Ferrite | rocks, shallow ore | the cutter, and some in most recipes; flares | little |
 | Calcite, glowcap | caves | tier I; glowcap for the scanner | modest |
 | Home crystal | home world | tier I | little at home, about 3x on other worlds |
@@ -467,12 +602,12 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
 ## Keys
 
 Ship: W thrust, A/D turn, Space tractor beam, E step out, **F make fuel
-from carbon**, M map, **T time warp** (open space only), **J galaxy map**
+from carbon**, M map, **T warp** (open space only: see *Warp*), **J galaxy map**
 (jump from it with a star drive, clear of every world), **N name** the world
 you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
-W jump, Space jetpack, mouse fires the tool (with the sword out, each click
-is a cut), **1 / 2 / 3 laser / cutter / sword** (or Q to cycle, or a click on the
+W jump, Space jetpack, mouse fires the tool (with the blade out, each click
+is a cut), **1 / 2 / 3 laser / cutter / blade** (or Q to cycle, or a click on the
 tool bar), **F breathe carbon**,
 **C scan**, E trade / board, Tab pack and hold. The right mouse button is
 kept for interacting with things (chests, later). Online: **Enter

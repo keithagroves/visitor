@@ -24,6 +24,7 @@
 #include "../entities/astronaut.h"
 #include "../entities/crawler.h"
 #include "../entities/bat.h"
+#include "../entities/serpent.h"
 #include "../input/input.h"
 #include "debug.h"
 #include "../graphics/shader.h"
@@ -340,7 +341,17 @@ float terrainRadius(vec2 outward, int row) {
              texelFetch(u_terrainTex, ivec2(i1, row), 0).r, frac);
 }
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// A hash with no sin() in it (Dave Hoskins' hash12). The usual
+// fract(sin(dot(p, k)) * 43758.5453) leans on the low bits of sin() of a
+// number in the tens of thousands here, and phone GPUs do not compute
+// those: the noise comes out in blocks and streaks. This one is fract,
+// multiply and add, which every GPU does the same way. (The body shader
+// keeps the old one: its numbers are small.)
+float hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
@@ -1347,8 +1358,8 @@ struct App {
     std::vector<Particle> particles;
     // The hand tool has three modes (Q cycles, 1/2/3 pick): the mining laser,
     // which cuts plants / rocks / crystals, the terrain cutter, which eats
-    // rock, and the light sword, for what attacks you. All on the mouse button.
-    int toolMode = 0;               // 0 = mining laser, 1 = terrain cutter, 2 = light sword
+    // rock, and the blade, for what attacks you. All on the mouse button.
+    int toolMode = 0;               // 0 = mining laser, 1 = terrain cutter, 2 = blade
     // (Everyone has a terrain cutter: the starter one, upgrades[Trade::Cutter]
     // == 0, overheats after a short burst — Trade::cutterBurst.)
     bool prevToolKey = false;
@@ -1417,7 +1428,9 @@ struct App {
     int suitWarned = 0;             // 0 none, 1 = the 25% warning shown, 2 = the 10%
     bool prevAirKey = false;
     // Time warp in open space (T): 1, 4 or 16 simulation steps a frame.
-    int warp = 1;
+    int warp = 1;                   // the warp asked for: 1 (off), 4 or 16 frames of the ship's flight a frame
+    float warpRate = 1.0f;          // ...and what it is running at now (it eases up and back)
+    float warpBank = 0.0f;          // the fraction of a step owed
     bool prevWarpKey = false;
     // The scanner (C): clumps of ore near you, shown through the rock for a
     // few seconds. Positions are planet-local, so they ride the orbit.
@@ -1428,12 +1441,17 @@ struct App {
     bool prevScanKey = false;
     float herdTimer = 0.0f;         // the home herd grows back, one cow at a time
     // Night crawlers (the hostile creatures that come out after dark), the
-    // cave bats (in the natural caves, day or night) and the light sword you
+    // cave bats (in the natural caves, day or night) and the blade you
     // fight them with. They belong to one world (crawlerPlanet) and are
     // dropped when you leave it. They are this player's own: other players do
     // not see them (not shared online).
     std::vector<Crawler> crawlers;
     std::vector<Bat> bats;
+    // Sea serpents (serpent.h): one comes for whoever swims in deep water.
+    std::vector<Serpent> serpents;
+    float serpentIn = 6.0f;         // seconds of swimming before the next one comes
+    double serpentBackAt = 0.0;     // the clock (seconds, worldFrames / 60) before which none does: one was just killed
+    bool serpentsMet = false;       // the first one has been announced (this session)
     // Roosts whose bat was killed, by roost key (planet * 1e6 + cave prop),
     // and the clock (seconds, worldFrames / 60) when one roosts there again.
     std::unordered_map<int, double> batGone;
@@ -1441,6 +1459,21 @@ struct App {
     float crawlerSpawnIn = 2.5f;    // seconds until the next one may come up
     bool crawlersMet = false;       // the first one has been announced (this session)
     bool pavingSeen = false;        // ...and the first to give up at a post's paving
+    // Wind you can see: strokes in the air near the ground (updateWind / drawWind).
+    struct WindStroke {
+        bool alive = false;
+        float angle = 0, radius = 0;    // where its tail starts: degrees round the world, units from its centre
+        float age = 0, life = 1;        // seconds
+        float len = 200;                // how far it runs
+        float loopAt = -1, loopR = 0;   // where along it it curls once round, and how big (< 0: it does not)
+        float amp = 0, ph = 0;          // its slow rise and fall
+        float speed = 60;               // how fast the whole stroke is carried downwind, units a second
+    };
+    static constexpr int MAX_WIND = 28;
+    WindStroke wind[MAX_WIND];
+    float windOwed = 0.0f;          // strokes due (a fraction builds up)
+    float idleFor = 0.0f;           // seconds stood still on foot (the camera eases back: updateView)
+    float idleZoom = 1.0f;          // ...and how far back it has eased (x the usual zoom)
     bool beyondSystem = false;      // the ship is out past the last world (said once each time it goes: updateBeyond)
     float pavedNoticeIn = 0.0f;     // seconds before the cutter says again that paving won't cut
     float hotNoticeIn = 0.0f;       // ...or that it is too hot to cut
@@ -1623,9 +1656,9 @@ static void showEvent(const std::string& title, const std::string& sub) {
 static constexpr int KEY_R = 82;
 static constexpr int KEY_M = 77;
 static constexpr int KEY_F = 70;   // on foot: breathe carbon into the suit
-static constexpr int KEY_T = 84;   // in open space: time warp
+static constexpr int KEY_T = 84;   // in open space: warp
 static constexpr int KEY_C = 67;   // on foot: scanner pulse
-static constexpr int KEY_1 = 49;   // on foot: 1 laser, 2 cutter, 3 light sword
+static constexpr int KEY_1 = 49;   // on foot: 1 laser, 2 cutter, 3 blade
 static constexpr int KEY_J = 74;   // the galaxy map (and from it, with a star drive, the jump)
 static constexpr int KEY_N = 78;   // name the world you have just charted (docs/universe.md)
 static constexpr int KEY_G = 71;   // on foot: throw a flare
@@ -1718,16 +1751,17 @@ static float dropSpot(int& post) {
     bool fixed = EM_ASM_INT({ return new URLSearchParams(window.location.search).has('notitle') ? 1 : 0; }) != 0;
     if (fixed || p.outposts.empty()) return -90.0f;
     const float perDeg = p.baseRadius * DEG2RAD;
-    // One of the posts in daylight, if any are (they shut at night: a new
-    // player's first job is to sell something there).
-    std::vector<int> open;
+    // The post where the sun stands highest (they shut at night: a new
+    // player's first job is to sell something there). Not any post in
+    // daylight: everyone who arrives about now comes down by the same one,
+    // so new players meet. Day moves round a world slowly, and the post
+    // changes only when it does.
     Vec2 toSun = (sunWorldPos() - p.center).normalize();
+    float highest = -2.0f;
     for (int i = 0; i < (int)p.outposts.size(); i++) {
-        float a = p.outposts[i].angle;
-        if (cosd(a) * toSun.x + sind(a) * toSun.y > 0.25f) open.push_back(i);
+        float a = p.outposts[i].angle, sun = cosd(a) * toSun.x + sind(a) * toSun.y;
+        if (sun > highest) { highest = sun; post = i; }
     }
-    if (open.empty()) for (int i = 0; i < (int)p.outposts.size(); i++) open.push_back(i);
-    post = open[std::min((int)(emscripten_random() * open.size()), (int)open.size() - 1)];
     float post0 = p.outposts[post].angle;
     float best = 1e30f, bestA = post0 + 420.0f / perDeg;
     for (int tries = 0; tries < 16; tries++) {
@@ -2214,6 +2248,39 @@ static Vec2 worldToScreen(Vec2 w) {
     return Vec2(c * dx + s * dy + app.width * 0.5f, -s * dx + c * dy + app.height * 0.5f);
 }
 
+// ============================================================================
+// Wind. A world with air has one: it blows one way round the world (which
+// way, and how hard, go with the world) and comes in gusts some hundreds of
+// units long that travel downwind. Grass and plants lean with it
+// (NearField::Frame::wind), and it is drawn: see drawWind. It moves nothing
+// else, yet: not the ship, not smoke. (The user's note, 2026-11-30: "add
+// wind and swirls of wind.")
+// ============================================================================
+struct Wind { float strength; float dir; };     // how windy the world is, 0..1; +1 = the way angles grow, -1 = the other
+static Wind worldWind(const Planet& p) {
+    if (p.isSun || !p.atmosphere) return Wind{0.0f, 1.0f};
+    //                             temperate desert ice   volcanic jungle exotic barren
+    static const float byKind[7] = {0.55f,   1.0f,  0.9f, 0.7f,    0.35f, 0.6f,  0.0f};
+    unsigned int h = p.seed * 2654435761u;
+    float k = byKind[p.archetype < 0 || p.archetype > 6 ? 0 : p.archetype];
+    if (p.archetype == 5) k = 0.2f + 0.8f * (float)((h >> 8) & 0xffffu) / 65535.0f;     // an exotic world: anything
+    return Wind{k, ((h >> 3) & 1u) ? 1.0f : -1.0f};
+}
+// How hard it is blowing at a place on a world right now, 0..1. (Off the
+// shared clock: online, everyone feels the same gust.)
+static float gustAt(const Planet& p, float angleDeg) {
+    Wind w = worldWind(p);
+    if (w.strength <= 0.0f) return 0.0f;
+    float t = (float)std::fmod(app.worldFrames / 60.0, 3600.0);
+    // Gusts about 700 units from one to the next, a whole number of them
+    // round the world (so there is no seam), moving downwind at ~80 units a second.
+    float n = std::max(1.0f, roundf(p.baseRadius / 700.0f)), a = angleDeg * DEG2RAD;
+    float drift = w.dir * t * 80.0f / std::max(1.0f, p.baseRadius);
+    float g = 0.5f + 0.32f * sinf(n * (a - drift)) + 0.18f * sinf(roundf(n * 2.3f) * (a - drift * 0.6f) + 1.7f);
+    g = g < 0.0f ? 0.0f : (g > 1.0f ? 1.0f : g);
+    return w.strength * (0.2f + 0.8f * g * g);
+}
+
 // The slice of the near field that is on screen right now.
 static NearField::Frame nearFrame(float time) {
     const Planet& p = dominantPlanet();
@@ -2224,6 +2291,8 @@ static NearField::Frame nearFrame(float time) {
     f.time = time;
     f.toSun = (app.planets[app.sunIdx].center - p.center).normalize();
     f.strength = surfaceDressing();
+    f.px = 1.0f / app.view.scale;
+    f.wind = gustAt(p, f.viewAngle) * worldWind(p).dir;
     // One light for the whole strip on screen (it spans a degree or two).
     groundLight(lightParams(p), cosd(f.viewAngle) * f.toSun.x + sind(f.viewAngle) * f.toSun.y, f.light);
     return f;
@@ -2451,6 +2520,46 @@ static bool wouldTrade() {
 // carbon, FLARE_FERRITE ferrite and FLARE_CREDITS credits. Returns how many
 // you got (0 if you cannot pay or carry no more).
 static constexpr int FLARE_MAKE = 3, FLARE_CARBON = 2, FLARE_FERRITE = 1, FLARE_CREDITS = 10;
+// ---- What the traders offer -------------------------------------------------
+// Not everything at once. A new player at their first post saw nine things
+// to build, eight of them from materials they had never seen. (The user,
+// 2026-11-30: "the initial amount of items in the shop is a little
+// overwhelming. We should keep it simple and add more items as they hit
+// different milestones.") So the shop opens with the one thing the objective
+// line is asking for, and each step up the ladder puts the next few things on
+// the shelf:
+//   0  to begin with                       the terrain cutter
+//   1  Cutter I built (the caves are open)  seals, pack, jetpack cell; flares
+//   2  Seals I built (the moon is in reach) fuel tank, cargo bay
+//   3  landed on the moon, or its crystal   mining laser, scanner
+//   4  Laser II, gold, or another planet    the star drive
+// Whatever you already own some of is always offered.
+static int shopStage() {
+    if ((app.flags & App::F_PLANET) || ((app.everHeld >> Trade::GOLD) & 1u) || app.upgrades[Trade::Laser] >= 1) return 4;
+    if ((app.flags & App::F_MOON) || ((app.everHeld >> app.sys.moon) & 1u)) return 3;
+    if (app.upgrades[Trade::Seals] >= 1) return 2;
+    if (app.upgrades[Trade::Cutter] >= 1) return 1;
+    return 0;
+}
+static bool offered(int upgrade) {
+    //                                          tank cargo drive seals pack jet cutter laser scanner
+    static const int stage[Trade::UPGRADES] = {2,   2,    4,    1,    1,   1,  0,     3,    3};
+    return app.upgrades[upgrade] > 0 || shopStage() >= stage[upgrade];
+}
+static bool flaresOffered() { return shopStage() >= 1 || app.flares > 0; }
+// What brings the next things to the shelf (empty once it is all there).
+static std::string shopNext() {
+    int moon = homeMoon();
+    switch (shopStage()) {
+        case 0: return "The traders build more once you have Cutter I.";
+        case 1: return "More to build once you have Seals I.";
+        case 2: return "More to build once you have landed on " +
+                       (moon >= 0 ? displayName(app.planets[moon]) : std::string("the moon")) + ".";
+        case 3: return "One more thing to build once you have Laser II.";
+        default: return std::string();
+    }
+}
+
 static bool canMakeFlares(bool hold) {
     return app.flares < App::FLARES_MAX && app.credits >= FLARE_CREDITS &&
            haveItem(Trade::CARBON, hold) >= FLARE_CARBON && haveItem(Trade::FERRITE, hold) >= FLARE_FERRITE;
@@ -2498,7 +2607,9 @@ static void pushTrade() {
     for (int i = 0; i < App::ITEM_COUNT; i++) sellRow(i, app.pack[i], hold ? app.hold[i] : 0);
     if (hold) sellRow(Trade::COW, 0, app.cargo);
     j += "],\"up\":[";
+    bool firstUp = true;
     for (int u = 0; u < Trade::UPGRADES; u++) {
+        if (!offered(u)) continue;              // (not on the shelf yet: shopStage)
         int lvl = app.upgrades[u], mx = Trade::maxLevel(u);
         Trade::Recipe r = Trade::recipe(u, lvl, app.sys);
         bool can = lvl < mx && app.credits >= r.credits;
@@ -2510,11 +2621,12 @@ static void pushTrade() {
                     num(r.mats[k].count) + ",\"have\":" + num(have) + ",\"known\":" +
                     num((app.everHeld >> r.mats[k].item) & 1u) + "}";
         }
-        j += std::string(u ? "," : "") + "{\"id\":" + num(u) + ",\"lvl\":" + num(lvl) + ",\"max\":" + num(mx) +
+        j += std::string(firstUp ? "" : ",") + "{\"id\":" + num(u) + ",\"lvl\":" + num(lvl) + ",\"max\":" + num(mx) +
              ",\"cr\":" + num(r.credits) + ",\"can\":" + num(can ? 1 : 0) + ",\"now\":" +
              num(Trade::effect(u, lvl)) + ",\"next\":" + num(Trade::effect(u, lvl + 1)) + ",\"mats\":[" + mats + "]}";
+        firstUp = false;
     }
-    j += "],\"goods\":[";
+    j += "],\"more\":\"" + shopNext() + "\",\"goods\":[";
     for (int s = 0; s < Trade::GOODS; s++) {
         j += std::string(s ? "," : "") + "{\"slot\":" + num(s) + ",\"id\":" + num(Trade::goodsItem(p, o, s)) +
              ",\"stock\":" + num(Trade::goodsStock(o, s)) + ",\"p\":" + num(Trade::goodsPrice(p, o, s)) + "}";
@@ -2528,9 +2640,11 @@ static void pushTrade() {
              "\",\"kind\":\"" + (bp ? bp->kind : std::string("")) + "\"}";
     }
     j += "],\"room\":" + num(packRoom() + (hold ? holdRoom() : 0));
-    j += ",\"flares\":{\"n\":" + num(app.flares) + ",\"max\":" + num(App::FLARES_MAX) + ",\"make\":" +
-         num(FLARE_MAKE) + ",\"carbon\":" + num(FLARE_CARBON) + ",\"ferrite\":" + num(FLARE_FERRITE) +
-         ",\"cr\":" + num(FLARE_CREDITS) + ",\"can\":" + num(canMakeFlares(hold) ? 1 : 0) + "}";
+    if (flaresOffered()) {
+        j += ",\"flares\":{\"n\":" + num(app.flares) + ",\"max\":" + num(App::FLARES_MAX) + ",\"make\":" +
+             num(FLARE_MAKE) + ",\"carbon\":" + num(FLARE_CARBON) + ",\"ferrite\":" + num(FLARE_FERRITE) +
+             ",\"cr\":" + num(FLARE_CREDITS) + ",\"can\":" + num(canMakeFlares(hold) ? 1 : 0) + "}";
+    }
     // Fetching the ship: is it away, is it on its way, what it costs.
     j += ",\"fetch\":{\"away\":" + num(shipToFetch(app.tradePost) ? 1 : 0) + ",\"coming\":" +
          num(app.fetchT > 0.0f ? 1 : 0) + ",\"cr\":" + num(FETCH_CREDITS) + ",\"can\":" +
@@ -2624,7 +2738,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int tradeSell(int item, int count) {
 // Build the next level of an upgrade (Trade::Upgrade): its credits and its
 // materials, from the pack first, then the hold if the ship is parked close.
 extern "C" EMSCRIPTEN_KEEPALIVE int tradeBuyUpgrade(int id) {
-    if (app.tradePost < 0 || id < 0 || id >= Trade::UPGRADES) return 0;
+    if (app.tradePost < 0 || id < 0 || id >= Trade::UPGRADES || !offered(id)) return 0;
     int level = app.upgrades[id];
     if (level >= Trade::maxLevel(id)) return 0;
     bool hold = holdAtPost(app.tradePost);
@@ -2670,7 +2784,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int tradeBuyGoods(int slot, int count) {
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE int tradeMakeFlares() {
-    if (app.tradePost < 0) return 0;
+    if (app.tradePost < 0 || !flaresOffered()) return 0;
     bool hold = holdAtPost(app.tradePost);
     if (!canMakeFlares(hold)) return 0;
     takeItem(Trade::CARBON, FLARE_CARBON, hold);
@@ -2940,7 +3054,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void gameStart(int carryOn) {
         applySave();
     } else {
         newGame();
-        EM_ASM({ try { localStorage.removeItem('visitor:save'); } catch (e) {} });
+        EM_ASM({
+            try { localStorage.removeItem('visitor:save'); } catch (e) {}
+            if (window.shopForget) window.shopForget();     // (a new game: nothing at the traders has been seen)
+        });
         app.hasSave = false;
     }
     app.titleOpen = false;
@@ -3152,13 +3269,13 @@ static void updateSuit(float dt) {
 }
 
 // ============================================================================
-// Night crawlers, cave bats and the light sword. After dark, on any world with
+// Night crawlers, cave bats and the blade. After dark, on any world with
 // life on it (not the airless moons), crawlers come up out of the ground some
 // way off and hunt the player on foot: stalk, crouch (the tell), pounce. In
 // the natural caves, day or night, bats hang beside the stalactites; come
 // down into their cave and they wake, circle, flare their eyes (the tell) and
 // dive. A bite is a piece of the suit meter — the one bar (decision 5): no
-// health bar. The light sword is the hand tool's third mode (Q, or 3): each
+// health bar. The blade is the hand tool's third mode (Q, or 3): each
 // click is a cut across the line to the cursor, any direction. A hit freezes
 // the fight for an instant and pushes you back; cutting DOWN onto one in
 // mid-air bounces you off it (a pogo). Two cuts kill a crawler, one a bat;
@@ -3188,7 +3305,12 @@ static constexpr int CRAWLER_CARBON = 2;            // what one leaves
 static constexpr int BAT_CARBON = 1;
 static constexpr float BAT_BITE = 0.67f;            // a bat's bite, as a share of a crawler's
 static constexpr float BAT_ROOST_RANGE = 520.0f;    // roosts this near someone underground get a bat
-static constexpr float BAT_BACK = 180.0f;           // seconds before a killed bat's roost has another
+static constexpr int SERPENT_CARBON = 6;            // what a sea serpent leaves
+static constexpr float SERPENT_BITE = 1.25f;        // its bite, as a share of a crawler's
+static constexpr float SERPENT_DEEP = 110.0f;       // water this deep can hide one (a sea or a lake, not a pond)
+static constexpr float SERPENT_BACK = 300.0f;       // seconds before another comes, once one is killed
+// (The blade: the game called it the light sword until 2026-11-30, and the
+// code still says sword.)
 static constexpr int TOOL_SWORD = 2;
 
 // How high the sun stands at a point on a world (-1..1: the dot of "up" there
@@ -3208,6 +3330,34 @@ static void crawlerTones(const Planet& p, float body[3], float shade[3]) {
         body[i] = p.look.fgTint[i] * 0.5f + NIGHT[i] * 0.5f;
         shade[i] = body[i] * 0.62f;
     }
+}
+
+// A sea serpent's: dark as the deep water it comes out of, with a paler back.
+static void serpentTones(const Planet& p, float back[3], float body[3]) {
+    for (int i = 0; i < 3; i++) {
+        body[i] = p.look.fgTint[i] * 0.55f + p.look.waterDeep[i] * 0.30f;
+        back[i] = body[i] + (0.78f - body[i]) * 0.40f;
+    }
+}
+// One comes: somewhere in deep water off to one side of a swimmer and below
+// them, out of reach for the moment. False if the water round here is not
+// deep enough to hide one.
+static bool spawnSerpent(const Planet& p, Vec2 me) {
+    if (!p.sea) return false;
+    float perDeg = std::max(1.0f, p.baseRadius) * DEG2RAD, here = atan2d(me.y, me.x), top = p.seaRadius();
+    for (int tries = 0; tries < 16; tries++) {
+        float a = here + (fxRand() < 0.5f ? -1.0f : 1.0f) * (250.0f + 270.0f * fxRand()) / perDeg;
+        float deep = top - p.surfaceRadius(a);
+        if (deep < SERPENT_DEEP) continue;
+        float r = top - (45.0f + fxRand() * (deep - 70.0f));        // well under the surface, off the bed
+        Vec2 at(cosd(a) * r, sind(a) * r);
+        if (!Serpent::swims(p, at)) continue;
+        Serpent s;
+        s.spawn(at, (unsigned int)(fxRand() * 1e6f) + 1u);
+        app.serpents.push_back(s);
+        return true;
+    }
+    return false;
 }
 
 // Clods of earth around a point on the ground (a crawler coming up or going
@@ -3256,7 +3406,7 @@ static bool spawnCrawler(const Planet& p, Vec2 playerLocal) {
     return false;
 }
 
-// The light sword (the hand tool's third mode). Drawn, it is carried at a
+// The blade (the hand tool's third mode). Drawn, it is carried at a
 // guard and you turn to face the cursor; a click cuts across the line to
 // the cursor, and the blade stays pointed at it for a while afterwards.
 static void updateSword(float dt, bool live) {
@@ -3396,8 +3546,22 @@ static void updateSword(float dt, bool live) {
         if (!b.hittable() || b.swingHit == app.swingId || !reaches(b.local, b.radius(), push)) continue;
         b.swingHit = app.swingId;
         bool killed = b.hit(push);
-        if (killed) app.batGone[app.dominantIdx * 1000000 + b.roostId] = app.worldFrames / 60.0 + BAT_BACK;
+        if (killed) app.batGone[app.dominantIdx * 1000000 + b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
         struck(b.local, push, killed, BAT_CARBON, 0.6f);
+        landed = true;
+    }
+    for (Serpent& q : app.serpents) {
+        // Its head, or its body a little way back.
+        Vec2 push;
+        if (!q.hittable() || q.swingHit == app.swingId) continue;
+        int where = -1;
+        for (int j : {0, 3, 6})
+            if (where < 0 && reaches(q.joint[j], j == 0 ? q.radius() : 7.0f, push)) where = j;
+        if (where < 0) continue;
+        q.swingHit = app.swingId;
+        bool killed = q.hit(push);
+        if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
+        struck(q.joint[where], push, killed, SERPENT_CARBON, 1.6f);
         landed = true;
     }
     if (!landed) return;
@@ -3495,6 +3659,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     if (app.crawlerPlanet != app.dominantIdx) {
         app.crawlers.clear();
         app.bats.clear();
+        app.serpents.clear();
         app.crawlerPlanet = app.dominantIdx;
         app.crawlerSpawnIn = 2.5f;
     }
@@ -3527,7 +3692,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
                 if (spawnCrawler(p, me) && !app.crawlersMet) {
                     app.crawlersMet = true;
                     showEvent("Something is coming up out of the ground",
-                              "Night crawlers hunt after dark. Q (or 3) draws your light sword; click to cut. "
+                              "Night crawlers hunt after dark. Q (or 3) draws your blade; click to cut. "
                               "They won't cross the paving round a trading post.");
                 }
                 app.crawlerSpawnIn = (5.0f + 4.0f * fxRand()) / std::max(0.2f, gDebug.crawlers);
@@ -3538,6 +3703,26 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     }
     // Bats wait in the caves, whatever the hour.
     if (underground && gDebug.bats > 0.0f && p.archetype != 6) roostBats(p, me);
+    // A serpent comes for whoever swims where the water is deep: one at a
+    // time, after a while in the water, and not for some minutes after one
+    // has been killed.
+    // (In the water: in past the waist. Not "chest under": treading water
+    // at the surface, the chest is right at it.)
+    bool swimming = app.spacewalking && p.sea && a.wet > 0.4f;
+    if (swimming && gDebug.serpents > 0.0f && app.serpents.empty() && app.worldFrames / 60.0 >= app.serpentBackAt) {
+        app.serpentIn -= dt;
+        if (app.serpentIn <= 0.0f) {
+            if (spawnSerpent(p, me) && !app.serpentsMet) {
+                app.serpentsMet = true;
+                showEvent("Something moves in the deep",
+                          "Sea serpents hunt swimmers in deep water. One circles, rears back with its eyes alight, "
+                          "then lunges: cut it as it comes, or get out of the water.");
+            }
+            app.serpentIn = (7.0f + 6.0f * fxRand()) / std::max(0.2f, gDebug.serpents);
+        }
+    } else if (!swimming) {
+        app.serpentIn = std::max(app.serpentIn, 4.0f);
+    }
 
     bool engaged = false;           // something is coming for you
     Crawler::Senses s;
@@ -3582,6 +3767,20 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         b.bit();
         takeBite(b.local, gDebug.bite * BAT_BITE);
     }
+    Serpent::Senses ss;
+    ss.player = chest;
+    ss.hunting = swimming;
+    for (Serpent& q : app.serpents) {
+        bool lunging = q.update(p, ss, dt, timeScale);
+        if (q.alive() && swimming && (q.local - chest).length() < 380.0f) engaged = true;
+        if (!lunging || !app.spacewalking || app.biteCooldown > 0.0f) continue;
+        if ((chest - q.local).length() > q.radius() + 12.0f) continue;
+        q.bit();
+        takeBite(q.local, gDebug.bite * SERPENT_BITE);
+    }
+    app.serpents.erase(std::remove_if(app.serpents.begin(), app.serpents.end(),
+                                      [](const Serpent& q) { return q.gone(); }),
+                       app.serpents.end());
     app.crawlers.erase(std::remove_if(app.crawlers.begin(), app.crawlers.end(),
                                       [](const Crawler& c) { return c.gone(); }),
                        app.crawlers.end());
@@ -3590,7 +3789,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
 
     // The sword is not out and something is coming: say how to draw it.
     if (engaged && app.spacewalking && app.toolMode != TOOL_SWORD && app.equipHintIn <= 0.0f) {
-        notice("Something is coming for you: Q (or 3) draws the light sword");
+        notice("Something is coming for you: Q (or 3) draws the blade");
         app.equipHintIn = 25.0f;
     }
 }
@@ -3604,6 +3803,9 @@ static void drawEnemies(float time) {
     // The caves' bats only show to someone down there (from the surface a
     // cave is only its mouth).
     for (const Bat& b : app.bats) b.draw(app.renderer, p, body, shade, time, app.inHole);
+    float back[3], dark[3];
+    serpentTones(p, back, dark);
+    for (const Serpent& q : app.serpents) q.draw(app.renderer, p, back, dark, time);
 }
 
 // Red at the screen's edges for a moment after a bite.
@@ -3693,15 +3895,110 @@ static void drawScan() {
 }
 
 // ============================================================================
-// Time warp (T): in open space, clear of air and well above the ground, the
-// simulation runs 4 or 16 steps a frame. Steering, air or the ground stop it.
+// Warp (T): in open space the ship runs ahead along the way it is already
+// going. It is not made to go faster: each frame it covers several frames of
+// its own coasting flight (4 or 16 at full warp), and when the warp ends it
+// is moving, against the worlds round it, as it was when the warp began. The
+// worlds keep their own time, so it works online, where a time warp cannot:
+// there is one clock for everyone. Steering, air, or coming up on a world
+// ends it.
+//
+// (It replaced the time warp on 2026-11-30. The user's note: "a warp feature
+// that can only be used in space, that increase their velocity but then
+// reduces it back to what it was before the warp started. Ideally it takes
+// them along their current trajectory faster rather than increasing their
+// velocity.")
+//
+// "The way it is going" is the way the player sees it go: against the worlds.
+// Everything in a system is swept round the star together (the home world at
+// some 60 units a frame, far more than a ship makes against it), and a ship
+// run ahead along its true path round the star would leave its own planet
+// behind sideways, along the orbit. So the extra steps are taken against a
+// frame that stands still among the worlds: in open space, whatever is on a
+// circular orbit at that spot (which is every planet, where it is); near a
+// world, that world itself (a moon is not on a circle round the star). In that
+// frame the star's pull is already spent on keeping the frame on its circle,
+// so only the worlds pull the ship. The ship's speed against the frame is what
+// is carried through the warp. The worlds do not move while it runs ahead:
+// aim for where a world is, not for where it will be.
 // ============================================================================
+static constexpr float WARP_SHORT = 9.0f;      // seconds of its closing speed a warp stops short of a world
 static bool warpAllowed() {
-    if (app.online) return false;      // one clock for everyone in a shared system
     if (app.state != PLAYING || !app.lander.active || app.spacewalking || app.jumpTime >= 0.0f) return false;
-    const Planet& p = dominantPlanet();
-    if (p.atmosphericDensity(app.lander.pos.x, app.lander.pos.y) > 0.0f) return false;
-    return app.lander.altitude > std::max(3000.0f, p.baseRadius * 0.15f);
+    // Out of the air and well above the ground of every world, and clear of
+    // the star: and, closing on one, some seconds short of that (WARP_SHORT),
+    // so a ship that warps straight at a world is handed back with room to
+    // turn and burn, at the speed it would have had there anyway.
+    Vec2 at = app.lander.pos;
+    for (const Planet& p : app.planets) {
+        float clear = p.isSun ? p.baseRadius * 1.3f
+                              : std::max(p.atmosphereOuterRadius(),
+                                         p.baseRadius + p.noiseIntensity + std::max(3000.0f, p.baseRadius * 0.15f));
+        Vec2 to = p.center - at;
+        float d = to.length();
+        float closing = d > 1.0f ? (app.lander.vel - p.orbitVel).dot(to) / d : 0.0f;
+        if (d < clear + std::max(0.0f, closing) * WARP_SHORT * 60.0f) return false;
+    }
+    return true;
+}
+// The frame that stands still among the worlds at a point: how fast it moves,
+// and how the worlds pull something there against it.
+struct WarpFrame { Vec2 vel, pull; };
+static WarpFrame warpFrame(Vec2 at) {
+    const Lander& l = app.lander;
+    const Planet& sun = app.planets[app.sunIdx];
+    // What is on a circular orbit round the star here.
+    Vec2 r = at - sun.center;
+    float d = std::max(1.0f, r.length());
+    Vec2 flow = sun.orbitVel + Vec2(-r.y, r.x) * sqrtf(sun.gravity / (d * d * d));
+    // The nearest world takes over as its pull comes up to the star's.
+    const Planet& w = app.planets[dominantBody(at)];
+    float dw = std::max(1.0f, dist(at.x, at.y, w.center.x, w.center.y));
+    float gw = w.gravity / (dw * dw), gs = sun.gravity / (d * d);
+    float near = smoothstepf(0.35f, 0.65f, gw / (gw + gs));
+    WarpFrame f;
+    f.vel = flow + (w.orbitVel - flow) * near;
+    f.pull = Vec2(0.0f, 0.0f);
+    for (const Planet& b : app.planets) {
+        if (b.isSun) continue;
+        f.pull += l.gravityAt(b, at);
+        // (What pulls that world along with the ship is no pull against it:
+        // its planet, for a moon.)
+        if (&b != &w) f.pull -= l.gravityAt(b, w.center) * near;
+    }
+    return f;
+}
+// This frame's share of the warp: the extra steps of the ship's own flight.
+// Call after its ordinary step.
+static void warpAhead(float timeScale, float dt) {
+    Lander& l = app.lander;
+    bool clear = warpAllowed();
+    bool on = app.warp > 1 && clear;
+    // It eases up to speed, and back more quickly.
+    float want = on ? (float)app.warp : 1.0f;
+    app.warpRate += (want - app.warpRate) * (1.0f - expf(-dt / (want > app.warpRate ? 0.6f : 0.25f)));
+    if (!on && app.warpRate < 1.05f) {
+        app.warpRate = 1.0f;
+        app.warpBank = 0.0f;
+        return;
+    }
+    // (No step is taken anywhere a warp could not be: it only winds down there.)
+    if (!clear) {
+        app.warpBank = 0.0f;
+        return;
+    }
+    app.warpBank += app.warpRate - 1.0f;
+    for (; app.warpBank >= 1.0f; app.warpBank -= 1.0f) {
+        WarpFrame f = warpFrame(l.pos);
+        Vec2 rel = l.vel - f.vel + f.pull * timeScale;      // its speed against the worlds
+        l.pos += rel * timeScale;
+        l.vel = rel + warpFrame(l.pos).vel;                 // ...kept, where it has got to
+        if (!warpAllowed()) {           // coming up on something: no further
+            app.warpBank = 0.0f;
+            break;
+        }
+    }
+    app.dominantIdx = dominantBody(l.pos);
 }
 
 // ============================================================================
@@ -4530,7 +4827,7 @@ static void drawPlumePass() {
 // Under the ground there is no light but what you bring. Once the player is
 // down a hole, everything below the ground line goes dark — the deeper, the
 // darker, until it is all but black — except what a light reaches: the
-// suit's own lamp (a small pool round the player), the light sword (a wider,
+// suit's own lamp (a small pool round the player), the blade (a wider,
 // coloured one while it is drawn, flaring on a swing), the glowing things
 // that grow in caves, rock still hot from the cutter, the mining laser where
 // it lands, and flares. A flare is thrown (G, toward the aim), falls,
@@ -4696,7 +4993,7 @@ static void drawCaveDark() {
     Vec2 up = (a.pos - p.center).normalize();
     // The suit's lamp: just round you.
     add(a.pos + up * 8.0f, gDebug.caveLamp, std::clamp(gDebug.caveLampBright, 0.0f, 1.0f), 1.0f, 0.93f, 0.80f);
-    // The light sword, drawn: a wider pool in its colour, from the blade
+    // The blade, drawn: a wider pool in its colour, from the blade
     // and thrown the way it points — further ahead, less far behind (the
     // way it is held: a cut goes by too fast to swing the light with it) —
     // and reaching a little further on a cut.
@@ -4825,7 +5122,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void netOp(int kind, int planet, double a, doubl
         int i = (int)a;
         if (i < 0 || i >= (int)p.harvest.size()) break;
         Planet::Harvestable& h = p.harvest[i];
-        NearField::harvest(h);
+        NearField::harvest(p, h);
         h.regrowIn -= age;
         if (h.regrowIn < 0.0f) {
             h.grow = std::min(1.0f, -h.regrowIn / 5.0f);
@@ -5427,20 +5724,20 @@ static void updateLaser(float dt, float time) {
         app.laserEnd = NearField::center(p, h);
         app.laserDepth = h.depth;
         app.laserHit = true;
-        if (canTake(false)) h.hp -= mineDt / NearField::toughness(h.kind);
+        if (canTake(false)) h.hp -= mineDt / NearField::toughness(p, h);
         if (h.hp <= 0.0f) {
-            NearField::Yield y = NearField::yield(h);
+            NearField::Yield y = NearField::yield(p, h);
             addItem(resourceItem(p, y.resource), y.amount);
             const float* col = NearField::color(p, h.kind);
             int bits = 5 + y.amount * 2;
             for (int i = 0; i < bits; i++) {
                 float ang = fxRand() * 360.0f, sp = 1.5f + fxRand() * 3.5f;
-                Vec2 off(cosd(ang) * NearField::radius(h) * 0.6f * fxRand(),
-                         sind(ang) * NearField::radius(h) * 0.6f * fxRand());
+                Vec2 off(cosd(ang) * NearField::radius(p, h) * 0.6f * fxRand(),
+                         sind(ang) * NearField::radius(p, h) * 0.6f * fxRand());
                 spawnParticle(app.laserEnd + off, Vec2(cosd(ang) * sp, sind(ang) * sp),
                               0.9f + fxRand() * 0.5f, 2.2f + fxRand() * 1.8f, col, 1);
             }
-            NearField::harvest(h);
+            NearField::harvest(p, h);
             Net::op(2, app.dominantIdx, app.laserTarget);
             app.laserTarget = -1;
         }
@@ -5674,7 +5971,7 @@ static void drawLaserFx(float time) {
         } else {
             const Planet::Harvestable& h = p.harvest[app.hoverTarget];
             c = NearField::center(p, h);
-            rad = NearField::radius(h) + 3.0f * px;
+            rad = NearField::radius(p, h) + 3.0f * px;
         }
         Vec2 up = (c - p.center).normalize(), right(-up.y, up.x);
         float arm = rad * 0.45f, w = 1.5f * px;
@@ -6451,6 +6748,21 @@ static void updateView(float timeScale) {
     // Deep-space floor: low enough that cruising between bodies keeps the
     // whole neighborhood in frame.
     if (targetScale < 0.0008f) targetScale = 0.0008f;
+    // Stand still on foot for a few seconds and the camera eases back to
+    // show more of the place; it comes in again as soon as you move. (The
+    // user's note, 2026-11-30: "When you stand still after a few second the
+    // camera should slowly zoom out. until you start moving again.")
+    {
+        const Astronaut& a = app.astronaut;
+        float secs = timeScale / 60.0f;
+        bool still = app.spacewalking && !app.mapMode && !app.titleOpen && app.tradePost < 0 &&
+                     a.vel.length() < 0.35f && !Input::isMouseDown() && app.swordT < 0.0f && !app.aimStick;
+        app.idleFor = still ? app.idleFor + secs : 0.0f;
+        float want = app.idleFor > gDebug.idleAfter ? std::min(1.0f, std::max(0.2f, gDebug.idleZoom)) : 1.0f;
+        // Out slowly, back in quickly.
+        app.idleZoom += (want - app.idleZoom) * (1.0f - expf(-secs / (want < app.idleZoom ? 5.0f : 0.45f)));
+        targetScale *= app.idleZoom;
+    }
     targetScale *= v.userZoom;
 
     Vec2 target = focusPos;
@@ -7513,6 +7825,47 @@ static void drawNavOverlay(const Mat3& viewMat) {
 // the four screen edges, with the BOTTOM darkest so the nearest ground reads as
 // closer and richer. Frames the whole scene and pushes the center forward. Pure
 // screen space, drawn last over everything.
+// The warp, to look at: thin pale streaks across the screen along the way the
+// ship is going (against the worlds), longer and faster the harder it runs.
+// Flat lines, no glow; they fade with the warp as it winds up and down.
+static void drawWarpStreaks(const Mat3& viewMat, float time) {
+    float k = (app.warpRate - 1.0f) / 15.0f;                 // 0 .. 1 at full warp
+    if (k <= 0.01f || app.state != PLAYING || app.spacewalking) return;
+    Vec2 rel = app.lander.vel - warpFrame(app.lander.pos).vel;
+    if (rel.length() < 0.5f) return;
+    // The way it is going, on screen.
+    Vec2 a = viewMat.transform(app.lander.pos), b = viewMat.transform(app.lander.pos + rel.normalize() * 1000.0f);
+    Vec2 dir((b.x - a.x) * app.width, (b.y - a.y) * app.height);
+    if (dir.length() < 1e-6f) return;
+    dir = dir.normalize();
+    Vec2 across(-dir.y, dir.x);
+    float aspect = (float)app.width / (float)app.height;
+    Renderer2D& r = app.renderer;
+    r.begin(Mat3(), app.width, app.height);
+    r.beginScreenSpace();
+    const int N = 46;
+    const float span = 1.9f * (aspect > 1.0f ? aspect : 1.0f);      // the box they cross, in screen heights
+    for (int i = 0; i < N; i++) {
+        float h1 = fmodf(sinf((float)i * 12.9898f) * 43758.5453f, 1.0f), h2 = fmodf(sinf((float)i * 78.233f) * 12543.853f, 1.0f);
+        h1 = fabsf(h1); h2 = fabsf(h2);
+        float speed = (0.5f + h2) * (0.35f + 2.4f * k);            // screen heights a second, backward
+        float u = fmodf(h1 * 7.0f - time * 0.33f * speed, 1.0f);
+        if (u < 0.0f) u += 1.0f;
+        float along = (u - 0.5f) * span, side = (h2 - 0.5f) * span;
+        // (None right over the ship.)
+        if (fabsf(side) < 0.07f) continue;
+        float len = (0.03f + 0.20f * k) * (0.6f + 0.8f * h1);
+        Vec2 c = dir * along + across * side;
+        Vec2 p0 = c - dir * (len * 0.5f), p1 = c + dir * (len * 0.5f);
+        // Faint at the ends of their run, so none pops in or out.
+        float fade = 1.0f - fabsf(u - 0.5f) * 2.0f;
+        r.fill(0.82f, 0.92f, 1.0f, (0.10f + 0.30f * k) * (fade < 0.35f ? fade / 0.35f : 1.0f));
+        r.line(p0.x / aspect, p0.y, p1.x / aspect, p1.y, 0.0022f + 0.0014f * h2);
+    }
+    r.endScreenSpace();
+    r.end();
+}
+
 static void drawVignette() {
     // gDebug.vignette scales the whole effect (1 = the strip alphas below).
     float k = gDebug.vignette;
@@ -7581,6 +7934,114 @@ static constexpr float SHOOT_TRAIL_LIFE = 0.45f;  // seconds a trail point linge
 // Advance the lone shooting star. Only appears while the player is on foot in an
 // atmosphere (a meteor burning up in the air, seen from the ground). A small
 // glowing point darts ~50-100px and leaves a short trail that fades behind it.
+// Wind you can see. Thin pale strokes in the air near the ground, each
+// drawing itself downwind and fading out behind, some curling once round
+// into a loop on the way: more of them, and faster, in a gust. Flat lines in
+// the horizon's pale colour, in the hour's light; no glow. None where there
+// is no air.
+static void updateWind(float dt) {
+    const Planet& p = dominantPlanet();
+    Wind w = worldWind(p);
+    float show = surfaceDressing();
+    if (w.strength <= 0.0f || show <= 0.05f || app.titleOpen) {
+        for (App::WindStroke& s : app.wind) s.alive = false;
+        app.windOwed = 0.0f;
+        return;
+    }
+    float perDeg = std::max(1.0f, p.baseRadius) * DEG2RAD;
+    for (App::WindStroke& s : app.wind) {
+        if (!s.alive) continue;
+        s.age += dt;
+        s.angle += w.dir * s.speed * dt / perDeg;
+        if (s.age >= s.life) s.alive = false;
+    }
+    float viewAngle = atan2d(app.view.focusY - p.center.y, app.view.focusX - p.center.x);
+    float gust = gustAt(p, viewAngle);                       // 0 .. the world's windiness
+    app.windOwed += (0.35f + 3.6f * gust) * dt;
+    float half = 0.5f * (float)app.width / app.view.scale + 260.0f;      // a little past the screen's edges
+    for (; app.windOwed >= 1.0f; app.windOwed -= 1.0f) {
+        App::WindStroke* s = nullptr;
+        for (App::WindStroke& q : app.wind) if (!q.alive) { s = &q; break; }
+        if (!s) break;
+        s->alive = true;
+        s->age = 0.0f;
+        s->life = 1.5f + fxRand() * 1.1f;
+        s->len = 150.0f + fxRand() * 210.0f;
+        s->angle = viewAngle + (fxRand() * 2.0f - 1.0f) * half / perDeg;
+        // Mostly low over the ground, some higher up.
+        float up = fxRand();
+        s->radius = p.surfaceRadius(s->angle) + 16.0f + up * up * 290.0f;
+        bool loops = fxRand() < 0.42f;
+        s->loopAt = loops ? s->len * (0.30f + fxRand() * 0.35f) : -1.0f;
+        s->loopR = 9.0f + fxRand() * 17.0f;
+        s->amp = 3.0f + fxRand() * 9.0f;
+        s->ph = fxRand() * 6.2831853f;
+        s->speed = 40.0f + 90.0f * gust + fxRand() * 30.0f;
+    }
+}
+static void drawWind(const Mat3& viewMat, float time) {
+    const Planet& p = dominantPlanet();
+    Wind w = worldWind(p);
+    float show = surfaceDressing();
+    if (w.strength <= 0.0f || show <= 0.05f) return;
+    NearField::Frame f = nearFrame(time);
+    // The horizon's pale colour, lighter still, in the hour's light (never
+    // quite dark: a faint line still shows at night).
+    float lum = std::max(0.30f, std::min(1.0f, (f.light[0] + f.light[1] + f.light[2]) / 3.0f));
+    float col[3];
+    for (int i = 0; i < 3; i++) col[i] = (p.look.haze[i] + (1.0f - p.look.haze[i]) * 0.65f) * lum;
+    float wide = std::max(1.2f, 1.8f * f.px);                 // never under a pixel or two
+    Renderer2D& r = app.renderer;
+    r.begin(viewMat, app.width, app.height);
+    for (const App::WindStroke& s : app.wind) {
+        if (!s.alive) continue;
+        Vec2 up(cosd(s.angle), sind(s.angle)), fwd = Vec2(-up.y, up.x) * w.dir;
+        Vec2 from = p.center + up * s.radius;
+        // Its line: straight downwind with a slow rise and fall, and (some)
+        // once round a loop part of the way along.
+        float loop = s.loopAt >= 0.0f ? 6.2831853f * s.loopR : 0.0f, total = s.len + loop;
+        auto at = [&](float d) {
+            float x = d, y = 0.0f;
+            if (s.loopAt >= 0.0f && d > s.loopAt) {
+                if (d < s.loopAt + loop) {
+                    float th = (d - s.loopAt) / s.loopR;
+                    x = s.loopAt + sinf(th) * s.loopR;
+                    y = (1.0f - cosf(th)) * s.loopR;
+                } else {
+                    x = d - loop;
+                }
+            }
+            y += sinf(x / s.len * 5.2f + s.ph) * s.amp;
+            return from + fwd * x + up * y;
+        };
+        // What shows of it now: a head that runs its length, and a tail fading out behind.
+        // (A short tail: a loop should read as a curl being drawn, never as a whole ring.)
+        float tail = 0.30f * total, head = s.age / s.life * (total + tail);
+        float d0 = std::max(0.0f, head - tail), d1 = std::min(total, head);
+        if (d1 - d0 < 4.0f) continue;
+        int n = (int)std::min(40.0f, std::max(4.0f, (d1 - d0) / (loop > 0.0f ? 6.0f : 12.0f)));
+        float alpha = (0.40f + 0.30f * w.strength) * show;
+        Vec2 a = at(d0), an(0, 0);
+        float wa = 0.0f;
+        for (int i = 1; i <= n; i++) {
+            float u = (float)i / (float)n;
+            Vec2 b = at(d0 + (d1 - d0) * u);
+            Vec2 dir = b - a;
+            float L = dir.length();
+            if (L < 1e-3f) continue;
+            Vec2 nb = Vec2(-dir.y, dir.x) * (1.0f / L);
+            // Thin at both ends, and faintest at the tail.
+            float wb = wide * sinf(3.14159265f * u) * 0.5f + 0.2f * f.px;
+            if (i == 1) an = nb;
+            r.fill(col[0], col[1], col[2], alpha * (0.25f + 0.75f * u));
+            r.quad(a.x - an.x * wa, a.y - an.y * wa, a.x + an.x * wa, a.y + an.y * wa,
+                   b.x + nb.x * wb, b.y + nb.y * wb, b.x - nb.x * wb, b.y - nb.y * wb);
+            a = b; an = nb; wa = wb;
+        }
+    }
+    r.end();
+}
+
 static void updateShootingStar(float dt) {
     static unsigned int s = 1234567u;
     auto frand = [&]() { s = s * 1664525u + 1013904223u; return (s >> 8) * (1.0f / 16777216.0f); };
@@ -7764,6 +8225,10 @@ static void syncDebugFromJS() {
     gDebug.caveSwordReach   = EM_ASM_DOUBLE({ return window.DBG.caveSwordReach !== undefined ? window.DBG.caveSwordReach : $0; }, gDebug.caveSwordReach);
     gDebug.caveSwordAim     = EM_ASM_DOUBLE({ return window.DBG.caveSwordAim !== undefined ? window.DBG.caveSwordAim : $0; }, gDebug.caveSwordAim);
     gDebug.swordReady       = EM_ASM_DOUBLE({ return window.DBG.swordReady !== undefined ? window.DBG.swordReady : $0; }, gDebug.swordReady);
+    gDebug.serpents         = EM_ASM_DOUBLE({ return window.DBG.serpents !== undefined ? window.DBG.serpents : $0; }, gDebug.serpents);
+    gDebug.batBack          = EM_ASM_DOUBLE({ return window.DBG.batBack !== undefined ? window.DBG.batBack : $0; }, gDebug.batBack);
+    gDebug.idleAfter        = EM_ASM_DOUBLE({ return window.DBG.idleAfter !== undefined ? window.DBG.idleAfter : $0; }, gDebug.idleAfter);
+    gDebug.idleZoom         = EM_ASM_DOUBLE({ return window.DBG.idleZoom !== undefined ? window.DBG.idleZoom : $0; }, gDebug.idleZoom);
     gDebug.caveJetLight     = EM_ASM_DOUBLE({ return window.DBG.caveJetLight !== undefined ? window.DBG.caveJetLight : $0; }, gDebug.caveJetLight);
     gDebug.flameBlue        = EM_ASM_DOUBLE({ return window.DBG.flameBlue !== undefined ? window.DBG.flameBlue : $0; }, gDebug.flameBlue);
     gDebug.liftDelay        = EM_ASM_DOUBLE({ return window.DBG.liftDelay !== undefined ? window.DBG.liftDelay : $0; }, gDebug.liftDelay);
@@ -7846,6 +8311,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugTeleportAngle(float angle) {
     float r = p.surfaceRadius(angle) + 6.0f;
     app.astronaut.spawn(Vec2(p.center.x + cosd(angle) * r, p.center.y + sind(angle) * r));
     app.spacewalking = true;
+}
+// Dev hook: where the nth plant of one of this world's species grows (the
+// angle round the world, degrees; -1000 if there is none), for looking at a
+// species. Module._debugFindPlant(species, nth).
+extern "C" EMSCRIPTEN_KEEPALIVE float debugFindPlant(int species, int nth) {
+    const Planet& p = dominantPlanet();
+    for (const Planet::Harvestable& h : p.harvest)
+        if (h.kind == Planet::Harvestable::Plant && h.species == species && nth-- <= 0) return h.angle;
+    return -1000.0f;
 }
 // Dev hook: the nearest shore to the player on the world they are at — the
 // angle (degrees) where the ground meets the water, looking one way round
@@ -8007,6 +8481,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE int debugSpawnCrawler(float along) {
     return (int)app.crawlers.size();
 }
 
+// Dev hook: a sea serpent now, near the astronaut (who should be in deep
+// water). Returns how many there are, 0 if the water here will not hold one.
+// Module._debugSpawnSerpent()
+extern "C" EMSCRIPTEN_KEEPALIVE int debugSpawnSerpent() {
+    if (!app.spacewalking) return -1;
+    Planet& p = dominantPlanet();
+    if (app.crawlerPlanet != app.dominantIdx) return -1;
+    return spawnSerpent(p, app.astronaut.pos - p.center) ? (int)app.serpents.size() : 0;
+}
+
 // Dev hook: set the progress flags (App::Flag bits) and the suit meter.
 // Module._debugProgress(flags, suit) — suit < 0 leaves it.
 extern "C" EMSCRIPTEN_KEEPALIVE void debugProgress(int flags, float suit) {
@@ -8070,7 +8554,18 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              dbgFloorGap(), dbgBelowLine());
     // Harvestables within laser range of the astronaut, with where they are on
     // screen (canvas pixels) — lets a test aim at them.
-    std::string items = ",\"items\":[";
+    std::string items = ",\"flora\":[";
+    {
+        const Flora::Kit& k = dominantPlanet().flora;
+        for (int i = 0; i < k.count; i++) {
+            const Flora::Species& sp = k.species[i];
+            char buf[128];
+            snprintf(buf, sizeof(buf), "%s{\"family\":%d,\"leaf\":%d,\"tip\":%d,\"tall\":%d,\"min\":%.0f,\"max\":%.0f}",
+                     i ? "," : "", (int)sp.family, (int)sp.leaf, (int)sp.tip, (int)sp.tall, sp.sizeMin, sp.sizeMax);
+            items += buf;
+        }
+    }
+    items += "],\"items\":[";
     if (app.spacewalking) {
         const Planet& p = dominantPlanet();
         NearField::Frame f = nearFrame(0.0f);
@@ -8084,9 +8579,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
             if (dist(c.x, c.y, app.astronaut.pos.x, app.astronaut.pos.y) > LASER_RANGE) continue;
             Vec2 clip = vm.transform(c);
             char buf[160];
-            snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"x\":%.0f,\"y\":%.0f,\"kind\":%d,\"depth\":%.0f,\"alive\":%d}",
+            snprintf(buf, sizeof(buf),
+                     "%s{\"i\":%d,\"x\":%.0f,\"y\":%.0f,\"kind\":%d,\"species\":%d,\"size\":%.0f,\"depth\":%.0f,\"alive\":%d}",
                      first ? "" : ",", i, (clip.x * 0.5f + 0.5f) * app.width,
-                     (1.0f - (clip.y * 0.5f + 0.5f)) * app.height, (int)h.kind, h.depth,
+                     (1.0f - (clip.y * 0.5f + 0.5f)) * app.height, (int)h.kind, (int)h.species, h.size, h.depth,
                      NearField::alive(h) ? 1 : 0);
             items += buf;
             first = false;
@@ -8201,7 +8697,23 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
             first = false;
         }
     }
-    items += "],\"inHole\":" + std::to_string(app.inHole) + ",\"hitStop\":" + std::to_string(app.hitStop);
+    items += "],\"serpents\":[";
+    {
+        const Planet& p = dominantPlanet();
+        Mat3 vm = app.view.matrix(app.width, app.height);
+        bool first = true;
+        for (const Serpent& q : app.serpents) {
+            Vec2 clip = vm.transform(p.center + q.local - q.local.normalize() * NearField::WALK_DROP);
+            char buf[128];
+            snprintf(buf, sizeof(buf), "%s{\"x\":%.0f,\"y\":%.0f,\"state\":%d,\"hp\":%d,\"away\":%.0f,\"speed\":%.2f}",
+                     first ? "" : ",", (clip.x * 0.5f + 0.5f) * app.width, (1.0f - (clip.y * 0.5f + 0.5f)) * app.height,
+                     (int)q.state, q.hp, (p.center + q.local - app.astronaut.pos).length(), q.vel.length());
+            items += buf;
+            first = false;
+        }
+    }
+    items += "],\"inWater\":" + std::to_string(app.astronaut.wet) + ",\"inHole\":" + std::to_string(app.inHole) +
+             ",\"hitStop\":" + std::to_string(app.hitStop);
     items += ",\"sunHere\":" + std::to_string(sunHeight(dominantPlanet(), playerPos() - dominantPlanet().center)) +
              ",\"sword\":" + std::to_string(app.swordT) +
              ",\"swordAng\":" + std::to_string(app.astronaut.swordAng) +
@@ -8440,27 +8952,31 @@ static void mainLoop() {
     // world you're at (or its planet, if you're on a moon) is frozen on its
     // orbit at the angle that puts the star in the requested direction —
     // 270 = noon over the spawn point, ~350 = sunset there.
-    // Time warp (T): several simulation steps a frame in open space. Steering,
-    // air or the ground stop it.
+    // Warp (T): the ship runs ahead along its path, in open space (warpAhead).
+    // Steering, air or coming up on a world stop it.
     {
         bool warpKey = live && Input::isKeyDown(KEY_T);
         if (warpKey && !app.prevWarpKey) {
             if (warpAllowed()) {
                 app.warp = app.warp == 1 ? 4 : (app.warp == 4 ? 16 : 1);
-                notice(app.warp == 1 ? "Time warp off" : "Time warp x" + std::to_string(app.warp));
+                notice(app.warp == 1 ? "Warp off" : "Warp x" + std::to_string(app.warp) + ": running ahead along your path");
             } else {
-                notice(app.online ? "No time warp when playing online: everyone shares one clock"
-                                  : "Time warp works only in open space, out of the air and well above the ground");
+                notice("Warp works only in open space: out of the air and well clear of every world");
             }
         }
         app.prevWarpKey = warpKey;
         bool steer = Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP) ||
                      Input::isKeyDown(Input::KEY_A) || Input::isKeyDown(Input::KEY_LEFT) ||
                      Input::isKeyDown(Input::KEY_D) || Input::isKeyDown(Input::KEY_RIGHT);
-        if (app.warp > 1 && (steer || !warpAllowed())) app.warp = 1;
+        if (app.warp > 1 && steer) {
+            app.warp = 1;
+        } else if (app.warp > 1 && !warpAllowed()) {
+            app.warp = 1;
+            if (app.state == PLAYING && app.lander.active && !app.spacewalking && app.jumpTime < 0.0f)
+                notice("Warp off: coming up on " + displayName(dominantPlanet()));
+        }
     }
-    const int steps = live ? app.warp : 1;
-    for (int step = 0; step < steps; step++) {
+    {
     int pinIdx = -1;
     if (gDebug.sunOverride >= 0.0f) {
         pinIdx = app.dominantIdx;
@@ -8483,7 +8999,7 @@ static void mainLoop() {
     // ride the body's orbitStep.
     bool pinEvent = pinIdx != app.prevPinIdx ||
                     (pinIdx >= 0 && gDebug.sunOverride != app.prevSunOverride) ||
-                    (clockJump && step == 0);
+                    clockJump;
     app.prevPinIdx = pinIdx;
     app.prevSunOverride = gDebug.sunOverride;
     if (pinEvent) {
@@ -8514,6 +9030,7 @@ static void mainLoop() {
             pollInput(timeScale);
             app.lander.update(app.planets, timeScale);
             updateContact();
+            if (live) warpAhead(timeScale, dt);
             // Flying into the star ends the run.
             if (app.lander.active) {
                 const Planet& sun = app.planets[app.sunIdx];
@@ -8527,7 +9044,7 @@ static void mainLoop() {
                 }
             }
             // Adrift with an empty tank: R calls for a rescue (the cargo is lost).
-            if (step == 0 && restartPressed && app.lander.active && app.lander.fuel <= 0.0f) {
+            if (restartPressed && app.lander.active && app.lander.fuel <= 0.0f) {
                 rescue();
                 break;
             }
@@ -8562,7 +9079,7 @@ static void mainLoop() {
             }
             updateContact();                 // keep altitude readout fresh
             // Too little in the tank to get anywhere: R calls for a rescue.
-            if (step == 0 && restartPressed && landedDry()) {
+            if (restartPressed && landedDry()) {
                 rescue();
                 break;
             }
@@ -8597,8 +9114,7 @@ static void mainLoop() {
             break;
         }
     }
-    if (app.state != PLAYING) break;
-    }   // time-warp steps
+    }
 
     if (app.spacewalking) {
         // The astronaut simulates in the body's co-moving frame: carry them
@@ -8619,7 +9135,7 @@ static void mainLoop() {
             slideDust(timeScale);
         }
 
-        // Q cycles the hand tool: mining laser, terrain cutter, light sword.
+        // Q cycles the hand tool: mining laser, terrain cutter, blade.
         // 1, 2 and 3 pick one directly (so does a click on the tool bar).
         bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
         if (toolKey && !app.prevToolKey) app.toolMode = (app.toolMode + 1) % 3;
@@ -8704,12 +9220,13 @@ static void mainLoop() {
     updateZoom(timeScale);
     updateView(timeScale);
     updateShootingStar(dt);
+    updateWind(dt);
 
     // Mining laser, regrowth of what it cut, and the bits it throws off. After
     // the camera: the cursor is turned into a world point through the view,
     // and the world moves ~60 units a frame along its orbit — aiming through
     // last frame's view would put the beam that far off target.
-    // The light sword first (a swing holds the laser off), then the night
+    // The blade first (a swing holds the laser off), then the night
     // crawlers and the bats, which it may have just cut.
     updateAimStick((float)(now - app.startTime) * 3.0f, live);
     updateSword(dt, live);
@@ -8928,6 +9445,9 @@ static void mainLoop() {
         app.renderer.end();
     }
 
+    // 3c1a) The wind, over what stands on the ground.
+    drawWind(viewMat, shaderTime);
+
     // 3c2) Underground it is dark: everything below the ground line, but
     //      what the lights around the player reach (drawCaveDark).
     drawCaveDark();
@@ -8950,6 +9470,7 @@ static void mainLoop() {
     // 5) Drifting dust motes (atmospheric volume), then the framing vignette —
     //    the topmost screen-space layers.
     drawMotes(shaderTime);
+    drawWarpStreaks(viewMat, shaderTime);
     drawVignette();
     drawHurtFlash();
 

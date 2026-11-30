@@ -9,6 +9,7 @@
 #include "../core/debug.h"
 #include "terrain_field.h"
 #include "carve_map.h"
+#include "flora.h"
 
 // Per-world visual identity: everything that makes one generated planet look
 // different from the next while the art-style RULES stay fixed (five flat
@@ -272,17 +273,22 @@ public:
     // they grow back. (The dark framing band along the bottom of the screen
     // and its props are separate: main's drawForeground.)
     struct Harvestable {
-        enum Kind : unsigned char { Grass = 0, Bulb = 1, Crystal = 2, Rock = 3 };
+        // (Plant: one of this world's own species — `species`, into `flora`.)
+        enum Kind : unsigned char { Grass = 0, Plant = 1, Crystal = 2, Rock = 3 };
         float angle;       // degrees around the planet
         float depth;       // world units toward the viewer (+) / away (-) from the walking line
         float size;        // height, world units
         float phase;       // sway / shape variation
         Kind  kind;
+        unsigned char species;   // a Plant's species (flora.species[...])
         float hp;          // beam-seconds left before it comes apart
         float grow;        // 0..1 — below 1 while growing back
         float regrowIn;    // seconds until a harvested one starts growing back (0 = alive)
     };
     std::vector<Harvestable> harvest;   // sorted by angle (NearField searches it); any spacing
+    // The plant species that grow here and nowhere else, from the world's
+    // seed and kind (flora.h). Set in generate(), before anything is planted.
+    Flora::Kit flora;
 
     // A flat-topped raised area (see TerrainStyle::mesaDensity). Distances are
     // world units of ground measured at baseRadius.
@@ -412,7 +418,7 @@ private:
     float mesaOffset(float angleDeg) const;
     // Scatter the plants and minerals (`harvest`) the way they would grow:
     // in patches, where the ground suits them. See harvest_gen.cpp.
-    void growHarvest();
+    void growHarvest(const TerrainStyle& style);
     // Decide what this world's people look like (`folk`) and where their
     // trading posts stand (`outposts`): dry, level ground clear of the mesas,
     // one of them a short walk from the home world's drop-in point. Clears

@@ -1,4 +1,14 @@
 # Done:
+instead of time warp, we should have a warp feature that can only be used in space, that increase their velocity but then reduces it back to what it was before the warp started. Ideally it takes them along their current trajectory faster rather than increasing their velocity. (done 2026-11-30: T in open space runs the ship ahead along the way it is going, x4 / x16; works online)
+
+add wind and swirls of wind. (done 2026-11-30: strokes in the air, some curling; plants lean in a gust)
+
+Bad guys respawn a little too quickly in the cave. (done 2026-11-30: a killed bat's roost stays empty 8 minutes, was 3; `batBack` in the debug panel)
+
+Sea Monsters in the water. (done 2026-11-30: sea serpents in deep water; three cuts of the blade)
+
+When you stand still after a few second the camera should slowly zoom out. until you start moving again. I think that would be a cool effect. (done 2026-11-30: after 4 s, to 0.6 of the zoom; `idleAfter` / `idleZoom` in the debug panel)
+
 use numbers to select tools (tool bar at the bottom, 1 / 2 / 3; the cutter starts limited)
 
 We should add a light sword for attacking hostile creatures. It slashes in any direction your mouse is pointing. 
@@ -21,19 +31,8 @@ I think the player should follow the mouse so you can see where they're about to
 
 # High:
 
-instead of time warp, we should have a warp feature that can only be used in space, that increase their velocity but then reduces it back to what it was before the warp started. Ideally it takes them along their current trajectory faster rather than increasing their velocity. 
-
 # Med:
-add wind and swirls of wind. 
-
-Bad guys respawn a little too quickly in the cave.
-
-Sea Monsters in the water.
-
-The clouds render a little weird on mobile. I'm guessing because gpu or something.
-
-
-When you stand still after a few second the camera should slowly zoom out. until you start moving again. I think that would be a cool effect.
+The clouds render a little weird on mobile. I'm guessing because gpu or something. (2026-11-30: a likely fix is in: the cloud noise no longer uses sin(), the usual cause on phone GPUs. Not checked on a phone yet: stays here until it is)
 
 # Low:
 

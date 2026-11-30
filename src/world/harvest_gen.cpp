@@ -11,8 +11,9 @@
 //     is exposed or falls: on slopes, high up, at the foot of a mesa, and in
 //     the mineral-rich stretches of its own slow noise.
 //   - Things grow in clumps. Grass comes as a patch of tufts, tallest in the
-//     middle and thinning at the edge, often with a bulb plant or two among
-//     it; bulbs also stand in small groves. Rocks come as one boulder with
+//     middle and thinning at the edge, often with a flowering plant or two
+//     among it; those also stand in small groves, each grove one of the
+//     world's own species (flora.h). Rocks come as one boulder with
 //     its scatter of stones, sometimes with crystals growing out of the pile;
 //     crystals as a big one with smaller ones round its foot.
 //   - A clump is a patch on the ground, not a row: its members share a place
@@ -22,6 +23,9 @@
 //
 // How much grows in all is unchanged (about one thing per 85 units of ground
 // on the home world, split by the world's flora / mineral densities).
+//
+// Trees — the world's tall species, if it has one — are planted last, and on
+// top of that: in woods, and here and there between them (see below).
 #include "planet.h"
 #include <algorithm>
 #include <cmath>
@@ -53,12 +57,15 @@ using Kind = Planet::Harvestable::Kind;
 
 }  // namespace
 
-void Planet::growHarvest() {
+void Planet::growHarvest(const TerrainStyle& style) {
     harvest.clear();
     float growth = look.floraDensity + look.mineralDensity;
     if (isSun || growth <= 0.0f) return;
 
     Rng rng(seed ^ 0x67726f77u);
+    // (Which species a clump is comes from a stream of its own: the species
+    // were added later, and everything else still grows where it did.)
+    Rng kindRng(seed ^ 0x73706563u);
     PerlinNoise perlin(seed ^ 0x51ed270bu);
     const float around = 2.0f * PI * baseRadius;
 
@@ -174,11 +181,19 @@ void Planet::growHarvest() {
     };
     auto commit = [&](float a) {
         float arcPerDeg = at(idx(a)) * (PI / 180.0f);
+        // The plants of a clump are one species; each as big, within its
+        // species' range, as it was within the old bulb plant's (20..37).
+        int sp = flora.low > 0 ? (int)(kindRng.next01() * (float)flora.low * 0.9999f) : 0;
         for (const Member& m : clump) {
             Harvestable h{};
             h.angle = std::fmod(a + m.along / arcPerDeg + 720.0f, 360.0f);
             h.depth = m.depth;
             h.size = m.size;
+            if (m.kind == Harvestable::Plant && flora.low > 0) {
+                const Flora::Species& s = flora.species[sp];
+                h.species = (unsigned char)sp;
+                h.size = s.sizeMin + (s.sizeMax - s.sizeMin) * clampf((m.size - 20.0f) / 17.0f, 0.0f, 1.0f);
+            }
             h.phase = rng.range(0.0f, 6.2831853f);
             h.kind = m.kind;
             h.hp = 1.0f;       // set properly on first use (see nearfield.cpp)
@@ -198,22 +213,22 @@ void Planet::growHarvest() {
         if (roll < 0.26f) {
             // A loner, on poorer ground as readily as good.
             float a = pickSpot(floraSuit, 0.25f, suit);
-            bool bulb = rng.chance(0.15f);
-            place(side, 0.0f, 0.0f, bulb ? rng.range(22.0f, 30.0f) : rng.range(11.0f, 19.0f),
-                  bulb ? Harvestable::Bulb : Harvestable::Grass, 1.0f);
+            bool flower = rng.chance(0.15f);
+            place(side, 0.0f, 0.0f, flower ? rng.range(22.0f, 30.0f) : rng.range(11.0f, 19.0f),
+                  flower ? Harvestable::Plant : Harvestable::Grass, 1.0f);
             placed += commit(a);
         } else if (roll < 0.40f) {
-            // A grove of bulb plants: a tall one and its lesser neighbors.
+            // A grove of one species: a tall one and its lesser neighbors.
             float a = pickSpot(floraSuit, 1.3f, suit);
             int n = 2 + (int)(rng.next01() * 2.6f);
             float spread = rng.range(22.0f, 38.0f);
             for (int k = 0; k < n; k++)
                 place(side, spread, 13.0f, k == 0 ? rng.range(31.0f, 37.0f) : rng.range(20.0f, 29.0f),
-                      Harvestable::Bulb, k == 0 ? 0.25f : 1.0f);
+                      Harvestable::Plant, k == 0 ? 0.25f : 1.0f);
             placed += commit(a);
         } else {
             // A patch of grass: bigger and thicker on better ground, its
-            // tufts tallest in the middle; often with a bulb or two in it.
+            // tufts tallest in the middle; often with a plant or two in it.
             float a = pickSpot(floraSuit, 1.0f, suit);
             int n = 4 + (int)(rng.next01() * 4.0f + suit * 4.0f);
             float spread = rng.range(26.0f, 52.0f) + n * 3.0f;
@@ -223,9 +238,9 @@ void Planet::growHarvest() {
                 clump.back().size = (23.0f - 11.0f * edge) * rng.range(0.85f, 1.15f);
             }
             if (rng.chance(0.45f)) {
-                int bulbs = 1 + (int)(rng.next01() * 2.2f);
-                for (int k = 0; k < bulbs; k++)
-                    place(side, spread, 12.0f, rng.range(23.0f, 34.0f), Harvestable::Bulb, 0.55f);
+                int plants = 1 + (int)(rng.next01() * 2.2f);
+                for (int k = 0; k < plants; k++)
+                    place(side, spread, 12.0f, rng.range(23.0f, 34.0f), Harvestable::Plant, 0.55f);
             }
             placed += commit(a);
         }
@@ -307,6 +322,87 @@ void Planet::growHarvest() {
             commit(a);
         }
     }
+    // ---- Trees -----------------------------------------------------------------
+    // The world's tall species (flora.tall). Trees stand in woods: stretches a
+    // few screens long, on ground plants like, where they grow thick. Between
+    // the woods they stand alone, or in twos and threes. How much of a world
+    // is wooded goes with its kind (flora.woods): most of a jungle, a third of
+    // a temperate world, none of a desert, where each tall cactus stands by
+    // itself. Most stand behind the walking line, some in front of it: you
+    // walk through a wood, not past it.
+    // (Their numbers come from a stream of their own, after everything else
+    // is planted: nothing that grew here before there were trees has moved.)
+    if (flora.tall >= 0 && look.floraDensity > 0.0f) {
+        const Flora::Species& tree = flora.species[flora.tall];
+        Rng trng(seed ^ 0x74726565u);
+        float wOx = trng.range(-50.0f, 50.0f), wOy = trng.range(-50.0f, 50.0f);
+        // Trees want what plants want, but mind poor ground less, and stop
+        // at a tree line.
+        auto treeSuit = [&](float a) {
+            float s = (0.35f + 0.65f * moisture(a)) * (1.0f - smooth(0.30f, 0.60f, slopeAt(a))) *
+                      (1.0f - smooth(0.55f, 0.75f, altAt(a)));
+            return clampf(s, 0.0f, 1.0f);
+        };
+        // The drop-in point stays open ground: the ship and the herd start there.
+        auto keptClear = [&](float a) {
+            if (style.keepClearHalf <= 0.0f) return false;
+            return fabsf(std::fmod(a - style.keepClearAngle + 540.0f, 360.0f) - 180.0f) < style.keepClearHalf;
+        };
+        auto addTree = [&](float a, float big) {
+            Harvestable h{};
+            h.angle = std::fmod(a + 720.0f, 360.0f);
+            h.depth = trng.chance(0.64f) ? trng.range(-18.0f, -6.0f) : trng.range(10.0f, 50.0f);
+            h.size = tree.sizeMin + (tree.sizeMax - tree.sizeMin) * clampf(big, 0.0f, 1.0f);
+            h.phase = trng.range(0.0f, 6.2831853f);
+            h.kind = Harvestable::Plant;
+            h.species = (unsigned char)flora.tall;
+            h.hp = 1.0f;
+            h.grow = 1.0f;
+            h.regrowIn = 0.0f;
+            harvest.push_back(h);
+        };
+        // Where the woods are: the top `woods` share of a slow noise, so
+        // that much of the world is wooded whatever the noise happens to do.
+        auto woodNoise = [&](float a) { return slowNoise(a, 5200.0f, wOx, wOy); };
+        float cut = 2.0f;                               // (above any noise: no woods)
+        if (flora.woods > 0.0f) {
+            std::vector<float> v(720);
+            for (int i = 0; i < 720; i++) v[i] = woodNoise((float)i * 0.5f);
+            std::sort(v.begin(), v.end());
+            cut = v[(int)clampf((1.0f - flora.woods) * 720.0f, 0.0f, 719.0f)];
+        }
+        // 0 in the open .. 1 well inside a wood.
+        auto woodAt = [&](float a) { return smooth(cut - 0.015f, cut + 0.045f, woodNoise(a)); };
+        float degPerUnit = 360.0f / around;
+        if (flora.woods > 0.0f) {
+            // Along the ground: a tree every few strides where the wood is
+            // thick, fewer and smaller toward its edge and on poorer ground.
+            for (float x = trng.range(0.0f, 40.0f); x < around; x += trng.range(26.0f, 64.0f)) {
+                float a = x * degPerUnit, in = woodAt(a);
+                float w = in * treeSuit(a);
+                bool grows = trng.chance(clampf(w * 1.7f, 0.0f, 1.0f));
+                float big = powf(trng.next01(), 0.8f) * (0.40f + 0.60f * in);
+                if (grows && w > 0.06f && !keptClear(a)) addTree(a, big);
+            }
+        }
+        // In the open: one alone, or two or three together.
+        int stands = (int)(around / 1000.0f * flora.trees + 0.5f);
+        for (int i = 0; i < stands; i++) {
+            float a = 0.0f;
+            bool found = false;
+            for (int tries = 0; tries < 40 && !found; tries++) {
+                a = trng.range(0.0f, 360.0f);
+                found = woodAt(a) < 0.15f && !keptClear(a) && trng.next01() < powf(treeSuit(a), 0.6f);
+            }
+            int n = trng.chance(0.6f) ? 1 : (trng.chance(0.75f) ? 2 : 3);
+            float along = 0.0f;
+            for (int k = 0; k < n && found; k++) {
+                addTree(a + along * degPerUnit, k == 0 ? trng.range(0.40f, 1.0f) : trng.range(0.05f, 0.65f));
+                along += trng.range(45.0f, 120.0f) * (trng.chance(0.5f) ? 1.0f : -1.0f);
+            }
+        }
+    }
+
     // Nothing of this grows under water (nor right at its edge, where it
     // would stand half in it).
     if (sea) {

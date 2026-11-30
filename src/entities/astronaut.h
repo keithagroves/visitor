@@ -85,7 +85,7 @@ public:
     bool  slideHeld   = false;   // set by the caller each frame: the slide is asked for
     bool  sliding     = false;   // ...and we are on the ground sliding (update)
     Vec2  aimWorld;              // what the laser is pointed at (world space)
-    // The light sword (main.cpp, updateSword). swordOut: it is the tool in
+    // The blade (main.cpp, updateSword). swordOut: it is the tool in
     // hand, held lit (put away, the hilt hangs at the hip): carried at a
     // guard, up and forward, or pointed along swordAng — swordPoint says
     // which (0 = the guard .. 1 = pointed). The caller points it for a cut,

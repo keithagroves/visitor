@@ -18,6 +18,7 @@ set(SOURCES
     src/world/carve_map.cpp
     src/world/cave_gen.cpp
     src/world/harvest_gen.cpp
+    src/world/flora.cpp
     src/world/cavefield.cpp
     src/world/deposits.cpp
     src/world/outposts.cpp
@@ -26,6 +27,7 @@ set(SOURCES
     src/entities/astronaut.cpp
     src/entities/crawler.cpp
     src/entities/bat.cpp
+    src/entities/serpent.cpp
     src/input/input.cpp
 )
 

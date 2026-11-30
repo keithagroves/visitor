@@ -36,7 +36,7 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | Space | Tractor beam |
 | E | Leave / board the ship |
 | M | System map |
-| T | Time warp, in open space (not online) |
+| T | Warp, in open space: the ship runs ahead along the way it is going (x4, then x16), and comes out of it at the speed it went in |
 | J | Jump to the next star, once you have built a star drive |
 | Mouse wheel or + / − | Zoom |
 | R | Call for a rescue after a crash, or when out of fuel |
@@ -49,7 +49,7 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | W | Jump |
 | Space | Jetpack |
 | Hold mouse button | Fire your tool at the cursor |
-| 1 / 2 / 3 | Take the mining laser, the terrain cutter or the light sword in hand (Q cycles them; so does a click on the tool bar) |
+| 1 / 2 / 3 | Take the mining laser, the terrain cutter or the blade in hand (Q cycles them; so does a click on the tool bar) |
 | F | Breathe carbon into the suit |
 | C | Scan for ore (once you have a scanner) |
 | E | Trade, when standing at a trader's stall |

@@ -89,6 +89,24 @@ computed sky.**
      the screen, bigger and darker the nearer they are; hazier toward the
      edge. Flat tones only — two per plant or crystal (a lit and a shaded
      face), in the world's own `flora` / `mineral` colors.
+   - **Every world's plants are its own, and grown.** A species is a recipe
+     run branch by branch (`Flora`, src/world/flora.h), so a plant is flat
+     shapes and nothing else: tapered limbs, two-faced leaves, discs. Its
+     tones are the rule above stretched to a tree: leaves in a lit and a
+     shaded tone of the world's `flora` colour (a species may sit a few
+     degrees of hue and a step of value off it, so a world's tree and its
+     flowers differ), wood in the same colour with most of the colour
+     taken out (darker; paler for a mushroom's stem), and flowers, fruit
+     and spots in the world's `mineral` colour, as the old bulb plant's
+     bulb was. No new hues. Light comes from the upper left: the lit half
+     of a trunk is its left, the lit face of a leaf its upper one. Detail
+     smaller than a pixel or two is left out, never dithered.
+   - **Leaves never hide the walker.** A tree in front of the walking line
+     is drawn in two halves: everything but its bare trunk goes down with
+     the things behind the walker (over them: it is nearer), and only the
+     trunk in front. So you pass behind trunks in a wood and are never
+     lost in a crown. Trees behind the line are hazier and smaller, the
+     ones in front darker and bigger, like everything on the strip.
    - **Ground cover is grown, not scattered.** Plants and stones come in
      clumps with a reason to be where they are — meadows on damp level
      ground with flowers in them, scree at the foot of a slope, crystals
@@ -165,7 +183,7 @@ computed sky.**
      player is down a hole, everything below the ground line goes dark with
      depth — near-black blue, the one place the game goes nearly black —
      except soft pools round the lights: a small one round the player (the
-     suit lamp), a wider one in the sword's colour while it is drawn
+     suit lamp), a wider one in the blade's colour while it is drawn
      (thrown the way the blade points — further ahead, less far behind —
      and swelling only slightly on a cut: a big jump reads as flicker), the
      glowing crystals and glowcaps, rock still hot
@@ -212,6 +230,18 @@ computed sky.**
      over the hole's back wall, thicker than in open water so it still reads
      as water, in a single tone whatever the depth: a tone line across a
      narrow shaft reads as a second water surface part-way down it.
+   - **Wind is a few thin pale strokes.** Each a line a pixel or two wide in
+     the horizon's pale colour and the hour's light, drawing itself
+     downwind and fading out behind; some turn once round a small loop on
+     the way. Tapered at both ends, no glow, no fill. More of them, and
+     faster, in a gust; a handful on a windy world, one or two on a calm
+     one, none where there is no air. If they read as scratches on the
+     screen there are too many.
+   - **A sea serpent is a dark shape in the water with a paler back.** Two
+     flat tones from the deep water's own colour, a row of small fins, a
+     wedge of a head. Its eye is pale until the tell, then ember with one
+     soft halo, like the crawlers' and the bats'. It is drawn where the
+     swimmer is, so the water's tint falls on both alike.
    - **Spray, bubbles and rings are flat and pale.** Drops thrown up where
      something goes in or exhaust hits the water; bubbles from a helmet, a
      jetpack or the cutter under water (which boils the cut instead of

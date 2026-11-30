@@ -246,7 +246,7 @@ void Astronaut::update(const Planet& planet, float timeScale) {
     ease(aim, aiming ? 1.0f : 0.0f, 0.40f);
     ease(slidePose, sliding ? 1.0f : 0.0f, sliding ? 0.35f : 0.18f);
     ease(backpedal, backing ? 1.0f : 0.0f, 0.25f);
-    // The light sword's blade: out when it is drawn, in when it is put away
+    // The blade's blade: out when it is drawn, in when it is put away
     // (at once if the laser is already firing: that hand is busy).
     if (swordOut || swing >= 0.0f) blade = std::min(1.0f, blade + timeScale / (60.0f * SWORD_IGNITE));
     else if (aiming) blade = 0.0f;
@@ -348,7 +348,7 @@ void Astronaut::jetpack(const Planet& planet, float timeScale) {
     jetting = true;
 }
 
-// The light sword's two holds, in the figure's own frame (degrees from
+// The blade's two holds, in the figure's own frame (degrees from
 // straight down, + forward). The guard, how it is carried: the arm forward,
 // the blade up and forward. Pointed: the blade along swordAng, the arm's two
 // halves that far off its line (the elbow bent, the fist near the line).
@@ -449,7 +449,7 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
         pose.lean *= 1.0f - aim;
     }
 
-    // The light sword. Drawn (swordOut), it is held lit in the near hand:
+    // The blade. Drawn (swordOut), it is held lit in the near hand:
     // carried at a guard (the arm forward, the blade up and forward), or
     // pointed where swordAng says (at the cursor: the elbow bent, the fist
     // near that line, the blade along it), by swordPoint. A swing is a short
@@ -590,7 +590,7 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
 
     r.popMatrix();
 
-    // The light sword's hilt, hanging at the hip while it is put away.
+    // The blade's hilt, hanging at the hip while it is put away.
     if (!bladeOut) {
         fillc(r, DARK);
         capsule(r, Vec2(-3.0f, 5.0f), Vec2(-7.5f, 15.0f), 3.4f);
@@ -640,7 +640,7 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
     fillc(r, DARK);
     r.circle(handN.x, handN.y, 3.4f, 12);
 
-    // The light sword in the near hand: the cut's afterglow (a fading fan
+    // The blade in the near hand: the cut's afterglow (a fading fan
     // across the arc just swept), then the blade — one smooth halo in the
     // player's colour and a core — then the hilt over the fist. Held, it
     // burns low: a faint halo, the core tinted. Cutting, it flares: a wide

@@ -39,6 +39,7 @@ SOURCES="
     $SRC_DIR/world/carve_map.cpp
     $SRC_DIR/world/cave_gen.cpp
     $SRC_DIR/world/harvest_gen.cpp
+    $SRC_DIR/world/flora.cpp
     $SRC_DIR/world/cavefield.cpp
     $SRC_DIR/world/deposits.cpp
     $SRC_DIR/world/outposts.cpp
@@ -47,6 +48,7 @@ SOURCES="
     $SRC_DIR/entities/astronaut.cpp
     $SRC_DIR/entities/crawler.cpp
     $SRC_DIR/entities/bat.cpp
+    $SRC_DIR/entities/serpent.cpp
     $SRC_DIR/input/input.cpp
 "
 

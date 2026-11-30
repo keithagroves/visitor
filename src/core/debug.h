@@ -114,7 +114,7 @@ struct Debug {
     // (0 = clear as air, 1 = hidden).
     float waterLevel = 0.0f;
     float waterTint = 0.42f;
-    // Enemies (main.cpp, "Night crawlers, cave bats and the light sword").
+    // Enemies (main.cpp, "Night crawlers, cave bats and the blade").
     // `crawlers` scales how many come up at night at once and how often (1 =
     // two to four on screen, one every five to nine seconds; 0 = none).
     // `bats` scales how many of the caves' stalactites have a bat beside them
@@ -123,6 +123,12 @@ struct Debug {
     // two thirds of that.
     float crawlers = 1.0f;
     float bats = 1.0f;
+    // Minutes before the roost of a bat that was killed has another. (It was
+    // three; the user, 2026-11-30: "Bad guys respawn a little too quickly in
+    // the cave.")
+    float batBack = 8.0f;
+    // Sea serpents: how readily one comes for a swimmer in deep water (0 = never).
+    float serpents = 1.0f;
     float bite = 0.12f;
     // The ship's exhaust as a fluid (graphics/plume.h): how much gas the
     // engine puts out (1 = as tuned; 0 = off, and the ship draws its old
@@ -137,7 +143,7 @@ struct Debug {
     // units, 0 = no lamp) and how bright it is at your feet (0..1).
     float caveLamp = 115.0f;
     float caveLampBright = 0.05f;
-    // How brightly the drawn light sword lights the cave round you (0..1).
+    // How brightly the drawn blade lights the cave round you (0..1).
     float caveSwordBright = 0.9f;
     // How far the drawn sword's light reaches (world units; a cut adds a
     // little).
@@ -145,9 +151,13 @@ struct Debug {
     // How much of that light goes the way the blade points (0 = the same
     // all round .. 0.9): that much further ahead, that much less far behind.
     float caveSwordAim = 0.4f;
-    // Seconds the light sword stays pointed at the cursor after a cut,
+    // Seconds the blade stays pointed at the cursor after a cut,
     // before it goes back to the guard it is carried at.
     float swordReady = 3.0f;
+    // Stand still on foot and the camera eases back to show more of the place:
+    // after this many seconds, to this share of the usual zoom (1 = never).
+    float idleAfter = 4.0f;
+    float idleZoom = 0.6f;
     // How far the jetpack's flame lights the cave while it fires (0 = none).
     float caveJetLight = 130.0f;
     // Lift-off like a rocket's: hold W on the pad and the engine burns this

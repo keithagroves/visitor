@@ -373,6 +373,11 @@
         .gear-tile .st { margin-top: 2px; font-size: 11px; color: rgba(159, 179, 200, 0.9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .gear-tile.ready { border-color: rgba(120, 255, 220, 0.50); background: rgba(120, 255, 220, 0.07); }
         .gear-tile.ready .st { color: #8fffe0; font-weight: 600; }
+        /* (The shop grows as you get further: what is new on the shelf, and what brings more.) */
+        .gear-new { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #ffd66e; color: #2a2108;
+                    font: 800 9px/14px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.06em; vertical-align: 1px; }
+        .gear-more { margin: 2px 2px 10px; font-size: 11.5px; color: rgba(159, 179, 200, 0.85); }
+        .gear-more:empty { display: none; }
         .gear-tile.done svg, .gear-tile.done .nm { opacity: 0.6; }
         .gear-tile.sel { border-color: #8fffe0; background: rgba(120, 255, 220, 0.13); box-shadow: 0 0 0 1px #8fffe0 inset; }
         .gear-detail { display: grid; grid-template-columns: 56px 1fr auto; align-items: start; gap: 16px; margin-top: 14px;
@@ -967,7 +972,7 @@
         <div class="row in-ship"><span class="label">Carbon (F)</span><span id="hud-carbon">none</span></div>
         <div class="row in-flight"><span class="label">Altitude</span><span id="hud-alt">0</span></div>
         <div class="row in-flight"><span class="label">Velocity</span><span id="hud-vel">0.0</span></div>
-        <div class="row in-flight" id="hud-warp-row" style="display:none"><span class="label">Time warp (T)</span><span id="hud-warp"></span></div>
+        <div class="row in-flight" id="hud-warp-row" style="display:none"><span class="label">Warp (T)</span><span id="hud-warp"></span></div>
         <div id="hud-foot" class="on-foot" style="display:none">
             <div class="row" id="hud-suit-label"><span class="label">SUIT</span><span id="hud-suit"></span></div>
             <div class="gauge"><div id="hud-suit-fill" class="gauge-fill"></div></div>
@@ -987,7 +992,7 @@
         <div class="row in-ship"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
         <div class="row" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> time warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot"><b>F</b> breathe</span><span class="on-foot"><b>G</b> flare</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
+        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot"><b>F</b> breathe</span><span class="on-foot"><b>G</b> flare</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
     </div>
 
     <div id="nav-labels"></div>
@@ -1054,6 +1059,7 @@
             </div>
             <div class="tp-pane" id="trade-pane-gear">
                 <div class="gear-cols" id="trade-upgrades"></div>
+                <div class="gear-more" id="trade-more"></div>
                 <div class="gear-detail" id="trade-detail"></div>
             </div>
         </div>
@@ -1145,13 +1151,13 @@
             </div>
             <div class="title-note" id="title-note"></div>
             <div class="title-keys">
-                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; M map &middot; T time warp &middot; Enter transmit</div>
-                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) laser / cutter / sword &middot; F breathe carbon &middot; C scan &middot; E trade / board &middot; Tab inventory</div>
+                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; M map &middot; T warp (in open space) &middot; Enter transmit</div>
+                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) laser / cutter / blade &middot; F breathe carbon &middot; C scan &middot; E trade / board &middot; Tab inventory</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
             <div class="title-keys touch-keys">
                 <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out</div>
-                <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; <b>Tool</b> laser / cutter / sword &middot; <b>Use</b> trade / board &middot; pinch to zoom</div>
+                <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; <b>Tool</b> laser / cutter / blade &middot; <b>Use</b> trade / board &middot; pinch to zoom</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
         </div>
@@ -1265,7 +1271,7 @@
                 nightDarkness: 0.16, nightSoftness: 0.30,
                 cameraGroundZoom: 1.8, cameraFraming: 0.4, cameraHorizon: 0.14, cameraSpeedLook: 2.2,
                 walkSpeed: 2.4, jumpSpeed: 3.0, jetpackThrust: 0.115, slideGrip: 0.99,
-                crawlers: 1.0, bats: 1.0, bite: 0.12, plume: 1.0, flameBlue: 0, caveDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
+                crawlers: 1.0, bats: 1.0, bite: 0.12, plume: 1.0, flameBlue: 0, caveDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
                 horizonHaze: 0.7, foreground: 1.0, vignette: 0.35, motes: 0, frontVeil: 0.45,
                 holeFloor: 0.34, holeDepth: 150, oreRichness: 1.0, oreBurn: 3.0,
                 waterLevel: 0, waterTint: 0.42,
@@ -1310,10 +1316,14 @@
                 { key: 'caveDark',         label: 'Caves: darkness underground (0 = off)', min: 0.0, max: 1.0, step: 0.05 },
                 { key: 'caveLamp',         label: 'Caves: your lamp reach (0 = no lamp)', min: 0, max: 600, step: 5 },
                 { key: 'caveLampBright',   label: 'Caves: your lamp brightness', min: 0.0, max: 1.0, step: 0.05 },
-                { key: 'caveSwordBright',  label: 'Caves: light sword brightness', min: 0.0, max: 1.0, step: 0.05 },
-                { key: 'caveSwordReach',   label: 'Caves: light sword reach', min: 0, max: 400, step: 5 },
-                { key: 'caveSwordAim',     label: 'Caves: sword light thrown ahead', min: 0.0, max: 0.9, step: 0.05 },
-                { key: 'swordReady',       label: 'Light sword: seconds it stays on the cursor after a cut', min: 0.0, max: 10.0, step: 0.5 },
+                { key: 'caveSwordBright',  label: 'Caves: blade brightness', min: 0.0, max: 1.0, step: 0.05 },
+                { key: 'caveSwordReach',   label: 'Caves: blade reach', min: 0, max: 400, step: 5 },
+                { key: 'caveSwordAim',     label: 'Caves: blade light thrown ahead', min: 0.0, max: 0.9, step: 0.05 },
+                { key: 'swordReady',       label: 'Blade: seconds it stays on the cursor after a cut', min: 0.0, max: 10.0, step: 0.5 },
+                { key: 'serpents',         label: 'Sea serpents (0 = none; more = sooner)', min: 0.0, max: 3.0, step: 0.1 },
+                { key: 'batBack',          label: 'Bats: minutes before a killed one\'s roost has another', min: 0.5, max: 30.0, step: 0.5 },
+                { key: 'idleAfter',        label: 'Camera: seconds stood still before it eases back', min: 0.5, max: 20.0, step: 0.5 },
+                { key: 'idleZoom',         label: 'Camera: how far it eases back (1 = not at all)', min: 0.3, max: 1.0, step: 0.05 },
                 { key: 'caveJetLight',     label: 'Caves: jetpack light reach (0 = none)', min: 0, max: 400, step: 5 },
                 { key: 'flameBlue',        label: 'Flame colour (0 = red-orange, 1 = blue)', min: 0.0, max: 1.0, step: 0.05 },
                 { key: 'liftDelay',        label: 'Lift-off: seconds burning on the pad (0 = at once)', min: 0.0, max: 4.0, step: 0.1 },
@@ -1528,7 +1538,7 @@
                   tip: 'Hold the mouse on plants, rocks, crystals and ore to take them.' },
                 { name: 'Terrain cutter', icon: 'coil', color: '#8fffe0',
                   tip: 'Hold the mouse on the ground to dig into it: tunnels, shafts, a way down to buried ore.' },
-                { name: 'Light sword', icon: 'blade', color: '#e8f4ff',
+                { name: 'Blade', icon: 'blade', color: '#e8f4ff',
                   tip: 'Click to cut toward the cursor. For crawlers at night and bats in the caves.' }
             ];
             var toolSlots = null;
@@ -1575,7 +1585,7 @@
                 var tb = document.getElementById('t-tool');
                 if (tb) {
                     tb.dataset.tool = mode;
-                    document.getElementById('t-tool-name').textContent = ['Laser', 'Cutter', 'Sword'][mode] || 'Laser';
+                    document.getElementById('t-tool-name').textContent = ['Laser', 'Cutter', 'Blade'][mode] || 'Laser';
                     tb.classList.toggle('heats', heats && mode === 1 && (heat > 0 || !!hot));
                     tb.classList.toggle('hot', !!hot);
                     document.getElementById('t-tool-heat').firstChild.style.width = (Math.max(0, Math.min(1, heat)) * 100) + '%';
@@ -1892,6 +1902,17 @@
             var tradeOpen = false;
             var tradeTab = 'goods';        // 'goods' (sell and buy) | 'gear' (equipment)
             var gearSel = -1;              // the upgrade spelled out under the grid
+            // The traders offer more as you get further (main.cpp: shopStage). What
+            // has been on the shelf while the panel was open is remembered, so
+            // what has come since can be marked new, once.
+            var gearSeen = null;
+            try { gearSeen = JSON.parse(localStorage.getItem('visitor:shopSeen') || 'null'); } catch (e) {}
+            if (!Array.isArray(gearSeen)) gearSeen = null;
+            var gearShown = [];
+            window.shopForget = function () {
+                gearSeen = null;
+                try { localStorage.removeItem('visitor:shopSeen'); } catch (e) {}
+            };
             var lastTrade = null;          // what the panel is showing (showTrade's d)
             var faceOf = '';               // whose portrait is up
             function tradeButton(html, enabled, fn) {
@@ -2279,6 +2300,10 @@
                 badge.textContent = ready.length ? ready.length + ' ready' : '';
                 var ups = document.getElementById('trade-upgrades');
                 ups.innerHTML = '';
+                document.getElementById('trade-more').textContent = d.more || '';
+                // (The first time, whatever is there is simply what there is.)
+                gearShown = d.up.map(function (u) { return u.id; });
+                if (!gearSeen) gearSeen = gearShown.slice();
                 var cols = {};
                 d.up.forEach(function (u) {
                     var info = UPGRADES[u.id];
@@ -2304,7 +2329,8 @@
                     tile.type = 'button';
                     tile.className = 'gear-tile' + (maxed ? ' done' : u.can ? ' ready' : '') + (u.id === gearSel ? ' sel' : '');
                     tile.dataset.up = u.id;
-                    tile.innerHTML = iconSvg(info) + '<div><div class="nm"><span>' + info.name + levelName(u.id, u.lvl) + '</span>' + pips +
+                    var isNew = gearSeen.indexOf(u.id) < 0 ? '<span class="gear-new">NEW</span>' : '';
+                    tile.innerHTML = iconSvg(info) + '<div><div class="nm"><span>' + info.name + levelName(u.id, u.lvl) + isNew + '</span>' + pips +
                                      '</div><div class="st">' + status + '</div></div>';
                     tile.addEventListener('click', function () {
                         gearSel = u.id;
@@ -2324,6 +2350,11 @@
                 document.getElementById('trade').classList.add('open');
             };
             window.hideTrade = function () {
+                // What was on the shelf this time has been seen.
+                if (tradeOpen && gearSeen) {
+                    gearShown.forEach(function (id) { if (gearSeen.indexOf(id) < 0) gearSeen.push(id); });
+                    try { localStorage.setItem('visitor:shopSeen', JSON.stringify(gearSeen)); } catch (e) {}
+                }
                 tradeOpen = false;
                 document.getElementById('trade').classList.remove('open');
             };
@@ -2623,9 +2654,9 @@
                 // itself after a while either way.
                 if (!spacewalking && wasSpacewalking) hideToast();
                 if (enteredSpacewalk && !spacewalkToastDismissed && document.body.classList.contains('touch')) {
-                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. Tool switches laser, cutter and sword. Use trades at a stall and boards the ship. Breathe tops the SUIT up with carbon.', 10000);
+                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. Tool switches laser, cutter and blade. Use trades at a stall and boards the ship. Breathe tops the SUIT up with carbon.', 10000);
                 } else if (enteredSpacewalk && !spacewalkToastDismissed) {
-                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to fire the mining laser at the cursor. 1, 2 and 3 pick the hand tool (so does Q, or a click on the bar at the bottom): the mining laser, the terrain cutter, which digs into rock (yours overheats after a short burst: a trader builds a better one), and the light sword, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. Watch the SUIT bar on worlds without good air; F breathes carbon to top it up. E at a stall trades with the locals.', 20000);
+                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to fire the mining laser at the cursor. 1, 2 and 3 pick the hand tool (so does Q, or a click on the bar at the bottom): the mining laser, the terrain cutter, which digs into rock (yours overheats after a short burst: a trader builds a better one), and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. Watch the SUIT bar on worlds without good air; F breathes carbon to top it up. E at a stall trades with the locals.', 20000);
                 }
                 wasSpacewalking = !!spacewalking;
                 // On foot the pointer aims the hand tool.

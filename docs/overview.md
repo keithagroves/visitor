@@ -115,7 +115,7 @@ own flow:
   world you have charted, R rescue after a crash, wheel or +/- zoom, R restart after a crash. On foot:
   A/D walk (and steer in the air), W jump, Space jetpack, hold the mouse
   button to use the hand tool at the cursor, Q (or 1/2/3) to switch it
-  between mining laser, terrain cutter (once bought) and light sword (each
+  between mining laser, terrain cutter (once bought) and blade (each
   click a cut: crawlers come up after dark, bats wait in the caves), F breathe carbon into the suit, C
   scan for ore, Tab (or I) for the pack and the hold; online, Enter opens
   the transmissions box (a global chat for everyone on the server). The title screen asks

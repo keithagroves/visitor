@@ -596,8 +596,12 @@ void Planet::foundOutposts(const TerrainStyle& style) {
     // Nothing grows where they have built: the paving and a little past it.
     if (!outposts.empty() && !harvest.empty()) {
         harvest.erase(std::remove_if(harvest.begin(), harvest.end(), [&](const Harvestable& h) {
+            // (A tree keeps its crown clear of the post too.)
+            float room = Outposts::PAVED + 12.0f;
+            if (h.kind == Harvestable::Plant && h.species < flora.count && flora.species[h.species].tall)
+                room += h.size * flora.species[h.species].halfWidth() * 0.7f;
             for (const Outpost& o : outposts)
-                if (std::fabs(wrapDeg(h.angle - o.angle)) * perDeg < Outposts::PAVED + 12.0f) return true;
+                if (std::fabs(wrapDeg(h.angle - o.angle)) * perDeg < room) return true;
             return false;
         }), harvest.end());
     }
