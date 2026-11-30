@@ -1441,6 +1441,7 @@ struct App {
     float crawlerSpawnIn = 2.5f;    // seconds until the next one may come up
     bool crawlersMet = false;       // the first one has been announced (this session)
     bool pavingSeen = false;        // ...and the first to give up at a post's paving
+    bool beyondSystem = false;      // the ship is out past the last world (said once each time it goes: updateBeyond)
     float pavedNoticeIn = 0.0f;     // seconds before the cutter says again that paving won't cut
     float hotNoticeIn = 0.0f;       // ...or that it is too hot to cut
     bool bittenOnce = false;        // ...and the first bite
@@ -1596,6 +1597,15 @@ static int dominantBody(Vec2 p) {
 // The point the camera and all the surface dressing key off: the astronaut
 // when on foot, the ship otherwise.
 static Vec2 playerPos() { return app.spacewalking ? app.astronaut.pos : app.lander.pos; }
+// How far the system reaches from its star: the farthest any world is from
+// it now, atmosphere and all.
+static float systemReach() {
+    Vec2 sun = app.planets[app.sunIdx].center;
+    float reach = 1.0f;
+    for (const Planet& p : app.planets)
+        reach = std::max(reach, dist(p.center.x, p.center.y, sun.x, sun.y) + p.atmosphereOuterRadius());
+    return reach;
+}
 
 static float smoothstepf(float e0, float e1, float x) {
     float t = (x - e0) / (e1 - e0);
@@ -4035,6 +4045,9 @@ static std::string objective() {
                                                      "glowcap", "gold"};
         return std::string(id >= 0 && id < App::ITEM_COUNT ? names[id] : "?");
     };
+    // Out past the last world without a drive: the way back comes first.
+    if (app.beyondSystem && app.upgrades[Trade::StarDrive] < 1)
+        return "Turn back: there is nothing out here (M shows the system)";
     int moon = homeMoon();
     std::string moonName = moon >= 0 ? displayName(app.planets[moon]) : std::string("the moon");
     if (!(app.flags & App::F_LANDED)) return "Land the ship: slow, upright, on level ground";
@@ -6443,14 +6456,8 @@ static void updateView(float timeScale) {
     Vec2 target = focusPos;
     if (app.mapMode) {
         // System map: frame every orbit around the star.
-        float extent = 1.0f;
-        for (const Planet& p : app.planets) {
-            float reach = dist(p.center.x, p.center.y, app.planets[app.sunIdx].center.x,
-                               app.planets[app.sunIdx].center.y) + p.atmosphereOuterRadius();
-            if (reach > extent) extent = reach;
-        }
         float fit = (app.width < app.height ? app.width : app.height) * 0.46f;
-        targetScale = fit / extent;
+        targetScale = fit / systemReach();
         target = app.planets[app.sunIdx].center;
         focusVel = Vec2(0, 0);
     } else {
@@ -8261,6 +8268,26 @@ static void updateDiscovery() {
     }
 }
 
+// Out past the last world there is nothing to fly to: another star is a jump
+// away, never a flight. Say so each time the ship goes out there, rather than
+// let it drift on in silence until the tank is dry (and objective() points
+// the way back until it has come in again).
+static constexpr float BEYOND_OUT = 1.25f;          // x the system's reach: out of it...
+static constexpr float BEYOND_IN = 1.12f;           // ...and back in
+static void updateBeyond() {
+    Vec2 sun = app.planets[app.sunIdx].center, at = playerPos();
+    float out = dist(at.x, at.y, sun.x, sun.y) / systemReach();
+    if (app.beyondSystem) {
+        if (out < BEYOND_IN) app.beyondSystem = false;
+        return;
+    }
+    if (out < BEYOND_OUT || app.state != PLAYING || app.titleOpen) return;
+    app.beyondSystem = true;
+    showEvent("Open space", app.upgrades[Trade::StarDrive] >= 1
+                  ? "Nothing out here for light years. J opens the galaxy map: pick a star to jump to"
+                  : "Nothing out here for light years. Only a star drive reaches another star: turn back");
+}
+
 // Push the "where am I" readout to the DOM HUD, only when it changes.
 static void updateNavHud() {
     int total = 0, found = 0;
@@ -8673,6 +8700,7 @@ static void mainLoop() {
     }
 
     updateDiscovery();
+    updateBeyond();
     updateZoom(timeScale);
     updateView(timeScale);
     updateShootingStar(dt);

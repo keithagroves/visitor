@@ -58,6 +58,14 @@ a chapter, the jump is the chapter break, and equipment carries over.
 every star the drive reaches, and the worlds you are first to chart are
 yours to name. See [universe.md](universe.md).)
 
+The drive is the only way out: no amount of flying reaches another star,
+and the game says so rather than let the ship drift until the tank is dry.
+A quarter again as far from the star as the farthest world, an *Open space*
+banner says there is nothing out there for light years (with a drive: that
+J picks a star to jump to), each time the ship goes out; without a drive
+the objective line says to turn back until it has come in again.
+(updateBeyond in main.cpp.)
+
 **2. Progress is equipment, and equipment is never lost.** Not in a crash,
 not when the suit fails, not on a jump. What you have built is the save file
 that matters. *Not:* the current restart-from-nothing on a crash.
