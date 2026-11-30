@@ -269,7 +269,7 @@ public:
     // some a little in front (toward the viewer, drawn over whoever walks
     // past). `depth` is that front/back position; nearfield.cpp turns it into
     // a place on screen, a size and a parallax, which is what gives the ground
-    // its depth. Placed once at generate(); the mining laser harvests them and
+    // its depth. Placed once at generate(); the collector harvests them and
     // they grow back. (The dark framing band along the bottom of the screen
     // and its props are separate: main's drawForeground.)
     struct Harvestable {
@@ -334,8 +334,8 @@ public:
     // A clump of ore buried in the rock (deposits.cpp). Clumps are seeded on a
     // grid from the planet's seed and worked out when needed, so nothing is
     // stored for one until it is found: digging up to it (or a cave wall
-    // running past it) reveals it, and the mining laser takes it out a piece
-    // at a time — or the terrain cutter, held on it, burns it away.
+    // running past it) reveals it, and the collector takes it out a piece
+    // at a time — or the drill beam, held on it, burns it away.
     struct Ore {
         enum Kind : unsigned char { Ferrite = 0, Crystal = 1, Gold = 2 };
         Vec2  local;       // center, planet-local (where it physically is)

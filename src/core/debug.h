@@ -103,8 +103,8 @@ struct Debug {
     // square's chance of holding a vein. 1 = a find every ten seconds or so
     // of tunnelling; 0 = none.
     float oreRichness = 1.0f;
-    // The terrain cutter, held on a clump of ore, burns it away (nothing is
-    // collected): this many times longer than the mining laser takes to mine
+    // The drill beam, held on a clump of ore, burns it away (nothing is
+    // collected): this many times longer than the collector takes to mine
     // it. 3 = about four seconds for gold.
     float oreBurn = 3.0f;
     // Water. waterLevel raises (+) or lowers (-) every sea by this many world

@@ -1344,7 +1344,7 @@ struct App {
     int prevPinIdx = -1;
     float prevSunOverride = -5.0f;
 
-    // Mining laser (on foot): what it is cutting, where the beam ends, and the
+    // Collector (on foot): what it is cutting, where the beam ends, and the
     // loose bits it throws off. Particles are stored relative to the center of
     // the world you're on, so they ride its orbit with everything else.
     struct Particle {
@@ -1356,11 +1356,11 @@ struct App {
                                     // 7 clod of earth (falls; drawn solid, not glowing)
     };
     std::vector<Particle> particles;
-    // The hand tool has three modes (Q cycles, 1/2/3 pick): the mining laser,
-    // which cuts plants / rocks / crystals, the terrain cutter, which eats
+    // The hand tool has three modes (Q cycles, 1/2/3 pick): the collector,
+    // which cuts plants / rocks / crystals, the drill beam, which eats
     // rock, and the blade, for what attacks you. All on the mouse button.
-    int toolMode = 0;               // 0 = mining laser, 1 = terrain cutter, 2 = blade
-    // (Everyone has a terrain cutter: the starter one, upgrades[Trade::Cutter]
+    int toolMode = 0;               // 0 = collector, 1 = drill beam, 2 = blade
+    // (Everyone has a drill beam: the starter one, upgrades[Trade::Cutter]
     // == 0, overheats after a short burst — Trade::cutterBurst.)
     bool prevToolKey = false;
     bool prevPickKey[3] = {false, false, false};   // 1 / 2 / 3: pick a tool
@@ -2212,12 +2212,12 @@ static float surfaceDressing() {
 }
 
 // ============================================================================
-// Mining laser + harvesting (on foot). Hold the mouse button to fire at the
+// Collector + harvesting (on foot). Hold the mouse button to fire at the
 // cursor; plants and minerals on the ground strip (Planet::harvest, placed in
 // depth by nearfield.cpp) come apart under the beam and fly to the player.
 // ============================================================================
 static constexpr float LASER_RANGE = 300.0f;        // world units from the player
-// Terrain cutter (the tool's second mode).
+// Drill beam (the tool's second mode).
 static constexpr float CUT_REACH = 120.0f;          // how far the cutter reaches
 static constexpr float CUT_RADIUS = 20.0f;          // a bite is a circle this big (a tunnel 40 high: the figure needs 36.5)
 static constexpr float CUT_BITE = 3.0f;             // how deep each bite goes into the face
@@ -2528,10 +2528,10 @@ static constexpr int FLARE_MAKE = 3, FLARE_CARBON = 2, FLARE_FERRITE = 1, FLARE_
 // different milestones.") So the shop opens with the one thing the objective
 // line is asking for, and each step up the ladder puts the next few things on
 // the shelf:
-//   0  to begin with                       the terrain cutter
+//   0  to begin with                       the drill beam
 //   1  Cutter I built (the caves are open)  seals, pack, jetpack cell; flares
 //   2  Seals I built (the moon is in reach) fuel tank, cargo bay
-//   3  landed on the moon, or its crystal   mining laser, scanner
+//   3  landed on the moon, or its crystal   collector, scanner
 //   4  Laser II, gold, or another planet    the star drive
 // Whatever you already own some of is always offered.
 static int shopStage() {
@@ -2551,11 +2551,11 @@ static bool flaresOffered() { return shopStage() >= 1 || app.flares > 0; }
 static std::string shopNext() {
     int moon = homeMoon();
     switch (shopStage()) {
-        case 0: return "The traders build more once you have Cutter I.";
+        case 0: return "The traders build more once you have Drill beam I.";
         case 1: return "More to build once you have Seals I.";
         case 2: return "More to build once you have landed on " +
                        (moon >= 0 ? displayName(app.planets[moon]) : std::string("the moon")) + ".";
-        case 3: return "One more thing to build once you have Laser II.";
+        case 3: return "One more thing to build once you have Collector II.";
         default: return std::string();
     }
 }
@@ -3209,7 +3209,7 @@ static float suitRate(int* hazard) {
 static void useCarbon() {
     if (!app.spacewalking) return;
     if (app.suit > 0.97f) { notice("The suit is full"); return; }
-    if (app.pack[Trade::CARBON] < 5) { notice("Needs 5 carbon (cut plants with the mining laser)"); return; }
+    if (app.pack[Trade::CARBON] < 5) { notice("Needs 5 carbon (gather plants with the collector)"); return; }
     app.pack[Trade::CARBON] -= 5;
     app.inventoryDirty = true;
     app.suit = std::min(1.0f, app.suit + 0.25f);
@@ -3226,7 +3226,7 @@ static void makeFuel() {
     if (room < 0.5f) { notice("The tank is full"); return; }
     int have = haveItem(Trade::CARBON, true);
     if (have <= 0) {
-        notice("No carbon to make fuel from: cut plants with the mining laser");
+        notice("No carbon to make fuel from: gather plants with the collector");
         return;
     }
     int use = std::min(have, (int)std::ceil(room / per));
@@ -3309,8 +3309,9 @@ static constexpr int SERPENT_CARBON = 6;            // what a sea serpent leaves
 static constexpr float SERPENT_BITE = 1.25f;        // its bite, as a share of a crawler's
 static constexpr float SERPENT_DEEP = 110.0f;       // water this deep can hide one (a sea or a lake, not a pond)
 static constexpr float SERPENT_BACK = 300.0f;       // seconds before another comes, once one is killed
-// (The blade: the game called it the light sword until 2026-11-30, and the
-// code still says sword.)
+// (The names the player reads changed on 2026-11-30 and the code's did not:
+// the collector is the laser here, the drill beam the cutter, the blade the
+// sword.)
 static constexpr int TOOL_SWORD = 2;
 
 // How high the sun stands at a point on a world (-1..1: the dot of "up" there
@@ -4350,13 +4351,13 @@ static std::string objective() {
     if (!(app.flags & App::F_LANDED)) return "Land the ship: slow, upright, on level ground";
     if (!(app.flags & App::F_POST)) return "Step out (E) and walk to the trading post";
     if (!(app.flags & App::F_SOLD)) return "Sell something at the trading post";
-    if (!(app.flags & App::F_FUELED)) return "Make fuel: cut plants for carbon, then F in the ship";
-    if (app.upgrades[Trade::Cutter] < 1) return "Build Cutter I, which never overheats (10 ferrite: mine rocks with the laser)";
+    if (!(app.flags & App::F_FUELED)) return "Make fuel: gather plants for carbon, then F in the ship";
+    if (app.upgrades[Trade::Cutter] < 1) return "Build Drill beam I, which never overheats (10 ferrite: take rocks with the collector)";
     if (!((app.everHeld >> Trade::CALCITE) & 1u)) return "Bring back calcite from a cave (under a mesa)";
     if (app.upgrades[Trade::Seals] < 1) return "Get Seals I at a trader, for worlds without air";
     if (!(app.flags & App::F_MOON)) return "Fly to " + moonName + " and land on it";
     if (!((app.everHeld >> app.sys.moon) & 1u)) return "Mine " + name(app.sys.moon) + " on " + moonName;
-    if (app.upgrades[Trade::Laser] < 1) return "Build Laser II from " + name(app.sys.moon) + ": it mines gold";
+    if (app.upgrades[Trade::Laser] < 1) return "Build Collector II from " + name(app.sys.moon) + ": it takes gold";
     if (!((app.everHeld >> Trade::GOLD) & 1u)) return "Mine gold, deep underground";
     if (!(app.flags & App::F_PLANET)) return "Land on another planet (a bigger tank helps)";
     if (app.upgrades[Trade::StarDrive] < 1) {
@@ -4829,7 +4830,7 @@ static void drawPlumePass() {
 // darker, until it is all but black — except what a light reaches: the
 // suit's own lamp (a small pool round the player), the blade (a wider,
 // coloured one while it is drawn, flaring on a swing), the glowing things
-// that grow in caves, rock still hot from the cutter, the mining laser where
+// that grow in caves, rock still hot from the cutter, the collector where
 // it lands, and flares. A flare is thrown (G, toward the aim), falls,
 // bounces once or twice off the rock and lies there burning red for half a
 // minute. Traders make them from carbon and ferrite (tradeMakeFlares).
@@ -5022,7 +5023,7 @@ static void drawCaveDark() {
         float g = flareGlow(f, time);
         add(p.center + f.local, FLARE_LIGHT * (0.55f + 0.45f * g), std::min(1.0f, 1.2f * g), 1.0f, 0.32f, 0.20f);
     }
-    // The mining laser where it lands, and rock the cutter has just heated.
+    // The collector where it lands, and rock the cutter has just heated.
     if (app.laserOn) add(app.laserEnd, 60.0f, 0.8f, 1.0f, 0.75f, 0.5f);
     for (const App::Burn& b : app.burns)
         if (b.heat > 0.05f) add(p.center + b.local, 30.0f + 50.0f * b.heat, b.heat, 1.0f, 0.4f, 0.1f);
@@ -5183,7 +5184,7 @@ static void carveRefocused(Planet& p) {
     Deposits::scanWindow(p);
 }
 
-// The terrain cutter held on a clump of ore: it heats — the beam ends on it,
+// The drill beam held on a clump of ore: it heats — the beam ends on it,
 // throwing sparks, then embers and smoke as it reddens — and after
 // Deposits::burnSeconds it burns away, pocket and all. Nothing is collected.
 static void burnOre(Planet& p, int idx, float dt, Vec2 tool) {
@@ -5267,7 +5268,7 @@ static void burnOre(Planet& p, int idx, float dt, Vec2 tool) {
     app.burnOre = -1;
 }
 
-// What the mining laser would work at a point: something growing on the
+// What the collector would work at a point: something growing on the
 // ground strip, something growing in a cave, or ore the cutter has uncovered
 // (at most one of them: underground that is what you are aiming at, out on
 // the surface a plant comes first; ore is in the wall, behind anything
@@ -5456,7 +5457,7 @@ static void updateLaser(float dt, float time) {
                           0.7f + fxRand() * 0.5f, 2.0f + fxRand() * 2.0f, steam, 3);
         }
         if (app.hotNoticeIn <= 0.0f) {
-            notice("The cutter is cooling down. Cutter I from a trader never overheats");
+            notice("The drill beam is cooling down. Drill beam I from a trader never overheats");
             app.hotNoticeIn = 3.0f;
         }
         return;
@@ -5472,7 +5473,7 @@ static void updateLaser(float dt, float time) {
         app.cutHeat = 1.0f;
         app.cutOverheat = true;
         app.cutTimer = 0.0f;
-        notice("The cutter overheated: it cools in a few seconds. Cutter I from a trader never overheats");
+        notice("The drill beam overheated: it cools in a few seconds. Drill beam I from a trader never overheats");
         app.hotNoticeIn = 3.0f;
         Vec2 u = (a.pos - p.center).normalize();
         for (int i = 0; i < 7; i++)
@@ -5490,7 +5491,7 @@ static void updateLaser(float dt, float time) {
     // pack, and the stock laser cannot work gold — it glances off.
     auto canTake = [&](bool gold) {
         if (gold && !Trade::laserMinesGold(app.upgrades[Trade::Laser])) {
-            notice("Gold is too hard for this laser: Laser II mines it");
+            notice("Gold is too hard for this collector: Collector II takes it");
             return false;
         }
         if (packRoom() <= 0) {
@@ -5502,7 +5503,7 @@ static void updateLaser(float dt, float time) {
     };
     const float cutInterval = CUT_INTERVAL / Trade::cutterScale(app.upgrades[Trade::Cutter]);
     if (cutter) {
-        // ---- Terrain cutter ---------------------------------------------------
+        // ---- Drill beam ---------------------------------------------------
         // Things on the walking line are drawn WALK_DROP below where they
         // physically are (see the body shader), so what the cursor points at
         // is that far above it in the physical world: aim there. The beam runs
@@ -5542,7 +5543,7 @@ static void updateLaser(float dt, float time) {
             bool nearShip = dist(hit.x, hit.y, app.lander.pos.x, app.lander.pos.y) < 90.0f || paved;
             // (Say why, now and then, while the cutter is held on it.)
             if (paved && app.pavedNoticeIn <= 0.0f) {
-                notice("The ground round a trading post is paved: the cutter won't cut it");
+                notice("The ground round a trading post is paved: the drill beam won't go through it");
                 app.pavedNoticeIn = 4.0f;
             }
             Vec2 c = hit - dir * (CUT_RADIUS - CUT_BITE);
@@ -6034,7 +6035,7 @@ static void drawLaserFx(float time) {
                 r.triangleV(a0, col, b0, col, b1, col);
                 r.triangleV(a0, col, b1, col, a1, col);
             };
-            // Mining laser: hot orange. Terrain cutter: the ship's teal.
+            // Collector: hot orange. Drill beam: the ship's teal.
             const bool cut = app.laserCutting;
             const float g0[3] = {cut ? 0.20f : 1.0f, cut ? 0.85f : 0.36f, cut ? 0.80f : 0.16f};
             const float g1[3] = {cut ? 0.35f : 1.0f, cut ? 0.95f : 0.55f, cut ? 0.88f : 0.25f};
@@ -9135,7 +9136,7 @@ static void mainLoop() {
             slideDust(timeScale);
         }
 
-        // Q cycles the hand tool: mining laser, terrain cutter, blade.
+        // Q cycles the hand tool: collector, drill beam, blade.
         // 1, 2 and 3 pick one directly (so does a click on the tool bar).
         bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
         if (toolKey && !app.prevToolKey) app.toolMode = (app.toolMode + 1) % 3;
@@ -9222,7 +9223,7 @@ static void mainLoop() {
     updateShootingStar(dt);
     updateWind(dt);
 
-    // Mining laser, regrowth of what it cut, and the bits it throws off. After
+    // Collector, regrowth of what it cut, and the bits it throws off. After
     // the camera: the cursor is turned into a world point through the view,
     // and the world moves ~60 units a frame along its orbit — aiming through
     // last frame's view would put the beam that far off target.
@@ -9435,7 +9436,7 @@ static void mainLoop() {
     drawWaterPass(2, shaderTime);
 
     // 3c1) Harvestables IN FRONT of the walking line, over the ship and the
-    //      astronaut — you walk behind the grass — then the mining laser, its
+    //      astronaut — you walk behind the grass — then the collector, its
     //      sparks and the harvested bits on top of those.
     {
         NearField::Frame nf = nearFrame(shaderTime);

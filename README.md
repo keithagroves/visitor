@@ -49,7 +49,7 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | W | Jump |
 | Space | Jetpack |
 | Hold mouse button | Fire your tool at the cursor |
-| 1 / 2 / 3 | Take the mining laser, the terrain cutter or the blade in hand (Q cycles them; so does a click on the tool bar) |
+| 1 / 2 / 3 | Take the collector, the drill beam or the blade in hand (Q cycles them; so does a click on the tool bar) |
 | F | Breathe carbon into the suit |
 | C | Scan for ore (once you have a scanner) |
 | E | Trade, when standing at a trader's stall |

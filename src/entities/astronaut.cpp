@@ -431,7 +431,7 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
     float drop = (GROUND - lowest) * (1.0f - airW);
     float breathe = sinf(idleAnim) * 0.6f * (1.0f - stride) * (1.0f - airW) * (1.0f - aim);
 
-    // Aiming the mining laser: both arms swing onto the line from the shoulder
+    // Aiming the collector: both arms swing onto the line from the shoulder
     // to the target, and the body straightens up to shoot. The target is
     // brought into the figure's own frame (undo the stand rotation, the scale,
     // the facing mirror and the body drop).
@@ -703,7 +703,7 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
         r.circle(handN.x + d.x * 3.0f, handN.y + d.y * 3.0f, 2.6f, 10);
     }
 
-    // Mining laser: a stubby gun in the near hand, along the aim line.
+    // Collector: a stubby gun in the near hand, along the aim line.
     {
         Vec2 d = dirDown(aimDeg);
         Vec2 tip = handN + d * 11.0f;

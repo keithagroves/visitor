@@ -83,9 +83,9 @@ int   cowStalls(int level);      // cows the hold takes
 float suitScale(int level);      // x how long the suit lasts where it drains
 int   packSize(int level);       // items the suit carries
 float jetpackScale(int level);   // x the jetpack's tank
-float cutterScale(int level);    // x how fast the terrain cutter bites
+float cutterScale(int level);    // x how fast the drill beam bites
 int   cutterBurst(int level);    // bites the cutter takes before it overheats (0 = it never does)
-float laserScale(int level);     // x how fast the mining laser works
+float laserScale(int level);     // x how fast the collector works
 bool  laserMinesGold(int level);
 int   driveRange(int level);     // how far the star drive jumps, in light years on the galaxy map (0 = no drive)
 // The same as one number for the panel (percent, items, cows, x).

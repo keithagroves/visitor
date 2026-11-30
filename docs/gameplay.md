@@ -84,7 +84,7 @@ that is the only thing it gates:
 |---|---|---|
 | **Ship** | Where can you go? | **Range** — the tank decides which worlds one hop reaches |
 | **Suit** | How long can you stay, how much can you carry? | **Time** — the suit meter on hostile worlds; the pack's size |
-| **Tool** | What can you take? | **Hardness** — the cutter opens the underground; gold needs a better laser |
+| **Tool** | What can you take? | **Hardness** — the drill beam opens the underground; gold needs a better collector |
 
 **5. On foot you run on a suit meter.** One bar. It does not move on worlds
 with good air (the home world, jungle worlds); everywhere else it drains, at
@@ -142,13 +142,13 @@ tank: the cargo is lost), and a rescue always sets you down on a world where
 plants grow, with 20 fuel. Arriving in a new system after a jump starts with what the jump left in the tank, never less than 20
 too. The tank is saved; a bigger tank is room, not fuel.
 
-**11. Cutter I is the first thing you buy.** (Revised 2026-11-29: the user
-asked to start the player off with a limited cutter, "there is a cool down
+**11. Drill beam I is the first thing you buy.** (Revised 2026-11-29: the user
+asked to start the player off with a limited drill beam, "there is a cool down
 and this will motivate them to get an upgrade but learn what it does early in
-the game".) You start with a *starter cutter*: it digs like the real one, but
+the game".) You start with a *starter drill beam*: it digs like the real one, but
 after a burst of 24 bites (about a second and a half, two body-lengths of
 tunnel) it overheats and locks for five seconds while it cools; short bursts
-cool on their own. Burning ore heats it too. Cutter I, the first purchase,
+cool on their own. Burning ore heats it too. Drill beam I, the first purchase,
 never overheats; it should be yours inside ten minutes. The tool bar at the
 foot of the screen shows the heat. (Trade::cutterBurst; CUT_COOL_* in
 main.cpp.)
@@ -235,7 +235,7 @@ there.
   desert or a volcanic world. The drop-in point and the trading posts stay
   open ground.
 - **A wood is the best place for carbon.** A tree takes about a second and
-  a half to two of the laser and gives 5 to 12 carbon by its size; it is
+  a half to two of the collector and gives 5 to 12 carbon by its size; it is
   back in a few minutes. Per second of beam that is no better than
   flowers: the gain is that the next one is a step away.
 - **You walk through a wood, not past it.** Most trees stand behind the
@@ -311,7 +311,7 @@ world orbits. On every world with life on it — not the airless moons —
 **crawlers** come up out of the ground there after dark, and the natural
 caves have **bats** whatever the hour. Built 2026-11-25; the rules below
 are first passes. The user's: crawlers at night, bats in the caves by day,
-a blade that cuts toward the mouse on the laser's button and has to be
+a blade that cuts toward the mouse on the collector's button and has to be
 drawn, right-click left for interacting, the Hollow Knight feel. The rest
 is my call, not yet confirmed.
 
@@ -349,7 +349,7 @@ is my call, not yet confirmed.
   an answer, and six seconds after you do it goes. One at a time. (The
   `serpents` knob; src/entities/serpent.h.)
 - **The blade** is everyone's from the start (a new player can land
-  at night). It is the hand tool's third mode: **Q** cycles laser → cutter
+  at night). It is the hand tool's third mode: **Q** cycles collector → drill beam
   (once bought) → blade, and **1 / 2 / 3** pick one, so you **draw it**
   when something comes for you (the game says so, at most every 25 s, when
   something is coming and the blade is not out). Drawn, it is always out:
@@ -397,7 +397,7 @@ is my call, not yet confirmed.
 - **Shelter.** None come up near a trading post (450 along the ground),
   and one that reaches the edge of its paving (215 either side of the
   stall, a kerb in the locals' paint and a lamp at each end) digs back in:
-  a post is safe ground at night. The paving is also why the cutter won't
+  a post is safe ground at night. The paving is also why the drill beam won't
   dig there. None come up while you are underground (they will follow you into
   a hole they can drop into). They stop at the water's edge. In the ship
   you are out of reach; they give up after a few seconds.
@@ -452,8 +452,8 @@ Everything you can own, and nothing else:
 | **Suit** | Seals | 3 | suit time 2x / 3x / 4x |
 | | Pack | 3 | carries 40 items stock, then 70 / 100 / 140 |
 | | Jetpack cell | 3 | +40% jetpack fuel each |
-| **Tool** | Terrain cutter | 3 | you start with the starter (overheats after a short burst); I never overheats; then +35% / +75% cutting speed |
-| | Mining laser | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
+| **Tool** | Drill beam | 3 | you start with the starter (overheats after a short burst); I never overheats; then +35% / +75% cutting speed |
+| | Collector | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
 | | Scanner | unlock | a pulse that shows buried ore nearby for a few seconds |
 | | Blade | owned | the tool's third mode (Q, or 3): a click is a cut toward the cursor (see *Night*); not upgraded yet |
 
@@ -464,18 +464,30 @@ Any trader builds anything you have the materials for.
 
 | Tier | Key material | Where it is | What it builds | What that opens |
 |---|---|---|---|---|
-| 0 | ferrite | home, on the ground | **Cutter I** | the underground, without stopping to cool |
-| I | calcite, glowcap, home crystal | home: caves, ground | Seals I, Tank I, Pack I, Jetpack I, Cargo I, cutter speed | **the moon** |
-| – | moon crystal | the moon | **Laser II**, **Scanner** | **gold** |
+| 0 | ferrite | home, on the ground | **Drill beam I** | the underground, without stopping to cool |
+| I | calcite, glowcap, home crystal | home: caves, ground | Seals I, Tank I, Pack I, Jetpack I, Cargo I, drill beam speed | **the moon** |
+| – | moon crystal | the moon | **Collector II**, **Scanner** | **gold** |
 | II | gold | deep, on any world | Tank II, Seals II, Pack II, Jetpack II, Cargo II | **the near planets** |
-| III | far crystals, two kinds | other planets | Tank III, Seals III, Laser III, Pack III, Jetpack III, Cargo III | **the far and hostile worlds** |
+| III | far crystals, two kinds | other planets | Tank III, Seals III, Collector III, Pack III, Jetpack III, Cargo III | **the far and hostile worlds** |
 | ★ | every kind of crystal in the system, and gold | everywhere | **Star drive** (II and III: more of the same) | **the next system, then further** |
 
 First-pass costs: ten to twenty of the key material and credits rising from
-150 (the cutter) to about 1,500 (tier III); the star drive is ten of every
+150 (the drill beam) to about 1,500 (tier III); the star drive is ten of every
 crystal kind, thirty gold and 3,000 credits. The trade panel shows each
 recipe with have / need counts and, for a material you have never held,
 where it is found.
+
+## What the hand tools are called
+
+(2026-11-30.) The **collector** takes things: plants, rocks, crystals, ore.
+The **drill beam** digs: tunnels and shafts. The **blade** is for what
+attacks you. They were the mining laser, the terrain cutter and the light
+sword. The user: "I feel like the Terrain Cutter and Mining Laser are easy
+to mix up on purpose", then "Let's go with collector and drill beam." The
+game told you to *cut* plants with the *mining* laser while the *cutter*
+was the one that mined into rock. So the words go with the names too: the
+collector gathers or takes, the drill beam digs. The code still says laser,
+cutter and sword.
 
 ## The shop grows with you
 
@@ -489,14 +501,14 @@ step up puts the next few things on the shelf:
 
 | When | The traders add |
 |---|---|
-| to begin with | the terrain cutter |
-| Cutter I built (the caves are open) | seals, pack, jetpack cell; flares |
+| to begin with | the drill beam |
+| Drill beam I built (the caves are open) | seals, pack, jetpack cell; flares |
 | Seals I built (the moon is in reach) | fuel tank, cargo bay |
-| landed on the moon, or holding its crystal | mining laser, scanner |
-| Laser II, or gold, or another planet | the star drive |
+| landed on the moon, or holding its crystal | collector, scanner |
+| Collector II, or gold, or another planet | the star drive |
 
 Under the tiles a line says what brings more ("The traders build more once
-you have Cutter I"), so the shop never looks finished when it is not. What
+you have Drill beam I"), so the shop never looks finished when it is not. What
 has just arrived is tagged NEW until the panel is closed. Whatever you
 already own some of is always offered, and the two goods a post sells are
 there from the start. (shopStage / offered in main.cpp; the stages and what
@@ -509,12 +521,12 @@ Nothing in the pack should be junk.
 | Resource | From | Used for | Sells for |
 |---|---|---|---|
 | Carbon | plants, most from trees | **suit air in the field** (5 carbon = a quarter of the bar); flares | almost nothing; a lot where nothing grows |
-| Ferrite | rocks, shallow ore | the cutter, and some in most recipes; flares | little |
+| Ferrite | rocks, shallow ore | the drill beam, and some in most recipes; flares | little |
 | Calcite, glowcap | caves | tier I; glowcap for the scanner | modest |
 | Home crystal | home world | tier I | little at home, about 3x on other worlds |
-| Moon crystal | barren worlds | Laser II, scanner, tier II | the same pattern |
+| Moon crystal | barren worlds | Collector II, scanner, tier II | the same pattern |
 | Far crystals | other planets | tier III, the star drive | **the money**: carried between kinds of world |
-| Gold | deep rock, cave veins (Laser II) | tier II, the star drive | a lot, everywhere |
+| Gold | deep rock, cave veins (Collector II) | tier II, the star drive | a lot, everywhere |
 | Cows | home world (the herd grows back) | — | first money; nearly double off-world |
 
 Credits come mostly from carrying crystals between worlds, so the trading
@@ -526,13 +538,13 @@ credits prove you have **worked**. Every upgrade costs both.
 The objective line walks a new player up the first rungs, one at a time:
 
 1. Land. → 2. Step out and walk to the trading post. → 3. Sell something.
-→ 4. Build Cutter I. → 5. Bring back calcite from a cave.
+→ 4. Build Drill beam I. → 5. Bring back calcite from a cave.
 → 6. Get Seals I. → 7. Land on the moon. → 8. Bring back moon crystal.
 → 9. Mine gold. → 10. Reach another planet. → 11. Collect every kind of
 crystal (n of N). → 12. Build the star drive. → 13. Jump.
 
 Pacing targets for someone playing for the first time: first sale by
-minute 3, the cutter by minute 8, a purchase every three to five minutes
+minute 3, the drill beam by minute 8, a purchase every three to five minutes
 after that, the moon by minute 25, another planet by minute 45, the jump at
 ninety minutes to two hours. A second system should take about half that.
 
@@ -547,7 +559,7 @@ Borrowed, and what each one is here:
 | Trading posts; things worth more where they are rare | No Man's Sky | built |
 | Being paid for discoveries | No Man's Sky | charting pays credits |
 | A scanner that shows what is under the ground | No Man's Sky | the scanner |
-| Tool tiers: you can see the good ore before you can mine it | Minecraft | gold, visible from the first tunnel, needs Laser II |
+| Tool tiers: you can see the good ore before you can mine it | Minecraft | gold, visible from the first tunnel, needs Collector II |
 | Deeper is richer | Minecraft | built (gold from about 150 down) |
 | You lose what you carried, wake at your bed | Minecraft | decision 7; the last post is the bed |
 | Dig in to survive the night | Minecraft | underground is shelter |
@@ -607,7 +619,7 @@ from carbon**, M map, **T warp** (open space only: see *Warp*), **J galaxy map**
 you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the blade out, each click
-is a cut), **1 / 2 / 3 laser / cutter / blade** (or Q to cycle, or a click on the
+is a cut), **1 / 2 / 3 collector / drill beam / blade** (or Q to cycle, or a click on the
 tool bar), **F breathe carbon**,
 **C scan**, E trade / board, Tab pack and hold. The right mouse button is
 kept for interacting with things (chests, later). Online: **Enter
@@ -639,14 +651,14 @@ Each step leaves the game playable. All built 2026-11-23.
 1. **Keep what you build.** Save and load; a crash costs cargo and puts you
    at the last post; score becomes credits for charting. Nothing else
    matters while progress can vanish.
-2. **Turn the shop into the ladder.** Recipes cost materials; the cutter is
+2. **Turn the shop into the ladder.** Recipes cost materials; the drill beam is
    bought, not given; recipes show have / need; the objective line.
 3. **Pack and hold.** The pack's limit, the hold, trading from the hold
    when parked near a post, dropping things you do not want.
 4. **The suit meter.** Drain by kind of world, Seals, carbon top-ups,
    refills at the ship and at posts, heat follows the sun, shelter
    underground.
-5. **Tool walls.** Gold needs Laser II; the scanner.
+5. **Tool walls.** Gold needs Collector II; the scanner.
 6. **Flight as a wall.** Tune the tank so the stock ship reaches the moon
    and no further; time warp on long coasts (a hop is two minutes of
    nothing today); the herd grows back.
