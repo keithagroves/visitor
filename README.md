@@ -35,6 +35,7 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | A / D | Rotate |
 | Space | Tractor beam |
 | E | Leave / board the ship |
+| Hold F | Make fuel from the carbon you carry (or hold the FUEL gauge) |
 | M | System map |
 | T | Warp, in open space: the ship runs ahead along the way it is going (x4, then x16), and comes out of it at the speed it went in |
 | J | Jump to the next star, once you have built a star drive |
@@ -49,9 +50,10 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | W | Jump |
 | Space | Jetpack |
 | Hold mouse button | Fire your tool at the cursor |
-| 1 / 2 / 3 | Take the collector, the drill beam or the blade in hand (Q cycles them; so does a click on the tool bar) |
-| F | Breathe carbon into the suit |
-| C | Scan for ore (once you have a scanner) |
+| 1 / 2 / 3 | Take the collector, the drill beam or the blade in hand (Q cycles them; so does a click on the item bar) |
+| 4 | Throw a flare, once you have some |
+| 5 | Scan for ore, once you have a scanner |
+| F | Breathe carbon into the suit (or click the SUIT bar) |
 | E | Trade, when standing at a trader's stall |
 | Tab or I | Your pack and the ship's hold |
 

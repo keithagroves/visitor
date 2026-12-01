@@ -19,6 +19,7 @@
 #include "../world/deposits.h"
 #include "../world/outposts.h"
 #include "trade.h"
+#include "items.h"
 #include "../entities/lander.h"
 #include "../entities/cow.h"
 #include "../entities/astronaut.h"
@@ -1361,15 +1362,16 @@ struct App {
     // rock, and the blade, for what attacks you. All on the mouse button.
     int toolMode = 0;               // 0 = collector, 1 = drill beam, 2 = blade
     // (Everyone has a drill beam: the starter one, upgrades[Trade::Cutter]
-    // == 0, overheats after a short burst — Trade::cutterBurst.)
+    // == 0, overheats after a short burst; the better ones after longer ones —
+    // Trade::cutterBurst / cutterCool.)
     bool prevToolKey = false;
-    bool prevPickKey[3] = {false, false, false};   // 1 / 2 / 3: pick a tool
+    bool prevBarKey[8] = {false};   // 1, 2, 3 ...: the item bar's slots (barUse)
     bool laserCutting = false;      // this frame's beam is the cutter (for its color)
     float cutTimer = 0.0f;          // time banked toward the next bite
-    float cutHeat = 0.0f;           // the starter cutter's heat, 0..1 (1 = overheated)
+    float cutHeat = 0.0f;           // the cutter's heat, 0..1 (1 = overheated)
     bool cutOverheat = false;       // locked until it has cooled right down
     float cutWarm = 0.0f;           // seconds since it last took heat (it cools once this is past CUT_COOL_DELAY)
-    int toolsShown = -1;            // what the tool bar was last told, packed (the main loop sends it on a change)
+    std::string barTold;            // what the item bar was last told (the main loop sends it on a change)
     int cutBites = 0;               // bites taken (paces the smoke)
     // The last few bites, still hot (planet-local, cooling) — the body shader
     // makes the rock around them glow.
@@ -1395,14 +1397,15 @@ struct App {
     Vec2 laserEnd;
     float laserDepth = 0.0f;        // near-field depth of whatever the beam ends on
     bool laserHit = false;          // beam ends on something (item or ground), not open sky
-    // What the player owns, by item id: 0 carbon, 1 ferrite, then one crystal
-    // per world archetype (2 + Planet::archetype) — each kind of world grows
-    // its own — then calcite, glowcap, gold. The suit's PACK is small; the
+    // What the player owns, by item id (items.h has the table): 0 carbon, 1
+    // ferrite, then one crystal per world archetype (2 + Planet::archetype) —
+    // each kind of world grows its own — then calcite, glowcap, gold; after
+    // those materials, the kit (flares). The suit's PACK is small; the
     // ship's HOLD is the bank (docs/gameplay.md, decision 6): boarding empties
-    // the pack into it, all but the carbon (that is your air). Cows live in
-    // the hold's stalls (`cargo`). The names, icons and the panel live in
-    // shell.html.
-    static constexpr int ITEM_COUNT = 12;
+    // the pack into it, all but the carbon (that is your air) and the kit.
+    // Cows live in the hold's stalls (`cargo`). The icons, the words and the
+    // panel live in shell.html.
+    static constexpr int ITEM_COUNT = Items::COUNT;
     static constexpr int ITEM_CAVE = 9;         // first of the cave items: calcite, glowcap, gold
     int pack[ITEM_COUNT] = {0};
     int hold[ITEM_COUNT] = {0};
@@ -1427,6 +1430,13 @@ struct App {
     float suit = 1.0f;
     int suitWarned = 0;             // 0 none, 1 = the 25% warning shown, 2 = the 10%
     bool prevAirKey = false;
+    // Making fuel (F held aboard: pourFuel): a pour under way, what it has
+    // used and made so far, and when the next piece goes in.
+    bool pouring = false;
+    bool pourOver = false;          // it ended by itself (full, or no carbon left): nothing more until F is let go
+    float pourIn = 0.0f, pourHeld = 0.0f;
+    int pourCarbon = 0;
+    float pourMade = 0.0f;
     // Time warp in open space (T): 1, 4 or 16 simulation steps a frame.
     int warp = 1;                   // the warp asked for: 1 (off), 4 or 16 frames of the ship's flight a frame
     float warpRate = 1.0f;          // ...and what it is running at now (it eases up and back)
@@ -1477,6 +1487,7 @@ struct App {
     bool beyondSystem = false;      // the ship is out past the last world (said once each time it goes: updateBeyond)
     float pavedNoticeIn = 0.0f;     // seconds before the cutter says again that paving won't cut
     float hotNoticeIn = 0.0f;       // ...or that it is too hot to cut
+    bool hotExplained = false;      // the overheat has been explained once (this session): after that the tool bar shows it
     bool bittenOnce = false;        // ...and the first bite
     bool batsMet = false;           // ...and the first bat waking
     float swordT = -1.0f;           // seconds into the current swing (< 0 = not swinging)
@@ -1520,7 +1531,7 @@ struct App {
     int upgrades[Trade::UPGRADES] = {0};
     int tradePost = -1;
     int nearPost = -1;
-    std::string promptShown;        // the "E - ..." hint on the page, as last sent
+    std::string promptShown;        // what E does here (hint | verb | who), as last sent to the page
     int traderHudKey = -2;          // change detector for the HUD's nearest-trader readout
     unsigned int fxSeed = 2463534242u;
 
@@ -1573,11 +1584,10 @@ struct App {
     bool plumeGround = false;       // some of its cells are marked as ground
     int plumeMaskAge = 0;           // frames since the ground under it was last looked at
 
-    // Dark caves and flares (updateFlares / drawCaveDark). `flares`: how
-    // many you carry (traders make them; G throws one). `thrown`: the ones
-    // burning, planet-relative, on the world they were thrown on.
-    static constexpr int FLARES_MAX = 12;
-    int flares = 0;
+    // Dark caves and flares (updateFlares / drawCaveDark). The flares you
+    // carry are an item (pack[Items::FLARE]; traders make them, the item bar
+    // throws one). `thrown`: the ones burning, planet-relative, on the world
+    // they were thrown on.
     struct Flare { int planet; Vec2 local, vel; float life; bool resting = false; float seed; };
     std::vector<Flare> thrown;
     bool prevFlareKey = false;
@@ -1608,7 +1618,7 @@ static App app;
 static Planet& homePlanet() { return app.planets[app.homeIdx]; }
 static Planet& dominantPlanet() { return app.planets[app.dominantIdx]; }
 
-static_assert(App::ITEM_COUNT == Trade::ITEMS, "Trade prices cover every inventory item");
+static_assert(Trade::ITEMS == Items::MATERIALS, "Trade prices cover every material");
 
 // Body with the strongest pull at a point (the one you're "at"). The sun is
 // excluded: nothing lands there, and the camera should never frame against it.
@@ -1658,7 +1668,7 @@ static constexpr int KEY_M = 77;
 static constexpr int KEY_F = 70;   // on foot: breathe carbon into the suit
 static constexpr int KEY_T = 84;   // in open space: warp
 static constexpr int KEY_C = 67;   // on foot: scanner pulse
-static constexpr int KEY_1 = 49;   // on foot: 1 laser, 2 cutter, 3 blade
+static constexpr int KEY_1 = 49;   // on foot: 1, 2, 3 ... the item bar's slots
 static constexpr int KEY_J = 74;   // the galaxy map (and from it, with a star drive, the jump)
 static constexpr int KEY_N = 78;   // name the world you have just charted (docs/universe.md)
 static constexpr int KEY_G = 71;   // on foot: throw a flare
@@ -1672,9 +1682,11 @@ static float maxFuel() { return gDebug.maxFuel * Trade::fuelScale(app.upgrades[T
 static int maxCargo() { return Trade::cowStalls(app.upgrades[Trade::CargoBay]); }
 static int packSize() { return Trade::packSize(app.upgrades[Trade::Pack]); }
 static int holdSize() { return Trade::holdSize(app.upgrades[Trade::CargoBay]); }
+// How much of the pack (or the hold) is taken: the materials in it. (Kit
+// is on the item bar and takes no room.)
 static int itemTotal(const int* a) {
     int n = 0;
-    for (int i = 0; i < App::ITEM_COUNT; i++) n += a[i];
+    for (int i = 0; i < Items::MATERIALS; i++) n += a[i];
     return n;
 }
 static int packRoom() { return std::max(0, packSize() - itemTotal(app.pack)); }
@@ -1682,8 +1694,9 @@ static int holdRoom() { return std::max(0, holdSize() - itemTotal(app.hold)); }
 // The upgrades that live in other objects' fields.
 static void applyUpgrades() {
     app.astronaut.jetpackMax = Astronaut::JETPACK_MAX_FUEL * Trade::jetpackScale(app.upgrades[Trade::Jetpack]);
-    // A cutter that no longer overheats starts cool.
-    if (Trade::cutterBurst(app.upgrades[Trade::Cutter]) <= 0) { app.cutHeat = 0.0f; app.cutOverheat = false; }
+    // A new (or loaded) cutter starts cool.
+    app.cutHeat = 0.0f;
+    app.cutOverheat = false;
 }
 static void closeTrade();   // defined with the trading code
 // Tell the other players about a change to the world (defined with the
@@ -1842,7 +1855,6 @@ static void newGame() {
     app.everHeld = 0;
     app.lastPostPlanet = app.lastPostIdx = -1;
     app.jumps = 0;
-    app.flares = 0;
     app.thrown.clear();
     for (int i = 0; i < (int)app.planets.size(); i++) {
         Planet& p = app.planets[i];
@@ -2222,8 +2234,8 @@ static constexpr float CUT_REACH = 120.0f;          // how far the cutter reache
 static constexpr float CUT_RADIUS = 20.0f;          // a bite is a circle this big (a tunnel 40 high: the figure needs 36.5)
 static constexpr float CUT_BITE = 3.0f;             // how deep each bite goes into the face
 static constexpr float CUT_INTERVAL = 0.06f;        // seconds between bites while held (~50 units/s)
-static constexpr float CUT_COOL_DELAY = 0.3f;       // the starter cutter starts cooling this long after it last cut...
-static constexpr float CUT_COOL_TIME = 5.0f;        // ...and takes this long to cool from overheated (locked till then)
+static constexpr float CUT_COOL_DELAY = 0.3f;       // the cutter starts cooling this long after it last cut
+                                                    // (and takes Trade::cutterCool to cool from overheated)
 
 static float fxRand() {
     app.fxSeed ^= app.fxSeed << 13;
@@ -2399,9 +2411,12 @@ static void noteHeld(int id) {
 
 // Put up to `amount` of an item in the pack (or, with `toHold`, the hold);
 // returns how many went in. Tells the page (pickup feed + panel refresh).
+// Kit goes on the item bar: as many as you may carry of it, never in the hold.
 static int addItem(int id, int amount, bool toHold = false) {
     if (id < 0 || id >= App::ITEM_COUNT || amount <= 0) return 0;
-    int n = std::min(amount, toHold ? holdRoom() : packRoom());
+    bool kit = Items::isKit(id);
+    if (kit) toHold = false;
+    int n = std::min(amount, kit ? Items::def(id).carry - app.pack[id] : toHold ? holdRoom() : packRoom());
     if (n <= 0) return 0;
     (toHold ? app.hold : app.pack)[id] += n;
     noteHeld(id);
@@ -2459,12 +2474,12 @@ static void takeItem(int id, int n, bool withHold) {
     app.inventoryDirty = true;
 }
 
-// Boarding the ship: everything but the carbon (your air) goes in the hold,
-// as much as it takes.
+// Boarding the ship: everything but the carbon (your air) and your kit goes
+// in the hold, as much as it takes.
 static void storePack() {
     int moved = 0;
     for (int i = 0; i < App::ITEM_COUNT; i++) {
-        if (i == Trade::CARBON) continue;
+        if (Items::def(i).stays) continue;
         int n = std::min(app.pack[i], holdRoom());
         app.pack[i] -= n;
         app.hold[i] += n;
@@ -2546,7 +2561,7 @@ static bool offered(int upgrade) {
     static const int stage[Trade::UPGRADES] = {2,   2,    4,    1,    1,   1,  0,     3,    3};
     return app.upgrades[upgrade] > 0 || shopStage() >= stage[upgrade];
 }
-static bool flaresOffered() { return shopStage() >= 1 || app.flares > 0; }
+static bool flaresOffered() { return shopStage() >= 1 || app.pack[Items::FLARE] > 0; }
 // What brings the next things to the shelf (empty once it is all there).
 static std::string shopNext() {
     int moon = homeMoon();
@@ -2561,7 +2576,7 @@ static std::string shopNext() {
 }
 
 static bool canMakeFlares(bool hold) {
-    return app.flares < App::FLARES_MAX && app.credits >= FLARE_CREDITS &&
+    return app.pack[Items::FLARE] < Items::def(Items::FLARE).carry && app.credits >= FLARE_CREDITS &&
            haveItem(Trade::CARBON, hold) >= FLARE_CARBON && haveItem(Trade::FERRITE, hold) >= FLARE_FERRITE;
 }
 // Your ship, brought to the post (the user, 2026-11-27: "You should be able
@@ -2604,7 +2619,7 @@ static void pushTrade() {
              num(inHold) + ",\"p\":" + num(Trade::sellPrice(p, o, id)) + ",\"t\":" + num(Trade::trend(p, o, id)) + "}";
         first = false;
     };
-    for (int i = 0; i < App::ITEM_COUNT; i++) sellRow(i, app.pack[i], hold ? app.hold[i] : 0);
+    for (int i = 0; i < Items::MATERIALS; i++) sellRow(i, app.pack[i], hold ? app.hold[i] : 0);
     if (hold) sellRow(Trade::COW, 0, app.cargo);
     j += "],\"up\":[";
     bool firstUp = true;
@@ -2641,7 +2656,7 @@ static void pushTrade() {
     }
     j += "],\"room\":" + num(packRoom() + (hold ? holdRoom() : 0));
     if (flaresOffered()) {
-        j += ",\"flares\":{\"n\":" + num(app.flares) + ",\"max\":" + num(App::FLARES_MAX) + ",\"make\":" +
+        j += ",\"flares\":{\"n\":" + num(app.pack[Items::FLARE]) + ",\"max\":" + num(Items::def(Items::FLARE).carry) + ",\"make\":" +
              num(FLARE_MAKE) + ",\"carbon\":" + num(FLARE_CARBON) + ",\"ferrite\":" + num(FLARE_FERRITE) +
              ",\"cr\":" + num(FLARE_CREDITS) + ",\"can\":" + num(canMakeFlares(hold) ? 1 : 0) + "}";
     }
@@ -2723,8 +2738,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int tradeSell(int item, int count) {
         earned += n * Trade::sellPrice(p, o, id);
     };
     if (item < 0) {
-        for (int i = 0; i < App::ITEM_COUNT; i++) if (i != Trade::CARBON) sell(i, 0);
-    } else if (item == Trade::COW || item < App::ITEM_COUNT) {
+        for (int i = 0; i < Items::MATERIALS; i++) if (i != Trade::CARBON) sell(i, 0);
+    } else if (item == Trade::COW || item < Items::MATERIALS) {
         sell(item, count);
     }
     if (earned <= 0) return 0;
@@ -2790,9 +2805,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int tradeMakeFlares() {
     takeItem(Trade::CARBON, FLARE_CARBON, hold);
     takeItem(Trade::FERRITE, FLARE_FERRITE, hold);
     addCredits(-FLARE_CREDITS);
-    int got = std::min(FLARE_MAKE, App::FLARES_MAX - app.flares);
-    app.flares += got;
-    app.inventoryDirty = true;
+    int got = addItem(Items::FLARE, FLARE_MAKE);
     dealDone(6);
     return got;
 }
@@ -2825,9 +2838,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE void tradeClose() { closeTrade(); }
 
 // The inventory panel's buttons: move `count` (<= 0: all) of an item from
 // the pack (0) or the hold (1) to the other — only at the ship — or drop it
-// (to = -1). Returns how many moved.
+// (to = -1). Returns how many moved. Materials only: kit stays on the item bar.
 extern "C" EMSCRIPTEN_KEEPALIVE int invMove(int item, int from, int to, int count) {
-    if (item < 0 || item >= App::ITEM_COUNT || from < 0 || from > 1) return 0;
+    if (item < 0 || item >= Items::MATERIALS || from < 0 || from > 1) return 0;
     int* src = from == 0 ? app.pack : app.hold;
     if (count <= 0 || count > src[item]) count = src[item];
     if (to >= 0) {
@@ -2848,10 +2861,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE int invMove(int item, int from, int to, int coun
 // flat JSON array of numbers in localStorage ("visitor:save"):
 //   [version, seed, jumps, credits, flags, everHeld, lastPostPlanet,
 //    lastPostIdx, parkPlanet (-1 = drop in fresh), parkAngle * 1000, cows,
-//    upgrades x UPGRADES, pack x ITEMS, hold x ITEMS, planetCount,
+//    upgrades x UPGRADES, pack x MATERIALS, hold x MATERIALS, planetCount,
 //    then per planet: discovered | visited << 1, postCount,
 //    then per post: stock0, stock1, met, then flares, fuel x 10]
 // Just after a jump the worlds' count is 0 and the flares and fuel follow it.
+// (The flares are the first of the kit, Items::FLARE. More kit goes after the
+// fuel, a count each, so older saves still load.)
 // The systems you have left are kept beside it, per seed, by the page
 // (rememberSystem; shell.html: galaxy), with the names you gave there.
 // What has been dug is not saved; what has been built is.
@@ -2900,13 +2915,13 @@ static std::string saveText(unsigned int seed, bool arriving) {
     v.push_back((long long)lroundf(angle * 1000.0f));
     v.push_back(app.cargo);
     for (int i = 0; i < Trade::UPGRADES; i++) v.push_back(app.upgrades[i]);
-    for (int i = 0; i < App::ITEM_COUNT; i++) v.push_back(app.pack[i]);
-    for (int i = 0; i < App::ITEM_COUNT; i++) v.push_back(app.hold[i]);
+    for (int i = 0; i < Items::MATERIALS; i++) v.push_back(app.pack[i]);
+    for (int i = 0; i < Items::MATERIALS; i++) v.push_back(app.hold[i]);
     if (arriving) {
         // No worlds yet (this system's are in the page's memory: rememberSystem),
         // then the flares and the tank as they came through the jump.
         v.push_back(0);
-        v.push_back(app.flares);
+        v.push_back(app.pack[Items::FLARE]);
         float fuel = std::min(std::max(app.lander.fuel, gDebug.startFuel), maxFuel());
         v.push_back((long long)lroundf(fuel * 10.0f));
     } else {
@@ -2920,7 +2935,7 @@ static std::string saveText(unsigned int seed, bool arriving) {
                 v.push_back(o.met ? 1 : 0);
             }
         }
-        v.push_back(app.flares);            // (after the worlds: older saves just end there)
+        v.push_back(app.pack[Items::FLARE]);    // (after the worlds: older saves just end there)
         // The tank, in tenths (fuel is made now, so it is kept; a save from
         // before ends at the flares and loads with a full tank).
         v.push_back((long long)lroundf((park >= 0 && app.state == LANDED ? app.lander.fuel : gDebug.startFuel) * 10.0f));
@@ -3001,8 +3016,9 @@ static void applySave() {
     float angle = at(i++) / 1000.0f;
     app.cargo = (int)at(i++);
     for (int k = 0; k < Trade::UPGRADES; k++) app.upgrades[k] = std::clamp((int)at(i++), 0, Trade::maxLevel(k));
-    for (int k = 0; k < App::ITEM_COUNT; k++) app.pack[k] = std::max(0, (int)at(i++));
-    for (int k = 0; k < App::ITEM_COUNT; k++) app.hold[k] = std::max(0, (int)at(i++));
+    for (int k = 0; k < App::ITEM_COUNT; k++) app.pack[k] = app.hold[k] = 0;
+    for (int k = 0; k < Items::MATERIALS; k++) app.pack[k] = std::max(0, (int)at(i++));
+    for (int k = 0; k < Items::MATERIALS; k++) app.hold[k] = std::max(0, (int)at(i++));
     int n = (int)at(i++);
     bool worlds = n == (int)app.planets.size();
     if (worlds) {
@@ -3029,7 +3045,8 @@ static void applySave() {
     bool hasFuel = false;
     float fuel = 1e9f;
     if ((worlds || n == 0) && has(i)) {
-        app.flares = std::clamp((int)at(i++), 0, (int)App::FLARES_MAX);
+        app.pack[Items::FLARE] = std::clamp((int)at(i++), 0, Items::def(Items::FLARE).carry);
+        if (app.pack[Items::FLARE] > 0) noteHeld(Items::FLARE);
         hasFuel = has(i);
         if (hasFuel) fuel = at(i++) / 10.0f;
     }
@@ -3086,9 +3103,9 @@ static void onLanded() {
     saveGame();
 }
 
-// Lose the pack, the hold and the cows in it.
+// Lose the pack, the hold and the cows in it. (Your kit is kept.)
 static void loseCargo() {
-    for (int i = 0; i < App::ITEM_COUNT; i++) app.pack[i] = app.hold[i] = 0;
+    for (int i = 0; i < Items::MATERIALS; i++) app.pack[i] = app.hold[i] = 0;
     app.cargo = 0;
     app.inventoryDirty = true;
 }
@@ -3161,7 +3178,7 @@ static void rescue() {
 
 // The suit ran out: you black out and wake in the ship without your pack.
 static void blackout() {
-    for (int i = 0; i < App::ITEM_COUNT; i++) app.pack[i] = 0;
+    for (int i = 0; i < Items::MATERIALS; i++) app.pack[i] = 0;
     app.inventoryDirty = true;
     closeTrade();
     app.spacewalking = false;
@@ -3216,29 +3233,57 @@ static void useCarbon() {
     notice("Suit recharged with carbon");
 }
 
-// F aboard: the ship makes fuel from carbon (gDebug.fuelPerCarbon a piece),
-// as much as the tank has room for — from the pack, then the hold. Parked or
-// adrift alike: carbon carried is fuel in reserve.
-static void makeFuel() {
-    if (app.spacewalking || app.state == CRASHED) return;
-    float room = maxFuel() - app.lander.fuel;
-    float per = std::max(0.1f, gDebug.fuelPerCarbon);
-    if (room < 0.5f) { notice("The tank is full"); return; }
-    int have = haveItem(Trade::CARBON, true);
-    if (have <= 0) {
-        notice("No carbon to make fuel from: gather plants with the collector");
-        return;
+// F held aboard (or a press held on the fuel gauge): the ship makes fuel from
+// carbon (gDebug.fuelPerCarbon a piece), one piece after another for as long
+// as it is held — so how much of your carbon goes is yours to say: it is your
+// air as well. From the hold first, then the pack (what is on you is what you
+// breathe). Parked or adrift alike: carbon carried is fuel in reserve.
+// Letting go says what was made. (It used to be one press for as much as the
+// tank took, the pack first: one press could be all your air.)
+static constexpr float POUR_FIRST = 0.13f, POUR_FAST = 0.035f;    // seconds a piece: to begin with, and held a while
+static void pourFuel(bool held, float dt) {
+    bool can = !app.spacewalking && app.state != CRASHED;
+    if (held && can && !app.pourOver) {
+        if (!app.pouring) {
+            app.pouring = true;
+            app.pourIn = app.pourHeld = app.pourMade = 0.0f;
+            app.pourCarbon = 0;
+        }
+        app.pourHeld += dt;
+        app.pourIn -= dt;
+        float per = std::max(0.1f, gDebug.fuelPerCarbon);
+        while (app.pourIn <= 0.0f) {
+            float room = maxFuel() - app.lander.fuel;
+            if (room < 0.5f) {
+                if (app.pourCarbon == 0) notice("The tank is full");
+                app.pourOver = true;
+                break;
+            }
+            if (haveItem(Trade::CARBON, true) <= 0) {
+                if (app.pourCarbon == 0) notice("No carbon to make fuel from: gather plants with the collector");
+                app.pourOver = true;
+                break;
+            }
+            (app.hold[Trade::CARBON] > 0 ? app.hold : app.pack)[Trade::CARBON]--;
+            app.inventoryDirty = true;
+            float made = std::min(room, per);
+            app.lander.fuel += made;
+            app.pourCarbon++;
+            app.pourMade += made;
+            app.flags |= App::F_FUELED;
+            app.pourIn += std::max(POUR_FAST, POUR_FIRST - 0.05f * app.pourHeld);
+        }
     }
-    int use = std::min(have, (int)std::ceil(room / per));
-    takeItem(Trade::CARBON, use, true);
-    app.inventoryDirty = true;
-    float made = std::min(room, use * per);
-    app.lander.fuel += made;
-    app.flags |= App::F_FUELED;
-    bool full = app.lander.fuel >= maxFuel() - 0.5f;
-    notice("Made " + std::to_string((int)lroundf(made)) + " fuel from " + std::to_string(use) + " carbon" +
-           (full ? ": the tank is full" : use == have ? " (all you had)" : ""));
-    if (app.state == LANDED) saveGame();
+    if (app.pouring && (!held || !can || app.pourOver)) {
+        app.pouring = false;
+        if (app.pourCarbon > 0) {
+            bool full = app.lander.fuel >= maxFuel() - 0.5f;
+            notice("Made " + std::to_string((int)lroundf(app.pourMade)) + " fuel from " + std::to_string(app.pourCarbon) +
+                   " carbon" + (full ? ": the tank is full" : haveItem(Trade::CARBON, true) <= 0 ? " (all you had)" : ""));
+            if (app.state == LANDED) saveGame();
+        }
+    }
+    if (!held) app.pourOver = false;
 }
 
 // Landed with less than this in the tank, the ship cannot get anywhere: R
@@ -4338,10 +4383,7 @@ static void offerName(int i) {
 // ============================================================================
 static std::string objective() {
     auto name = [](int id) {
-        static const char* names[App::ITEM_COUNT] = {"carbon", "ferrite", "lumenite", "sunstone", "cryolite",
-                                                     "emberglass", "verdite", "xenolith", "moonshard", "calcite",
-                                                     "glowcap", "gold"};
-        return std::string(id >= 0 && id < App::ITEM_COUNT ? names[id] : "?");
+        return std::string(id >= 0 && id < App::ITEM_COUNT ? Items::def(id).name : "?");
     };
     // Out past the last world without a drive: the way back comes first.
     if (app.beyondSystem && app.upgrades[Trade::StarDrive] < 1)
@@ -4352,7 +4394,7 @@ static std::string objective() {
     if (!(app.flags & App::F_POST)) return "Step out (E) and walk to the trading post";
     if (!(app.flags & App::F_SOLD)) return "Sell something at the trading post";
     if (!(app.flags & App::F_FUELED)) return "Make fuel: gather plants for carbon, then F in the ship";
-    if (app.upgrades[Trade::Cutter] < 1) return "Build Drill beam I, which never overheats (10 ferrite: take rocks with the collector)";
+    if (app.upgrades[Trade::Cutter] < 1) return "Build Drill beam I, which runs longer before it overheats (10 ferrite: take rocks with the collector)";
     if (!((app.everHeld >> Trade::CALCITE) & 1u)) return "Bring back calcite from a cave (under a mesa)";
     if (app.upgrades[Trade::Seals] < 1) return "Get Seals I at a trader, for worlds without air";
     if (!(app.flags & App::F_MOON)) return "Fly to " + moonName + " and land on it";
@@ -4849,9 +4891,11 @@ static constexpr float FLARE_LIGHT = 380.0f;     // how far its light reaches (w
 static constexpr float FLARE_THROW = 7.0f;       // world units a frame, as it leaves the hand
 static constexpr int FLARES_BURNING = 8;         // at once; the oldest goes out first
 
-static void throwFlare() {
+// `pressed`: by a press on its slot of the item bar, not its key. The pointer
+// is on the bar then, not on where to throw: it goes the way you are facing.
+static void throwFlare(bool pressed = false) {
     if (!app.spacewalking) return;
-    if (app.flares <= 0) { notice("No flares: a trader makes them (2 carbon, 1 ferrite)"); return; }
+    if (app.pack[Items::FLARE] <= 0) { notice("No flares: a trader makes them (2 carbon, 1 ferrite)"); return; }
     const Planet& p = dominantPlanet();
     const Astronaut& a = app.astronaut;
     Vec2 up = (a.pos - p.center).normalize();
@@ -4860,6 +4904,7 @@ static void throwFlare() {
     // On the touch pad: the way the aim stick points, or with no thumb on it
     // the way you are facing.
     if (Input::sticksUsed()) aim = app.aimStick ? app.aimDir * 10.0f : Vec2(0.0f, 0.0f);
+    else if (pressed) aim = Vec2(0.0f, 0.0f);
     if (aim.length() < 1.0f) aim = Vec2(-up.y, up.x) * (float)a.facing + up;
     aim = aim.normalize();
     // A lob: aimed a little above where you point.
@@ -4872,15 +4917,67 @@ static void throwFlare() {
     f.seed = fxRand() * 100.0f;
     app.thrown.push_back(f);
     if ((int)app.thrown.size() > FLARES_BURNING) app.thrown.erase(app.thrown.begin());
-    app.flares--;
+    app.pack[Items::FLARE]--;
+    app.inventoryDirty = true;
+}
+
+// ============================================================================
+// The item bar: what is in your hands and at your hip, on foot. One slot a
+// thing, in the order the bar at the foot of the screen shows them
+// (shell.html: BAR) and the number keys pick them — so a new thing to use is
+// a slot here, not a new key. Two kinds of slot:
+//   HELD   you take it in hand and the fire button works it: the three hand
+//          tools (app.toolMode is the slot);
+//   QUICK  used at once, whatever is in your hand: a flare, the scanner's
+//          pulse. The blade stays out.
+// A quick slot is on the bar once the thing is yours.
+// ============================================================================
+enum BarSlot { BAR_COLLECTOR = 0, BAR_DRILL, BAR_BLADE, BAR_FLARE, BAR_SCAN, BAR_SLOTS };
+static constexpr int BAR_HELD = 3;          // the first three are held
+
+static bool barHas(int slot) {
+    if (slot == BAR_FLARE) return app.pack[Items::FLARE] > 0 || ((app.everHeld >> Items::FLARE) & 1u);
+    if (slot == BAR_SCAN) return app.upgrades[Trade::Scanner] > 0;
+    return true;
+}
+// A slot's key, or a press on it: take the tool in hand, or use the thing.
+static void barUse(int slot, bool pressed = false) {
+    if (!app.spacewalking || slot < 0 || slot >= BAR_SLOTS) return;
+    if (slot < BAR_HELD) app.toolMode = slot;
+    else if (slot == BAR_FLARE) throwFlare(pressed);
+    else if (slot == BAR_SCAN) scanPulse();
+}
+// What the bar shows, for the page (window.updateBar): "on foot | the slot in
+// hand | then a slot each: on the bar, how many (-1 = not counted), level,
+// meter (0..50), busy". The meter is the drill beam's heat and the scanner's
+// recharge; busy is overheated / recharging.
+static std::string barState() {
+    std::string t = std::to_string((int)app.spacewalking) + "|" + std::to_string(app.toolMode) + "|";
+    for (int k = 0; k < BAR_SLOTS; k++) {
+        int count = -1, level = 0, meter = 0, busy = 0;
+        if (k == BAR_COLLECTOR) level = app.upgrades[Trade::Laser];
+        else if (k == BAR_DRILL) {
+            level = app.upgrades[Trade::Cutter];
+            meter = (int)lroundf(app.cutHeat * 50.0f);
+            busy = app.cutOverheat;
+        } else if (k == BAR_FLARE) count = app.pack[Items::FLARE];
+        else if (k == BAR_SCAN) {
+            meter = (int)lroundf(std::clamp(app.scanCooldown / SCAN_RECHARGE, 0.0f, 1.0f) * 50.0f);
+            busy = app.scanCooldown > 0.0f;
+        }
+        t += std::to_string((int)barHas(k)) + "," + std::to_string(count) + "," + std::to_string(level) + "," +
+             std::to_string(meter) + "," + std::to_string(busy) + ";";
+    }
+    return t;
 }
 
 static void updateFlares(float dt, float timeScale) {
     // Down a hole without a flare, the first time: say how to get some.
     if (app.spacewalking && app.inHole > 0.9f && !app.darkHinted && gDebug.caveDark > 0.0f) {
         app.darkHinted = true;
-        notice(app.flares > 0 ? "It is dark down here: G throws a flare"
-                              : "It is dark down here. Traders make flares (G throws one)");
+        notice(app.pack[Items::FLARE] <= 0 ? "It is dark down here. Traders make flares"
+               : Input::sticksUsed() ? "It is dark down here: Flare, on the bar, throws one"
+                                     : "It is dark down here: 4 throws a flare");
     }
     for (size_t i = 0; i < app.thrown.size();) {
         App::Flare& f = app.thrown[i];
@@ -5403,12 +5500,12 @@ static void updateLaser(float dt, float time) {
     app.hoverOre = -1;
     app.burnOre = -1;
     a.aiming = false;
-    // The starter cutter cools a moment after it last cut; overheated, it
-    // stays locked until it is cold again.
+    // The cutter cools a moment after it last cut; overheated, it stays
+    // locked until it is cold again.
     app.cutWarm += dt;
     if (app.cutHeat > 0.0f && (app.cutWarm > CUT_COOL_DELAY || app.cutOverheat)) {
-        app.cutHeat = std::max(0.0f, app.cutHeat - dt / CUT_COOL_TIME);
-        if (app.cutOverheat && app.cutHeat <= 0.0f) app.cutOverheat = false;
+        app.cutHeat = std::max(0.0f, app.cutHeat - dt / Trade::cutterCool(app.upgrades[Trade::Cutter]));
+        if (app.cutOverheat && app.cutHeat <= 0.0f) { app.cutOverheat = false; app.hotExplained = true; }
     }
     // The sword is out (or still mid-swing): no laser, no target brackets.
     if (app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { app.cutTimer = 0.0f; return; }
@@ -5456,14 +5553,18 @@ static void updateLaser(float dt, float time) {
             spawnParticle(cutterMouth(), u * (0.4f + fxRand() * 0.5f) + Vec2((fxRand() - 0.5f) * 0.6f, (fxRand() - 0.5f) * 0.6f),
                           0.7f + fxRand() * 0.5f, 2.0f + fxRand() * 2.0f, steam, 3);
         }
-        if (app.hotNoticeIn <= 0.0f) {
-            notice("The drill beam is cooling down. Drill beam I from a trader never overheats");
+        // (Said once, the first time. After that the steam, and the tool bar's
+        // "Cooling" and its heat bar, say it: the user, 2026-11-30, found a
+        // line in mid-screen at every overheat annoying.)
+        if (!app.hotExplained && app.hotNoticeIn <= 0.0f) {
+            notice(app.upgrades[Trade::Cutter] < 1 ? "The drill beam is cooling down. Drill beam I from a trader runs longer and cools faster"
+                                                   : "The drill beam is cooling down");
             app.hotNoticeIn = 3.0f;
         }
         return;
     }
-    // Each bite (or the same time spent burning ore) heats the starter
-    // cutter; a full burst overheats it.
+    // Each bite (or the same time spent burning ore) heats the cutter; a
+    // full burst overheats it.
     auto heatUp = [&](float bites) {
         int burst = Trade::cutterBurst(app.upgrades[Trade::Cutter]);
         if (burst <= 0) return;
@@ -5473,8 +5574,12 @@ static void updateLaser(float dt, float time) {
         app.cutHeat = 1.0f;
         app.cutOverheat = true;
         app.cutTimer = 0.0f;
-        notice("The drill beam overheated: it cools in a few seconds. Drill beam I from a trader never overheats");
-        app.hotNoticeIn = 3.0f;
+        if (!app.hotExplained) {
+            notice(app.upgrades[Trade::Cutter] < 1
+                       ? "The drill beam overheated: it cools in a few seconds. Drill beam I from a trader runs longer and cools faster"
+                       : "The drill beam overheated: it cools in a few seconds. Short bursts keep it cool");
+            app.hotNoticeIn = 3.0f;
+        }
         Vec2 u = (a.pos - p.center).normalize();
         for (int i = 0; i < 7; i++)
             spawnParticle(cutterMouth(), u * (0.6f + fxRand() * 0.9f) + Vec2((fxRand() - 0.5f) * 1.4f, (fxRand() - 0.5f) * 1.4f),
@@ -8413,7 +8518,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int debugVisitOutpost(int idx, float offset) {
 // item id, 100 for cows in the hold, 200 for credits. Module._debugGive(what, n).
 extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
     if (what == 200) addCredits(amount);
-    else if (what == 300) app.flares = std::clamp(app.flares + amount, 0, (int)App::FLARES_MAX);
+    else if (what == 300) addItem(Items::FLARE, amount);
     else if (what == Trade::COW) app.cargo = std::min(maxCargo(), app.cargo + amount);
     else if (what >= 0 && what < App::ITEM_COUNT) {
         int put = addItem(what, amount);
@@ -8421,12 +8526,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
     }
     if (app.tradePost >= 0) pushTrade();
 }
-// The tool bar's slots: take that tool in hand (on foot only).
-// Module._selectTool(mode): 0 laser, 1 cutter, 2 sword.
+// A press on one of the item bar's slots (on foot only): Module._barUseSlot(slot).
+extern "C" EMSCRIPTEN_KEEPALIVE void barUseSlot(int slot) { barUse(slot, true); }
+// Dev hook: take a hand tool. Module._selectTool(mode): 0 laser, 1 cutter, 2 sword.
 extern "C" EMSCRIPTEN_KEEPALIVE void selectTool(int mode) {
-    if (app.spacewalking && mode >= 0 && mode <= 2) app.toolMode = mode;
+    if (app.spacewalking && mode >= 0 && mode < BAR_HELD) app.toolMode = mode;
 }
-// Dev hook: the starter cutter's heat (0..1; 1 overheats it). Module._debugCutHeat(h)
+// Dev hook: the cutter's heat (0..1; 1 overheats it). Module._debugCutHeat(h)
 extern "C" EMSCRIPTEN_KEEPALIVE void debugCutHeat(float h) {
     app.cutHeat = std::clamp(h, 0.0f, 1.0f);
     app.cutOverheat = app.cutHeat >= 1.0f;
@@ -8656,7 +8762,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              ",\"everHeld\":" + std::to_string(app.everHeld) + ",\"warp\":" + std::to_string(app.warp) +
              ",\"jumps\":" + std::to_string(app.jumps) + ",\"seed\":" + std::to_string(app.system.seed) +
              ",\"jumpTime\":" + std::to_string(app.jumpTime) + ",\"jumpTarget\":" + std::to_string(app.jumpTarget) +
-             ",\"nameOffer\":" + std::to_string(app.nameOffer) + ",\"flares\":" + std::to_string(app.flares) +
+             ",\"nameOffer\":" + std::to_string(app.nameOffer) + ",\"flares\":" + std::to_string(app.pack[Items::FLARE]) +
              ",\"fuel\":" + std::to_string(app.lander.fuel) + ",\"maxFuel\":" + std::to_string(maxFuel()) +
              ",\"title\":" + std::to_string(app.titleOpen ? 1 : 0) + ",\"stuck\":" + std::to_string(app.stuckIdx) +
              ",\"scan\":" + std::to_string((int)app.scanMarks.size()) + ",\"online\":" +
@@ -8916,9 +9022,7 @@ static void mainLoop() {
             if (o.closed) notice(o.keeper + " has shut up shop for the night. Posts on the day side are open");
             else openTrade(app.nearPost);
         } else if (app.spacewalking) {
-            float enterDist = dist(app.astronaut.pos.x, app.astronaut.pos.y,
-                                   app.lander.pos.x,   app.lander.pos.y);
-            if (enterDist < app.lander.radius * 4.0f && app.fetchT <= 0.0f) {
+            if (atShip()) {
                 app.astronaut.active = false;
                 app.spacewalking     = false;
                 // Aboard: the pack goes in the hold (all but the carbon).
@@ -8937,11 +9041,11 @@ static void mainLoop() {
         }
     }
 
-    // F aboard makes fuel from carbon (on foot the same key breathes it).
-    if (!app.spacewalking) {
-        bool fuelKey = live && Input::isKeyDown(KEY_F);
-        if (fuelKey && !app.prevAirKey) makeFuel();
-        app.prevAirKey = fuelKey;
+    // F held aboard makes fuel from carbon (on foot the same key breathes it).
+    {
+        bool fuelKey = live && !app.spacewalking && Input::isKeyDown(KEY_F);
+        pourFuel(fuelKey, dt);
+        if (!app.spacewalking) app.prevAirKey = fuelKey;
     }
 
     // Advance the solar system, then re-pick the body the ship answers to.
@@ -9136,26 +9240,27 @@ static void mainLoop() {
             slideDust(timeScale);
         }
 
-        // Q cycles the hand tool: collector, drill beam, blade.
-        // 1, 2 and 3 pick one directly (so does a click on the tool bar).
+        // The item bar: 1, 2, 3 take a hand tool, 4 throws a flare, 5 scans
+        // (so does a press on a slot). Q cycles the hand tools: collector,
+        // drill beam, blade.
         bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
-        if (toolKey && !app.prevToolKey) app.toolMode = (app.toolMode + 1) % 3;
+        if (toolKey && !app.prevToolKey) app.toolMode = (app.toolMode + 1) % BAR_HELD;
         app.prevToolKey = toolKey;
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < BAR_SLOTS; k++) {
             bool down = live && Input::isKeyDown(KEY_1 + k);
-            if (down && !app.prevPickKey[k]) app.toolMode = k;
-            app.prevPickKey[k] = down;
+            if (down && !app.prevBarKey[k]) barUse(k);
+            app.prevBarKey[k] = down;
         }
-        // F breathes carbon into the suit; C sends out a scanner pulse.
+        // F breathes carbon into the suit (so does a press on the suit bar).
         bool airKey = live && Input::isKeyDown(KEY_F);
         if (airKey && !app.prevAirKey) useCarbon();
         app.prevAirKey = airKey;
+        // The keys these had before the bar did: C scans, G throws a flare.
         bool scanKey = live && Input::isKeyDown(KEY_C);
-        if (scanKey && !app.prevScanKey) scanPulse();
+        if (scanKey && !app.prevScanKey) barUse(BAR_SCAN);
         app.prevScanKey = scanKey;
-        // G throws a flare toward the aim.
         bool flareKey = live && Input::isKeyDown(KEY_G);
-        if (flareKey && !app.prevFlareKey) throwFlare();
+        if (flareKey && !app.prevFlareKey) barUse(BAR_FLARE);
         app.prevFlareKey = flareKey;
     } else if ((app.state == LANDED || (app.state == PLAYING && app.lander.altitude < 1500.0f)) &&
                app.dominantIdx == app.activeFieldIdx && dominantPlanet().hasDigs()) {
@@ -9178,14 +9283,23 @@ static void mainLoop() {
             notice(keeper + " is shutting up for the night");
         }
         if (app.nearPost >= 0) app.flags |= App::F_POST;
-        // The page's hint for what E does here.
-        std::string prompt;
-        if (app.tradePost < 0 && wouldTrade())
-            prompt = dp.outposts[app.nearPost].closed ? "Closed for the night: opens at dawn"
-                                                      : "Trade with " + dp.outposts[app.nearPost].keeper;
-        if (prompt != app.promptShown) {
-            app.promptShown = prompt;
-            EM_ASM({ if (window.setPrompt) window.setPrompt(UTF8ToString($0)); }, prompt.c_str());
+        // What E does here, for the page: its hint ("Trade with Zuvi"), and
+        // for a phone's Use button, which is only there when E would do
+        // something, the word for it and who with ("Trade", "Zuvi"; "Board").
+        // (A shut stall has the hint and no button: E there only says so.)
+        std::string prompt, verb, who;
+        if (app.tradePost < 0 && wouldTrade()) {
+            const Planet::Outpost& o = dp.outposts[app.nearPost];
+            if (o.closed) prompt = "Closed for the night: opens at dawn";
+            else { prompt = "Trade with " + o.keeper; verb = "Trade"; who = o.keeper; }
+        } else if (app.tradePost < 0 && app.spacewalking && atShip()) {
+            verb = "Board";
+        }
+        std::string told = prompt + "|" + verb + "|" + who;
+        if (told != app.promptShown) {
+            app.promptShown = told;
+            EM_ASM({ if (window.setPrompt) window.setPrompt(UTF8ToString($0), UTF8ToString($1), UTF8ToString($2)); },
+                   prompt.c_str(), verb.c_str(), who.c_str());
         }
     }
 
@@ -9496,18 +9610,13 @@ static void mainLoop() {
         }, app.suit, left, hazard, (int)app.spacewalking, itemTotal(app.pack), packSize(), itemTotal(app.hold),
            holdSize(), app.cargo, maxCargo(), app.warp,
            app.astronaut.jetpackMax > 0.0f ? app.astronaut.jetpackFuel / app.astronaut.jetpackMax : 0.0f, (int)dry,
-           app.flares, haveItem(Trade::CARBON, true));
-        // The tool bar: which tool is in hand, their levels, the cutter's
-        // heat (only told when something it shows has changed).
-        int heat = (int)lroundf(app.cutHeat * 50.0f);
-        int tools = app.toolMode | app.upgrades[Trade::Laser] << 2 | app.upgrades[Trade::Cutter] << 4 | heat << 6 |
-                    (int)app.cutOverheat << 12 | (int)app.spacewalking << 13;
-        if (tools != app.toolsShown) {
-            app.toolsShown = tools;
-            EM_ASM({
-                if (window.updateTools) window.updateTools($0, $1, $2, $3, $4, $5);
-            }, app.toolMode, app.upgrades[Trade::Laser], app.upgrades[Trade::Cutter], heat / 50.0f,
-               (int)app.cutOverheat, (int)app.spacewalking);
+           haveItem(Trade::CARBON, true), app.pack[Trade::CARBON]);
+        // The item bar: what is on it, the tool in hand, counts, levels, the
+        // drill beam's heat (only told when something it shows has changed).
+        std::string bar = barState();
+        if (bar != app.barTold) {
+            app.barTold = bar;
+            EM_ASM({ if (window.updateBar) window.updateBar(UTF8ToString($0)); }, bar.c_str());
         }
         std::string obj = app.titleOpen ? std::string() : objective();
         if (obj != app.objectiveShown) {

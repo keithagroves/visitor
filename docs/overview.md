@@ -116,8 +116,8 @@ own flow:
   A/D walk (and steer in the air), W jump, Space jetpack, hold the mouse
   button to use the hand tool at the cursor, Q (or 1/2/3) to switch it
   between collector, drill beam (once bought) and blade (each
-  click a cut: crawlers come up after dark, bats wait in the caves), F breathe carbon into the suit, C
-  scan for ore, Tab (or I) for the pack and the hold; online, Enter opens
+  click a cut: crawlers come up after dark, bats wait in the caves), 4 throw a flare, 5
+  scan for ore (the item bar: docs/gameplay.md), F breathe carbon into the suit, Tab (or I) for the pack and the hold; online, Enter opens
   the transmissions box (a global chat for everyone on the server). The title screen asks
   for a name and has one button, Play, which goes online (alone if the
   server cannot be reached) and carries on from the save; the game saves

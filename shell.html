@@ -455,17 +455,38 @@
         #hud[data-mode="land"] .in-flight,
         #hud:not([data-mode="foot"]) .on-foot { display: none !important; }
         #hud-foot .gauge { margin: 4px 0 8px; }
+        /* A meter carbon can top up is a button: the whole block takes the
+           press, and says what it does at the end of the gauge it fills. */
+        #hud .meter { margin: 0 -6px 4px; padding: 3px 6px 0; border-radius: 7px; border: 1px solid transparent; }
+        #hud .meter-line { display: flex; align-items: center; gap: 7px; margin: 4px 0 7px; }
+        #hud .meter-line .gauge { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
+        #hud .meter-add { display: none; flex: none; margin: -4px 0; padding: 0 6px 0 2px; border-radius: 5px; font-size: 10.5px; line-height: 17px;
+                          font-weight: 600; letter-spacing: 0.02em; color: #06241f; background: #8fffe0; white-space: nowrap; }
+        #hud .meter-add b { display: inline-block; min-width: 13px; margin-right: 4px; padding: 0 2px; border-radius: 4px; text-align: center;
+                            background: rgba(6, 36, 31, 0.22); font-weight: 800; }
+        #hud .meter.can { pointer-events: auto; cursor: pointer; border-color: rgba(120, 255, 220, 0.32); background: rgba(120, 255, 220, 0.07); }
+        #hud .meter.can .meter-add { display: inline-block; }
+        #hud .meter.can:hover { background: rgba(120, 255, 220, 0.14); }
+        #hud .meter.can.down { background: rgba(120, 255, 220, 0.26); border-color: rgba(120, 255, 220, 0.8); }
+        #hud .meter.urge .meter-add { animation: blink 0.8s steps(2) infinite; }
+        body.touch #hud .meter-line .gauge { margin: 0; }
+        body.touch #hud .meter-line { margin: 3px 0 6px; }
+        body.touch #hud .meter-add b { display: none; }
+        body.touch #hud .meter-add { padding: 0 6px; font-size: 9.5px; line-height: 15px; }
+        body.touch #hud .meter { touch-action: none; }
         #hud .gauge.mini { display: inline-block; width: 80px; height: 6px; margin: 0; vertical-align: middle; }
         #hud .gauge.mini .gauge-fill { display: block; background: #f58f33; }
         #hud-suit-label.warn #hud-suit { color: #ff7a6c; animation: blink 0.8s steps(2) infinite; }
         @keyframes blink { 50% { opacity: 0.35; } }
 
-        /* ---- The tool bar (on foot): the three hand tools, 1 / 2 / 3 ---- */
+        /* ---- The item bar (on foot): the hand tools 1 / 2 / 3, then the quick things (flares, the scanner) ---- */
         #toolbar {
             position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 56;
             display: none; gap: 6px; user-select: none;
         }
         #toolbar.live { display: flex; }
+        /* (Not over the system map.) */
+        body.nav #toolbar.live { display: none; }
         .tb-slot {
             --tc: #ffb27a;
             position: relative; width: 76px; height: 66px; padding: 5px 4px 9px; box-sizing: border-box;
@@ -493,6 +514,15 @@
         .tb-slot.hot .tb-heat i { background: #ff6a4a; animation: blink 0.7s steps(2) infinite; }
         .tb-slot.hot .tb-name { color: #ffb4a0; }
         .tb-slot.hot svg { opacity: 0.45; }
+        /* Quick slots: how many are left where a tool has its level; dim with none; a flash when used. */
+        .tb-gap { display: none; width: 1px; align-self: stretch; margin: 9px 2px; background: rgba(255, 255, 255, 0.18); }
+        #toolbar.quick .tb-gap { display: block; }
+        .tb-slot.quick .tb-lvl { color: #fff; font-size: 11px; opacity: 1; }
+        .tb-slot.empty svg { opacity: 0.28; }
+        .tb-slot.empty .tb-lvl { color: #ff9a84; }
+        .tb-slot.empty .tb-name { color: #8a96a3; }
+        .tb-slot.wait svg { opacity: 0.4; }
+        .tb-slot.used { background: rgba(120, 255, 220, 0.28); border-color: var(--tc); }
 
         /* ---- Short notices ---- */
         #notice {
@@ -622,7 +652,7 @@
         }
         #chat.live { display: block; }
         /* (On foot the tool bar has the bottom centre: in a narrow window the chat stops short of it.) */
-        body:not(.touch):has(#toolbar.live) #chat { width: min(420px, calc(100vw - 32px), max(200px, calc(50vw - 146px))); }
+        body:not(.touch):has(#toolbar.live) #chat { width: min(420px, calc(100vw - 32px), max(200px, calc(50vw - var(--bar-half, 123px) - 23px))); }
         #chat-log { max-height: 34vh; overflow: hidden; display: flex; flex-direction: column; gap: 3px; }
         #chat.open #chat-log { overflow-y: auto; pointer-events: auto; padding: 8px 10px; border-radius: 9px 9px 0 0;
             background: rgba(9, 13, 21, 0.78); border: 1px solid rgba(255, 255, 255, 0.12); border-bottom: none; }
@@ -660,6 +690,13 @@
             pointer-events: none; user-select: none; opacity: 0; transition: opacity 0.18s ease;
         }
         #prompt.show { opacity: 1; }
+        /* The galaxy map is a step out from the system map: a pill at the top of the chart (a phone has it in its top row). */
+        #map-galaxy { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 58; height: 32px; padding: 0 13px;
+                      border-radius: 16px; border: 1px solid rgba(140, 200, 255, 0.30); background: rgba(9, 13, 21, 0.72); color: #dcecff; cursor: pointer;
+                      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12.5px; font-weight: 600; }
+        #map-galaxy:hover { border-color: #8fffe0; color: #fff; }
+        #map-galaxy .k { margin-left: 6px; font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; color: rgba(159, 179, 200, 0.85); }
+        body.nav:not(.touch) #map-galaxy { display: block; }
         #prompt .key { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 5px; background: #8fffe0; color: #06241f;
                        display: inline-flex; align-items: center; justify-content: center;
                        font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 12px; font-weight: 800; }
@@ -875,30 +912,29 @@
         .t-stick.fire .t-base { border-color: rgba(120, 255, 220, 0.60); }
         .t-stick.fire .t-knob { background: rgba(120, 255, 220, 0.36); border-color: rgba(120, 255, 220, 0.90); }
         /* Right thumb. In the ship the big Thrust button sits where the aim
-           stick rests, with Beam to its left; on foot the Tool button is
-           there. Use / Out is up and to the left of it. */
+           stick rests, with Beam to its left. Up and to the left of it, when
+           there is something to use, is the button for it: Out, Trade, Board. */
         #t-up    { width: 86px; height: 86px; right: calc(53px + var(--sr)); bottom: calc(var(--lift) + 15px + var(--sb)); font-size: 13px; }
-        #t-space, #t-tool { width: 58px; height: 58px; right: calc(199px + var(--sr)); bottom: calc(var(--lift) + 29px + var(--sb)); }
+        #t-space { width: 58px; height: 58px; right: calc(199px + var(--sr)); bottom: calc(var(--lift) + 29px + var(--sb)); }
         #t-e     { width: 56px; height: 56px; right: calc(161px + var(--sr)); bottom: calc(var(--lift) + 123px + var(--sb)); }
         #t-e.ready { border-color: #8fffe0; background: rgba(120, 255, 220, 0.22); }
-        /* The Tool button names the tool in hand, in its colour. */
-        #t-tool[data-tool="0"] #t-tool-name { color: #ffb27a; }
-        #t-tool[data-tool="1"] #t-tool-name { color: #8fffe0; }
-        #t-tool[data-tool="2"] #t-tool-name { color: #e8f4ff; }
+        #t-e-who { max-width: 50px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #touch #t-e.ready .k { color: rgba(232, 255, 249, 0.88); }
+        #t-e-who:empty { display: none; }
         /* The rest: a row of small pills along the top right. */
         #t-row { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
                  display: flex; gap: 6px; pointer-events: none; }
         #t-row button { position: static; border-radius: 9px; width: auto; min-width: 44px; height: 40px; padding: 0 8px; }
         /* Only what the moment needs (mode mirrors the HUD's data-mode). */
         #touch[data-mode="fly"] .t-foot, #touch[data-mode="land"] .t-foot,
-        #touch[data-mode="foot"] .t-ship, #touch:not([data-mode="fly"]) .t-fly { display: none !important; }
+        #touch[data-mode="foot"] .t-ship, #touch:not([data-mode="fly"]) .t-fly,
+        body:not(.nav) #touch .t-nav { display: none !important; }
         /* A panel open (inventory, trade): the controls give way to a close button. */
         #touch.panel button, #touch.panel .t-stick { display: none !important; }
         #touch.panel #t-close { display: flex !important; }
         #t-close { display: none !important; top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
                    width: 46px; height: 46px; font-size: 22px; z-index: 2; }
         #touch.panel { z-index: 90; }
-        #touch[data-mode="fly"] #t-e { display: none; }
         /* Crashed, or the tank is dry: the keyboard's R, under the message. */
         #touch #t-rescue { display: none; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); width: auto; height: 46px;
                            padding: 0 24px; border-radius: 23px; font-size: 14px; border-color: rgba(255, 157, 140, 0.8); background: rgba(40, 14, 12, 0.6); }
@@ -911,13 +947,22 @@
         body.touch #hud .keys, body.touch #hud .sep,
         body.touch #hud-kind, body.touch #hud .row:has(#hud-kind), body.touch #hud .row:has(#hud-system),
         body.touch #hud .row:has(#hud-charted), body.touch #hud .row:has(#hud-online) { display: none !important; }
-        /* (The Tool button names the tool in hand, and carries the cutter's heat.) */
-        body.touch #toolbar { display: none !important; }
-        #t-tool-heat { position: absolute; left: 9px; right: 9px; bottom: 5px; height: 3px; border-radius: 2px; overflow: hidden;
-                       background: rgba(255, 255, 255, 0.12); display: none; }
-        #t-tool-heat i { display: block; height: 100%; width: 0; background: #8fffe0; }
-        #t-tool.heats #t-tool-heat { display: block; }
-        #t-tool.hot #t-tool-heat i { background: #ff6a4a; }
+        /* The item bar sits between the sticks: smaller slots, no key
+           numbers, and they give way where the gap is narrow. (Above the
+           pad's own layer, so a press lands on it; under an open panel.) */
+        body.touch #toolbar { left: calc(min(38vw, 320px) + 4px); right: calc(200px + env(safe-area-inset-right)); transform: none;
+                              justify-content: center; gap: 4px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 76; }
+        body.touch .tb-slot { flex: 0 1 52px; width: auto; min-width: 0; height: 50px; padding: 3px 1px 7px; border-radius: 10px;
+                              touch-action: none; -webkit-tap-highlight-color: transparent; }
+        body.touch .tb-slot svg { width: 24px; height: 24px; }
+        body.touch .tb-slot.on { transform: translateY(-3px); }
+        body.touch .tb-key { display: none; }
+        body.touch .tb-lvl { right: 4px; top: 2px; font-size: 8.5px; }
+        body.touch .tb-slot.quick .tb-lvl { font-size: 10px; left: 5px; right: auto; }
+        body.touch .tb-name { font-size: 8.5px; }
+        body.touch .tb-heat { left: 6px; right: 6px; bottom: 3px; }
+        body.touch .tb-gap { margin: 8px 0; }
+        body.touch:has(#inventory.open) #toolbar, body.touch:has(#trade.open) #toolbar { display: none; }
         @media (max-height: 350px) { body.touch #hud .row:has(#hud-world) { display: none !important; } }
         body.touch #hud-obj-text { font-size: 10.5px; }
         body.touch #hud-obj { margin-bottom: 6px; padding-bottom: 5px; }
@@ -930,11 +975,16 @@
                                   background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 22px; line-height: 34px; }
         body.touch #pickups { right: calc(12px + env(safe-area-inset-right)); bottom: auto; top: calc(58px + env(safe-area-inset-top)); flex-direction: column; }
         body.touch #chat { left: calc(170px + env(safe-area-inset-left)); bottom: 10px; width: min(340px, calc(100vw - 440px)); }
+        body.touch:has(#toolbar.live) #chat { bottom: calc(66px + env(safe-area-inset-bottom)); }
         body.touch #chat-key { display: none; }
-        /* (Bottom centre is the gap between the sticks; the right-hand cluster is the wider, so a little left of the middle.) */
-        body.touch #prompt { left: calc(50% - 50px); bottom: calc(18px + env(safe-area-inset-bottom)); }
+        /* (Bottom centre is the gap between the sticks, and the item bar has it. What Use would do is said over
+           the Use button; notices sit just over the bar, a little left of the middle: the right-hand cluster is the wider.) */
+        body.touch #prompt { left: auto; right: calc(150px + env(safe-area-inset-right)); transform: none; padding: 7px 12px;
+                             bottom: calc(225px + env(safe-area-inset-bottom)); }
+        @media (max-height: 350px) { body.touch #prompt { bottom: calc(209px + env(safe-area-inset-bottom)); } }
+        body.touch #prompt .key { display: none; }
         body.touch #prompt.show { pointer-events: auto; }
-        body.touch #notice { left: calc(50% - 50px); bottom: calc(76px + env(safe-area-inset-bottom)); white-space: normal; max-width: calc(100vw - 450px); text-align: center; }
+        body.touch #notice { left: calc(50% - 50px); bottom: calc(66px + env(safe-area-inset-bottom)); white-space: normal; max-width: calc(100vw - 450px); text-align: center; }
         body.touch #message { font-size: 20px; }
         body.touch #message .sub { font-size: 13px; }
         body.touch #debug-toggle { left: auto; right: calc(12px + env(safe-area-inset-right)); bottom: auto; top: calc(58px + env(safe-area-inset-top)); }
@@ -965,20 +1015,23 @@
          only show in their mode; the rest always do. -->
     <div id="hud" data-mode="fly">
         <div id="hud-obj" style="display:none"><div class="label">NEXT</div><div id="hud-obj-text"></div></div>
-        <div class="in-ship">
+        <!-- A meter that carbon can top up is a button (.can): pressing it
+             holds F, which pours fuel aboard and breathes on foot. -->
+        <div class="in-ship meter" id="hud-fuel-box">
             <div class="label">FUEL <span id="hud-fuel">0/0</span></div>
-            <div class="gauge"><div id="hud-fuel-fill" class="gauge-fill"></div></div>
+            <div class="meter-line"><div class="gauge"><div id="hud-fuel-fill" class="gauge-fill"></div></div><span class="meter-add"><b>F</b>Make fuel</span></div>
+            <div class="row"><span class="label">Carbon</span><span id="hud-carbon">none</span></div>
         </div>
-        <div class="row in-ship"><span class="label">Carbon (F)</span><span id="hud-carbon">none</span></div>
         <div class="row in-flight"><span class="label">Altitude</span><span id="hud-alt">0</span></div>
         <div class="row in-flight"><span class="label">Velocity</span><span id="hud-vel">0.0</span></div>
         <div class="row in-flight" id="hud-warp-row" style="display:none"><span class="label">Warp (T)</span><span id="hud-warp"></span></div>
         <div id="hud-foot" class="on-foot" style="display:none">
-            <div class="row" id="hud-suit-label"><span class="label">SUIT</span><span id="hud-suit"></span></div>
-            <div class="gauge"><div id="hud-suit-fill" class="gauge-fill"></div></div>
+            <div class="meter" id="hud-suit-box">
+                <div class="row" id="hud-suit-label"><span class="label">SUIT</span><span id="hud-suit"></span></div>
+                <div class="meter-line"><div class="gauge"><div id="hud-suit-fill" class="gauge-fill"></div></div><span class="meter-add"><b>F</b>Breathe</span></div>
+            </div>
             <div class="row"><span class="label">Jetpack</span><span class="gauge mini"><span id="hud-jet-fill" class="gauge-fill"></span></span></div>
             <div class="row"><span class="label">Pack</span><span id="hud-pack">0/40</span></div>
-            <div class="row"><span class="label">Flares (G)</span><span id="hud-flares">0</span></div>
         </div>
         <div class="row in-ship"><span class="label">Hold</span><span id="hud-hold">0/150</span></div>
         <div class="row"><span class="label">Credits</span><span class="cr" id="hud-credits"></span></div>
@@ -992,7 +1045,7 @@
         <div class="row in-ship"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
         <div class="row" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot"><b>F</b> breathe</span><span class="on-foot"><b>G</b> flare</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
+        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> breathe</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
     </div>
 
     <div id="nav-labels"></div>
@@ -1066,8 +1119,10 @@
         <div class="tp-foot" id="trade-holdnote"></div>
     </div>
     <div id="prompt"><span class="key">E</span><span id="prompt-text"></span></div>
-    <!-- The hand tools, on foot (window.updateTools fills it; a click picks one). -->
-    <div id="toolbar" role="toolbar" aria-label="Hand tools"></div>
+    <!-- On the system map (body.nav): the way out to the galaxy map. -->
+    <button id="map-galaxy" type="button">Galaxy map <span class="k">J</span></button>
+    <!-- The item bar, on foot (window.updateBar fills it; a press on a slot uses it). -->
+    <div id="toolbar" role="toolbar" aria-label="Item bar"></div>
     <div id="notice"></div>
     <div id="jumpfx"></div>
 
@@ -1109,7 +1164,9 @@
          laid out like a gamepad. The left stick holds the movement keys (and
          tells the game how far it is pushed); the right stick aims the hand
          tool; each button holds a game key down while pressed (data-key =
-         keyCode). -->
+         keyCode). What you use on foot is not here but on the item bar
+         (#toolbar, between the sticks), and carbon goes in at the HUD's
+         meters. -->
     <div id="rotate">
         <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="20" y="6" width="24" height="52" rx="5" fill="none" stroke="#8fffe0" stroke-width="3"/><circle cx="32" cy="51" r="2.2" fill="#8fffe0"/></svg>
         <div><b>Turn your phone sideways</b>Visitor is played in landscape.</div>
@@ -1123,19 +1180,14 @@
         </div>
         <button id="t-up" class="t-ship" data-key="87">Thrust<span class="k">W</span></button>
         <button id="t-space" class="t-ship" data-key="32">Beam<span class="k">Space</span></button>
-        <button id="t-tool" class="t-foot" data-key="81" data-tool="0"><span id="t-tool-name">Collect</span><span class="k">Tool</span><span id="t-tool-heat"><i></i></span></button>
-        <button id="t-e" data-key="69"><span class="t-ship">Out</span><span class="t-foot">Use</span><span class="k">E</span></button>
+        <!-- Use: only there when it would do something, and it says what (the touch script's sync). -->
+        <button id="t-e" data-key="69" style="display:none"><span id="t-e-verb">Use</span><span class="k" id="t-e-who"></span></button>
+        <!-- (The galaxy map is a step out from the system map: its pill shows while the chart is up.) -->
         <div id="t-row">
-            <button class="t-foot" data-key="71">Flare<span class="k">G</span></button>
-            <button class="t-foot" data-key="67">Scan<span class="k">C</span></button>
-            <button class="t-foot" data-key="70">Breathe<span class="k">F</span></button>
-            <button class="t-ship" data-key="70">Fuel<span class="k">F</span></button>
             <button class="t-fly" data-key="84">Warp<span class="k">T</span></button>
+            <button class="t-nav" data-key="74">Galaxy<span class="k">J</span></button>
             <button data-key="77">Map<span class="k">M</span></button>
-            <button data-key="74">Galaxy<span class="k">J</span></button>
             <button data-act="bag">Bag<span class="k">Tab</span></button>
-            <button data-act="zoomout" aria-label="Zoom out">&minus;</button>
-            <button data-act="zoomin" aria-label="Zoom in">+</button>
         </div>
         <button id="t-rescue" data-key="82">Rescue</button>
         <button id="t-close" data-act="close" aria-label="Close">&times;</button>
@@ -1151,13 +1203,13 @@
             </div>
             <div class="title-note" id="title-note"></div>
             <div class="title-keys">
-                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; M map &middot; T warp (in open space) &middot; Enter transmit</div>
-                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) collector / drill beam / blade &middot; F breathe carbon &middot; C scan &middot; E trade / board &middot; Tab inventory</div>
+                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; hold F to make fuel from carbon &middot; M map &middot; T warp (in open space) &middot; Enter transmit</div>
+                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) collector / drill beam / blade &middot; 4 flare &middot; 5 scan &middot; F breathe carbon &middot; E trade / board &middot; Tab inventory</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
             <div class="title-keys touch-keys">
-                <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out</div>
-                <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; <b>Tool</b> collector / drill beam / blade &middot; <b>Use</b> trade / board &middot; pinch to zoom</div>
+                <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out &middot; hold the <b>FUEL</b> gauge to make fuel from carbon</div>
+                <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; the bar at the bottom picks the tool, throws a flare, scans &middot; at a stall or the ship a button comes up by your right thumb: <b>Trade</b>, <b>Board</b> &middot; press the <b>SUIT</b> bar to breathe carbon &middot; pinch to zoom</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
         </div>
@@ -1377,7 +1429,7 @@
             // its levels, on or off, without trading for it. 0 = as you start:
             // no star drive or scanner; the stock tank, hold, suit, pack,
             // jetpack, collector (which cannot mine gold) and starter
-            // cutter (which overheats).
+            // cutter (which overheats soonest).
             var EQUIP = ['Fuel tank', 'Cargo bay', 'Star drive', 'Seals', 'Pack', 'Jetpack cell',
                          'Drill beam', 'Collector', 'Scanner'];
             var equipRows = [];
@@ -1529,76 +1581,130 @@
                 document.getElementById('hud-charted').textContent = found + '/' + total;
             };
 
-            // ---- The tool bar ---------------------------------------------
-            // The three hand tools, as main.cpp numbers them, with their keys.
-            // Levels come with each update (laser: the stock one is I;
-            // cutter: the stock one is the starter).
-            var TOOLS = [
-                { name: 'Collector', icon: 'lens', color: '#ffb27a',
+            // ---- The item bar ---------------------------------------------
+            // What is in your hands and at your hip, on foot: a slot each, in
+            // main.cpp's order (BarSlot), under its number key. A HELD slot is
+            // a hand tool: one of them is in hand, and the fire button works
+            // it. A QUICK slot is used at once by its key or a press,
+            // whatever is in your hand (a flare, the scanner's pulse); it is
+            // on the bar once the thing is yours. Levels, counts and meters
+            // come with each update.
+            var BAR = [
+                { name: 'Collector', short: 'Collect', icon: 'lens', color: '#ffb27a', held: true,
                   tip: 'Hold the mouse on plants, rocks, crystals and ore to take them.' },
-                { name: 'Drill beam', icon: 'coil', color: '#8fffe0',
+                { name: 'Drill beam', short: 'Drill', icon: 'coil', color: '#8fffe0', held: true,
                   tip: 'Hold the mouse on the ground to dig into it: tunnels, shafts, a way down to buried ore.' },
-                { name: 'Blade', icon: 'blade', color: '#e8f4ff',
-                  tip: 'Click to cut toward the cursor. For crawlers at night and bats in the caves.' }
+                { name: 'Blade', short: 'Blade', icon: 'blade', color: '#e8f4ff', held: true,
+                  tip: 'Click to cut toward the cursor. For crawlers at night and bats in the caves.' },
+                { name: 'Flare', short: 'Flare', icon: 'flare', color: '#ff5a46',
+                  tip: 'Throws a flare toward your aim, whatever is in your hand. It burns for half a minute and lights a wide stretch of cave. Traders make them.' },
+                { name: 'Scanner', short: 'Scan', icon: 'radar', color: '#7fe9d2',
+                  tip: 'Sends out a pulse that shows the ore in the rock round you for a few seconds, then takes ten to recharge.' }
             ];
-            var toolSlots = null;
-            function buildToolbar() {
+            var barSlots = null, barWas = [], barLaid = '';
+            function buildBar() {
                 var bar = document.getElementById('toolbar');
-                toolSlots = TOOLS.map(function (t, i) {
+                barSlots = BAR.map(function (t, i) {
+                    // (A thin rule between the hand tools and the quick things.)
+                    if (i > 0 && !t.held && BAR[i - 1].held) {
+                        var gap = document.createElement('span');
+                        gap.className = 'tb-gap';
+                        bar.appendChild(gap);
+                    }
                     var b = document.createElement('button');
                     b.type = 'button';
-                    b.className = 'tb-slot';
+                    b.className = 'tb-slot' + (t.held ? '' : ' quick');
                     b.style.setProperty('--tc', t.color);
                     b.innerHTML = '<span class="tb-key">' + (i + 1) + '</span><span class="tb-lvl"></span>' +
-                                  iconSvg(t) + '<span class="tb-name">' + t.name + '</span>' +
-                                  '<span class="tb-heat"><i></i></span>';
-                    // (mousedown would otherwise move focus off the game's keys)
-                    b.addEventListener('mousedown', function (e) { e.preventDefault(); });
-                    b.addEventListener('click', function () {
-                        if (window.Module && Module._selectTool) Module._selectTool(i);
-                        b.blur();
+                                  iconSvg(t) + '<span class="tb-name"></span><span class="tb-heat"><i></i></span>';
+                    // A press uses it at once, and leaves the keyboard with the game.
+                    b.addEventListener('pointerdown', function (e) {
+                        e.preventDefault();
+                        if (window.Module && Module._barUseSlot) Module._barUseSlot(i);
                     });
+                    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
                     bar.appendChild(b);
                     return b;
                 });
             }
-            // mode = the tool in hand; heat 0..1 = the starter cutter's (hot = overheated).
-            window.updateTools = function (mode, laserLvl, cutLvl, heat, hot, onFoot) {
-                if (!toolSlots) buildToolbar();
-                document.getElementById('toolbar').classList.toggle('live', !!onFoot);
-                var lvl = [['I', 'II', 'III'][laserLvl] || '', ['Starter', 'I', 'II', 'III'][cutLvl] || '', ''];
-                var heats = cutLvl === 0;
-                toolSlots.forEach(function (b, i) {
-                    b.classList.toggle('on', i === mode);
-                    b.querySelector('.tb-lvl').textContent = lvl[i];
-                    var tip = TOOLS[i].name + (lvl[i] ? ' ' + lvl[i] : '') + ' (' + (i + 1) + '). ' + TOOLS[i].tip;
-                    if (i === 1 && heats) tip += ' This starter drill beam overheats after a short burst; Drill beam I from a trader never does.';
-                    b.title = tip;
+            // "on foot | slot in hand | has,count,level,meter,busy; ..." from
+            // main.cpp (barState): count -1 = not counted, meter 0..50 (the
+            // drill beam's heat, the scanner's recharge), busy = overheated /
+            // recharging.
+            window.updateBar = function (packed) {
+                if (!barSlots) buildBar();
+                var parts = packed.split('|'), recs = (parts[2] || '').split(';');
+                var onFoot = parts[0] === '1', mode = +parts[1];
+                var bar = document.getElementById('toolbar');
+                var touch = document.body.classList.contains('touch');
+                var laid = onFoot ? '1' : '0', quick = false;
+                barSlots.forEach(function (b, i) {
+                    var t = BAR[i], f = (recs[i] || '0,-1,0,0,0').split(',').map(Number);
+                    var has = !!f[0], count = f[1], level = f[2], meter = Math.max(0, Math.min(1, f[3] / 50)), busy = !!f[4];
+                    var was = barWas[i];
+                    barWas[i] = has ? { count: count, busy: busy } : null;
+                    b.style.display = has ? '' : 'none';
+                    laid += has ? '1' : '0';
+                    if (!has) return;
+                    if (!t.held) quick = true;
+                    b.classList.toggle('on', !!t.held && i === mode);
+                    // (A phone's slots are small: the starter drill beam goes untagged there.)
+                    var tag = i === 0 ? ['I', 'II', 'III'][level] : i === 1 ? [touch ? '' : 'Starter', 'I', 'II', 'III'][level] : '';
+                    if (count >= 0) tag = '×' + count;
+                    b.querySelector('.tb-lvl').textContent = tag || '';
+                    b.classList.toggle('empty', count === 0);
+                    var name = touch ? t.short : t.name, tip = t.name + (tag ? ' ' + tag : '') + ' (' + (i + 1) + '). ' + t.tip;
+                    var fill = b.querySelector('.tb-heat i');
+                    if (i === 1) {
+                        // The drill beam's heat: a bar along the slot's foot, hot colours as it climbs.
+                        b.classList.toggle('heats', meter > 0 || busy);
+                        b.classList.toggle('hot', busy);
+                        fill.style.width = (meter * 100) + '%';
+                        fill.style.background = busy ? '' : meter > 0.75 ? '#ff9a4a' : meter > 0.45 ? '#ffd36a' : '#8fffe0';
+                        if (busy) name = 'Cooling';
+                        tip += level === 0 ? ' This starter drill beam overheats after a short burst; Drill beam I from a trader runs longer and cools faster.'
+                                           : ' It overheats if held too long; short bursts keep it cool.';
+                    } else if (i === 4) {
+                        // The scanner recharging: the bar runs down.
+                        b.classList.toggle('heats', busy);
+                        b.classList.toggle('wait', busy);
+                        fill.style.width = (meter * 100) + '%';
+                    } else if (count === 0) {
+                        tip += ' You have none.';
+                    }
+                    b.querySelector('.tb-name').textContent = name;
+                    b.title = touch ? '' : tip;
+                    // Just used (one fewer, or the recharge has begun): a flash.
+                    if (!t.held && was && ((count >= 0 && count < was.count) || (busy && !was.busy))) {
+                        b.classList.add('used');
+                        setTimeout(function () { b.classList.remove('used'); }, 220);
+                    }
                 });
-                var cut = toolSlots[1], fill = cut.querySelector('.tb-heat i');
-                cut.classList.toggle('heats', heats && (heat > 0 || !!hot));
-                cut.classList.toggle('hot', !!hot);
-                fill.style.width = (Math.max(0, Math.min(1, heat)) * 100) + '%';
-                fill.style.background = hot ? '' : heat > 0.75 ? '#ff9a4a' : heat > 0.45 ? '#ffd36a' : '#8fffe0';
-                cut.querySelector('.tb-name').textContent = hot ? 'Cooling' : TOOLS[1].name;
-                // (The touch pad's Tool button names the tool in hand and carries the same bar.)
-                var tb = document.getElementById('t-tool');
-                if (tb) {
-                    tb.dataset.tool = mode;
-                    document.getElementById('t-tool-name').textContent = ['Collect', 'Drill', 'Blade'][mode] || 'Collect';
-                    tb.classList.toggle('heats', heats && mode === 1 && (heat > 0 || !!hot));
-                    tb.classList.toggle('hot', !!hot);
-                    document.getElementById('t-tool-heat').firstChild.style.width = (Math.max(0, Math.min(1, heat)) * 100) + '%';
+                bar.classList.toggle('live', onFoot);
+                bar.classList.toggle('quick', quick);
+                if (laid !== barLaid) {
+                    barLaid = laid;
+                    // (How wide it is now: the chat stops short of it.)
+                    if (onFoot && bar.offsetWidth) document.documentElement.style.setProperty('--bar-half', Math.ceil(bar.offsetWidth / 2) + 'px');
+                    // The HUD's key list names the quick slots you have: "4 flare", "4 5 flare, scan".
+                    var keys = [], names = [];
+                    BAR.forEach(function (t, i) { if (!t.held && barWas[i]) { keys.push(i + 1); names.push(t.short.toLowerCase()); } });
+                    var kq = document.getElementById('key-quick');
+                    kq.style.display = keys.length ? '' : 'none';
+                    kq.innerHTML = '<b>' + keys.join(' ') + '</b> ' + names.join(', ');
                 }
             };
 
             // ---- Inventory ------------------------------------------------
-            // Item catalog, by the ids main.cpp uses: 0 carbon, 1 ferrite, then
-            // one crystal per kind of world (2 + archetype), then what the
-            // caves hold (9 calcite, 10 glowcap, 11 gold).
+            // Item catalog, by the ids main.cpp uses (src/core/items.h): 0
+            // carbon, 1 ferrite, then one crystal per kind of world (2 +
+            // archetype), then what the caves hold (9 calcite, 10 glowcap, 11
+            // gold). After those materials, the kit (`kit: true`): what you
+            // use from the item bar. It takes no room in the pack and stays
+            // on you.
             var ITEMS = [
                 { name: 'Carbon', kind: 'Organic', icon: 'leaf', color: '#6fb05a',
-                  desc: 'Plant matter, gathered from grass, plants and trees with the collector. It is also air: on foot, F breathes five of it to top the suit up by a quarter. Boarding the ship leaves it in your pack.' },
+                  desc: 'Plant matter, gathered from grass, plants and trees with the collector. It is also air and fuel: on foot, five of it tops the suit up by a quarter (F, or press the SUIT bar); aboard, the ship makes fuel from it (hold F, or the FUEL gauge). Boarding the ship leaves it in your pack.' },
                 { name: 'Ferrite', kind: 'Metal', icon: 'rock', color: '#b9ad9c',
                   desc: 'Common metal-bearing rock. Mined from boulders, and from rust-flecked clumps buried a little way under the ground: dig with the drill beam until it stops at one, then take it out with the collector. (Keep the drill beam on a clump and it burns away instead.)' },
                 { name: 'Lumenite', kind: 'Crystal', icon: 'crystal', color: '#8cd9eb',
@@ -1620,7 +1726,9 @@
                 { name: 'Glowcap', kind: 'Organic', icon: 'cap', color: '#6ff2cc',
                   desc: 'A luminous cave mushroom. It grows back a while after it is picked.' },
                 { name: 'Gold', kind: 'Metal', icon: 'nugget', color: '#ffcc42',
-                  desc: 'Native gold. In veins in the walls of the deepest caves, and in clumps buried deep in the rock: the further down you dig, the more of it there is. Too hard for the stock collector: it takes Collector II.' }
+                  desc: 'Native gold. In veins in the walls of the deepest caves, and in clumps buried deep in the rock: the further down you dig, the more of it there is. Too hard for the stock collector: it takes Collector II.' },
+                { name: 'Flares', kind: 'Kit', icon: 'flare', color: '#ff5a46', kit: true,
+                  desc: 'Light for the dark under the ground, and for the night. On the item bar: 4 (or a press on its slot) throws one toward your aim, whatever is in your hand. It burns for half a minute. Traders make them from carbon and ferrite; you carry up to twelve, and they take no room in the pack.' }
             ];
             function shade(hex, k) {
                 var n = parseInt(hex.slice(1), 16);
@@ -1711,7 +1819,14 @@
             var inv = { pack: [], hold: [], packMax: 40, holdMax: 150, atShip: false, cows: 0 };
             var invSel = null;            // { id, where: 'pack' | 'hold' }
             var GRID_SLOTS = 12;
-            function sum(a) { var n = 0; for (var i = 0; i < a.length; i++) n += a[i] || 0; return n; }
+            // (How full: the materials. Kit takes no room.)
+            function sum(a) { var n = 0; for (var i = 0; i < a.length; i++) if (!(ITEMS[i] && ITEMS[i].kit)) n += a[i] || 0; return n; }
+            // A press of a game key from a button on the page, held long enough for the game to see it.
+            function tapKey(code) {
+                if (!window.Module || !Module._inputKey) return;
+                Module._inputKey(code, 1);
+                setTimeout(function () { Module._inputKey(code, 0); }, 120);
+            }
             function moveItem(id, from, to, count) {
                 if (window.Module && Module._invMove) Module._invMove(id, from === 'pack' ? 0 : 1, to === 'drop' ? -1 : (to === 'pack' ? 0 : 1), count);
             }
@@ -1729,21 +1844,24 @@
                 var have = sel ? (inv[sel.where][sel.id] || 0) : 0;
                 document.getElementById('inv-detail-icon').innerHTML = item ? iconSvg(item) : '';
                 document.getElementById('inv-detail-name').textContent = item ? item.name + '  × ' + have : 'Nothing selected';
-                document.getElementById('inv-detail-kind').textContent = item ? item.kind + (sel.where === 'hold' ? ' · in the hold' : ' · in the pack') : '';
+                document.getElementById('inv-detail-kind').textContent = item ? item.kind + (item.kit ? ' · on the item bar' : sel.where === 'hold' ? ' · in the hold' : ' · in the pack') : '';
                 document.getElementById('inv-detail-desc').textContent = item ? item.desc : 'Point at something you have.';
                 var act = document.getElementById('inv-detail-act');
                 act.innerHTML = '';
-                if (item && have > 0) {
+                if (item && have > 0 && !item.kit) {
                     if (sel.where === 'pack') {
-                        if (sel.id === 0) act.appendChild(invButton('Breathe 5 (F)', function () { /* the key does it */ }));
+                        // (Carbon, out on foot: the same breath F takes.)
+                        if (sel.id === 0 && hudMode === 'foot') {
+                            var br = invButton('Breathe 5', function () { tapKey(70); });
+                            br.disabled = have < 5;
+                            act.appendChild(br);
+                        }
                         if (inv.atShip) act.appendChild(invButton('Store in hold', function () { moveItem(sel.id, 'pack', 'hold', 0); }));
                         act.appendChild(invButton('Drop all', function () { moveItem(sel.id, 'pack', 'drop', 0); }));
                     } else {
                         if (inv.atShip) act.appendChild(invButton('Take', function () { moveItem(sel.id, 'hold', 'pack', 0); }));
                         act.appendChild(invButton('Jettison', function () { moveItem(sel.id, 'hold', 'drop', 0); }));
                     }
-                    // The carbon button only explains; F is the key.
-                    if (sel.id === 0 && sel.where === 'pack') act.firstChild.disabled = true;
                 }
                 var slots = document.querySelectorAll('#inventory .inv-slot');
                 for (var i = 0; i < slots.length; i++)
@@ -1861,7 +1979,7 @@
                 { name: 'Jetpack cell', icon: 'pack', color: '#f58f33', group: 'Suit',
                   fx: function (v, l) { return l === 0 ? 'stock jetpack' : '+' + v + '% jetpack fuel'; } },
                 { name: 'Drill beam', icon: 'coil', color: '#8fffe0', group: 'Tool',
-                  fx: function (v, l) { return l === 0 ? 'starter: overheats after a short burst' : (l === 1 ? 'never overheats' : 'never overheats, +' + v + '% digging speed'); } },
+                  fx: function (v, l) { return ['starter: overheats after 1.5 s', 'overheats after 4 s, cools in 3.5 s', '+' + v + '% digging speed, overheats after 5 s', '+' + v + '% digging speed, overheats after 6.5 s'][l] || ''; } },
                 { name: 'Collector', icon: 'lens', color: '#ffb27a', group: 'Tool',
                   fx: function (v, l) { return l === 0 ? 'stock: too weak for gold' : 'takes gold, +' + v + '% speed'; } },
                 { name: 'Scanner', icon: 'radar', color: '#9effa8', group: 'Tool',
@@ -2269,7 +2387,7 @@
                     var frow = tradeRow({ icon: 'flare', color: '#ff5a46' },
                         'Flares<span class="qty">' + F.n + '/' + F.max + ' carried</span>',
                         F.make + ' for ' + F.carbon + ' carbon, ' + F.ferrite + ' ferrite and ' + cr(F.cr) +
-                        ' · light up a cave: G throws one');
+                        ' · light up a cave: thrown from the item bar');
                     frow.querySelector('.act').appendChild(tradeButton('Make ' + F.make, !!F.can, function () { M._tradeMakeFlares(); }));
                     goods.appendChild(frow);
                 }
@@ -2385,7 +2503,9 @@
                 document.getElementById('hud-obj-text').textContent = text;
             };
             var HAZARDS = ['Breathable', 'No air', 'Cold', 'Heat', 'Toxic air'];
-            window.updateGame = function (suit, left, hazard, onFoot, packN, packMax, holdN, holdMax, cows, cowMax, warp, jet, dry, flares, carbon) {
+            // carbon: all you have, the hold's too (fuel in reserve); packCarbon: what is on you (air).
+            var tank = { fuel: 0, max: 0, state: 0 };       // (from updateHUD, for the fuel gauge's button)
+            window.updateGame = function (suit, left, hazard, onFoot, packN, packMax, holdN, holdMax, cows, cowMax, warp, jet, dry, carbon, packCarbon) {
                 document.getElementById('hud-hold').textContent = holdN + '/' + holdMax + '  ·  cows ' + cows + '/' + cowMax;
                 var foot = document.getElementById('hud-foot');
                 foot.style.display = onFoot ? 'block' : 'none';
@@ -2400,21 +2520,53 @@
                     document.getElementById('hud-pack').textContent = packN + '/' + packMax;
                     document.getElementById('hud-pack').style.color = packN >= packMax ? '#ff9a84' : '';
                     document.getElementById('hud-jet-fill').style.width = (Math.max(0, Math.min(1, jet)) * 100) + '%';
-                    var fl = document.getElementById('hud-flares');
-                    fl.textContent = flares > 0 ? String(flares) : 'none';
-                    fl.style.color = flares > 0 ? '' : '#8a96a3';
                 }
+                // The meters carbon can top up are buttons while it can: the
+                // suit on foot (five carbon a breath), the tank aboard.
+                var canBreathe = !!onFoot && packCarbon >= 5 && suit < 0.97;
+                var suitBox = document.getElementById('hud-suit-box');
+                suitBox.classList.toggle('can', canBreathe);
+                suitBox.classList.toggle('urge', canBreathe && left >= 0 && suit < 0.25);
+                var canFuel = !onFoot && tank.state !== 2 && carbon > 0 && tank.fuel < tank.max - 0.5;
+                var fuelBox = document.getElementById('hud-fuel-box');
+                fuelBox.classList.toggle('can', canFuel);
+                fuelBox.classList.toggle('urge', canFuel && !!dry);
                 var wr = document.getElementById('hud-warp-row');
                 wr.style.display = warp > 1 ? 'flex' : 'none';
                 document.getElementById('hud-warp').textContent = '×' + warp;
                 dryTank = !!dry;
                 document.body.classList.toggle('dry', dryTank && !onFoot);
-                // Aboard: the carbon you carry is fuel in reserve (F makes it).
+                // Aboard: the carbon you carry is fuel in reserve (hold F, or the gauge, to make it).
                 var cb = document.getElementById('hud-carbon');
                 cb.textContent = carbon > 0 ? carbon + '  \u2192 ' + Math.round(carbon * (window.DBG.fuelPerCarbon || 8)) + ' fuel' : 'none';
                 cb.style.color = carbon > 0 ? '' : '#8a96a3';
             };
             var dryTank = false;
+            // A press on a meter holds F for as long as it lasts (at least
+            // long enough for the game to see it): one breath on foot, a
+            // pour of fuel aboard.
+            ['hud-suit-box', 'hud-fuel-box'].forEach(function (id) {
+                var el = document.getElementById(id), held = false, since = 0;
+                function key(down) { if (window.Module && Module._inputKey) Module._inputKey(70, down ? 1 : 0); }
+                el.addEventListener('pointerdown', function (e) {
+                    if (held || !el.classList.contains('can')) return;
+                    e.preventDefault();
+                    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+                    held = true; since = performance.now();
+                    el.classList.add('down');
+                    key(true);
+                });
+                function up() {
+                    if (!held) return;
+                    held = false;
+                    el.classList.remove('down');
+                    setTimeout(function () { if (!held) key(false); }, Math.max(0, 120 - (performance.now() - since)));
+                }
+                el.addEventListener('pointerup', up);
+                el.addEventListener('pointercancel', up);
+                el.addEventListener('lostpointercapture', up);
+                el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+            });
 
             // ---- The jump ----------------------------------------------------
             window.startJump = function () {
@@ -2474,11 +2626,18 @@
                 (nameEl.value ? play : nameEl).focus();
             };
 
-            // "E  Trade with Zuvi": what the interact key does where you stand ('' = nothing).
-            window.setPrompt = function (text) {
+            // What E does where you stand. text: the hint, "Trade with Zuvi"
+            // ('' = none). verb, who: for a phone's Use button ("Trade",
+            // "Zuvi"; "Board"; '' = E would do nothing: no button). On a phone
+            // the button says it, so the hint is only for what has no
+            // button (a stall shut for the night).
+            window.useNow = { verb: '', who: '' };
+            window.setPrompt = function (text, verb, who) {
                 var el = document.getElementById('prompt');
                 if (text) document.getElementById('prompt-text').textContent = text;
-                el.classList.toggle('show', !!text);
+                el.classList.toggle('show', !!text && !(verb && document.body.classList.contains('touch')));
+                window.useNow = { verb: verb || '', who: who || '' };
+                if (window.padSync) window.padSync();
             };
             // HUD: the nearest trading post on this world, along the ground
             // (negative = to the left).
@@ -2654,9 +2813,9 @@
                 // itself after a while either way.
                 if (!spacewalking && wasSpacewalking) hideToast();
                 if (enteredSpacewalk && !spacewalkToastDismissed && document.body.classList.contains('touch')) {
-                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. Tool switches collector, drill beam and blade. Use trades at a stall and boards the ship. Breathe tops the SUIT up with carbon.', 10000);
+                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: collector, drill beam or blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. With carbon on you, press the SUIT bar to breathe it.', 10000);
                 } else if (enteredSpacewalk && !spacewalkToastDismissed) {
-                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1, 2 and 3 pick it (so does Q, or a click on the bar at the bottom): the collector, which takes plants, rocks, crystals and ore; the drill beam, which digs into the ground (yours overheats after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. Watch the SUIT bar on worlds without good air; F breathes carbon to top it up. E at a stall trades with the locals.', 20000);
+                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1, 2 and 3 pick it (so does Q, or a click on the bar at the bottom): the collector, which takes plants, rocks, crystals and ore; the drill beam, which digs into the ground (yours overheats after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. Watch the SUIT bar on worlds without good air; F (or a click on the bar) breathes carbon to top it up. E at a stall trades with the locals.', 20000);
                 }
                 wasSpacewalking = !!spacewalking;
                 // On foot the pointer aims the hand tool.
@@ -2665,6 +2824,7 @@
                 var mode = spacewalking ? 'foot' : (state === 0 ? 'fly' : 'land');
                 if (mode !== hudMode) { hudMode = mode; document.getElementById('hud').dataset.mode = mode; }
 
+                tank.fuel = fuel; tank.max = maxFuel; tank.state = state;
                 var f = Math.max(0, Math.round(fuel));
                 var mf = Math.round(maxFuel);
                 var frac = mf > 0 ? f / mf : 0;
@@ -2686,10 +2846,10 @@
                     } else {
                         statusEl.textContent = 'LANDED';
                         msgEl.innerHTML = dryTank
-                            ? (onPad ? 'TANK EMPTY<div class="sub">Fuel turns carbon into fuel &nbsp;·&nbsp; Rescue costs your cargo</div>'
-                                     : 'TANK EMPTY<div class="sub">F turns carbon into fuel &nbsp;·&nbsp; E to go and cut plants for it &nbsp;·&nbsp; R to call a rescue (your cargo is lost)</div>')
+                            ? (onPad ? 'TANK EMPTY<div class="sub">Hold the FUEL gauge to turn carbon into fuel &nbsp;·&nbsp; Rescue costs your cargo</div>'
+                                     : 'TANK EMPTY<div class="sub">Hold F to turn carbon into fuel &nbsp;·&nbsp; E to go and cut plants for it &nbsp;·&nbsp; R to call a rescue (your cargo is lost)</div>')
                             : (onPad ? 'LANDED SAFELY<div class="sub">Out to step out &nbsp;·&nbsp; push the stick up to lift off</div>'
-                                     : 'LANDED SAFELY<div class="sub">E exit ship &nbsp;·&nbsp; F makes fuel from carbon &nbsp;·&nbsp; hold W to lift off</div>');
+                                     : 'LANDED SAFELY<div class="sub">E exit ship &nbsp;·&nbsp; hold F to make fuel from carbon &nbsp;·&nbsp; hold W to lift off</div>');
                     }
                 } else if (state === 2) {
                     statusEl.textContent = 'CRASHED';
@@ -2701,8 +2861,8 @@
                     statusEl.textContent = 'NO FUEL';
                     statusEl.style.color = '#ff7a6c';
                     msgEl.style.display = 'block';
-                    msgEl.innerHTML = onPad ? 'OUT OF FUEL<div class="sub">Fuel turns carbon into fuel &nbsp;&middot;&nbsp; Rescue costs your cargo</div>'
-                                            : 'OUT OF FUEL<div class="sub">F turns carbon you carry into fuel &nbsp;&middot;&nbsp; R to call for a rescue (your cargo is lost)</div>';
+                    msgEl.innerHTML = onPad ? 'OUT OF FUEL<div class="sub">Hold the FUEL gauge to turn carbon into fuel &nbsp;&middot;&nbsp; Rescue costs your cargo</div>'
+                                            : 'OUT OF FUEL<div class="sub">Hold F to turn the carbon you carry into fuel &nbsp;&middot;&nbsp; R to call for a rescue (your cargo is lost)</div>';
                 } else {
                     statusEl.textContent = 'FLYING';
                     statusEl.style.color = '#e8eef5';
@@ -3812,6 +3972,8 @@
             }
             document.getElementById('gx-whole').addEventListener('click', function () { this.blur(); wholeOrHome(); });
             document.getElementById('gx-close').addEventListener('click', function () { api.close(); });
+            // The pill on the system map: the same as J.
+            document.getElementById('map-galaxy').addEventListener('click', function () { this.blur(); api.open(); });
             document.getElementById('gx-jump').addEventListener('click', function () {
                 this.blur();
                 if (sel && M()._galaxyJump(sel)) api.close();
@@ -3917,8 +4079,6 @@
             }
             function act(name) {
                 if (name === 'bag') window.toggleInventory && window.toggleInventory();
-                else if (name === 'zoomin') wheel(-260);
-                else if (name === 'zoomout') wheel(260);
                 else if (name === 'close') closePanels();
             }
             pad.querySelectorAll('button').forEach(function (b) {
@@ -4099,7 +4259,18 @@
                     aimStick.letGo();
                 }
                 pad.classList.toggle('panel', panel);
-                ebtn.classList.toggle('ready', prompt.classList.contains('show'));
+                // Use: only there when it would do something, and it says
+                // what. Aboard and landed it steps out; on foot it is what
+                // the game says E does here (setPrompt): Trade, Board.
+                var landed = mode === 'land' && document.getElementById('hud-status').textContent === 'LANDED';
+                var verb = landed ? 'Out' : mode === 'foot' ? window.useNow.verb : '';
+                if (!verb && ebtn.classList.contains('down')) ebtn.dispatchEvent(new PointerEvent('pointercancel'));
+                ebtn.style.display = verb ? '' : 'none';
+                if (verb) {
+                    document.getElementById('t-e-verb').textContent = verb;
+                    document.getElementById('t-e-who').textContent = landed ? '' : window.useNow.who;
+                }
+                ebtn.classList.toggle('ready', !!verb && mode === 'foot');
                 // Crashed or out of fuel: the Rescue button (the keyboard's R).
                 // (Or parked on too little to lift off: body.dry, from updateGame.)
                 pad.classList.toggle('stranded', /CRASHED|NO FUEL/.test(document.getElementById('hud-status').textContent) ||
@@ -4107,6 +4278,7 @@
             }
             setInterval(sync, 150);
             sync();
+            window.padSync = sync;      // (setPrompt: the Use button comes and goes at once)
 
             // Playing on a phone: go full screen (hides the browser's bars)
             // and hold landscape where the browser allows it (Android).

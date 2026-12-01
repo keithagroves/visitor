@@ -131,8 +131,11 @@ place of the old score bonuses.
 **10. Fuel is made from carbon.** (Changed 2026-11-27: it used to refill
 for free on every landing.) The ship drops in with a little over what a shaky
 landing takes (20 of the stock 160) and landing no longer tops it up. **F
-aboard** turns carbon into fuel, 8 a piece, as much as the tank has room for:
-from the pack, then the hold, parked or adrift. Carbon comes from cutting
+held aboard** (or a press held on the FUEL gauge) turns carbon into fuel, 8 a
+piece, one piece after another for as long as it is held, parked or adrift:
+from the hold first, then the pack. (Until 2026-11-30 it was one press for as
+much as the tank took, the pack first, so one press could be all your air.
+See *The item bar*.) Carbon comes from cutting
 plants (a tuft of grass gives 1, a flower 2 or 3, a tree 5 to 12), and from
 crawlers and bats. So mining feeds flying, the carbon you
 carry is both your air and your range, and a world with nothing growing (a
@@ -148,9 +151,14 @@ and this will motivate them to get an upgrade but learn what it does early in
 the game".) You start with a *starter drill beam*: it digs like the real one, but
 after a burst of 24 bites (about a second and a half, two body-lengths of
 tunnel) it overheats and locks for five seconds while it cools; short bursts
-cool on their own. Burning ore heats it too. Drill beam I, the first purchase,
-never overheats; it should be yours inside ten minutes. The tool bar at the
-foot of the screen shows the heat. (Trade::cutterBurst; CUT_COOL_* in
+cool on their own. Burning ore heats it too. Every level overheats (the user,
+2026-11-30: "overheating should be for all levels of the cutter"), but each
+runs longer and cools faster: Drill beam I, the first purchase, about four
+seconds of digging and 3.5 s to cool; II five and 2.5 s; III six and a half
+and two. Drill beam I should be yours inside ten minutes. The tool bar at the
+foot of the screen shows the heat. The line saying it has overheated shows
+the first time only (the user, 2026-11-30: it was "annoying" every time);
+after that the steam and the bar's "Cooling" say it. (Trade::cutterBurst; CUT_COOL_* in
 main.cpp.)
 
 **12. Every system is winnable by construction.** Recipes never name a
@@ -350,7 +358,7 @@ is my call, not yet confirmed.
   `serpents` knob; src/entities/serpent.h.)
 - **The blade** is everyone's from the start (a new player can land
   at night). It is the hand tool's third mode: **Q** cycles collector → drill beam
-  (once bought) → blade, and **1 / 2 / 3** pick one, so you **draw it**
+  → blade, and **1 / 2 / 3** pick one (the item bar), so you **draw it**
   when something comes for you (the game says so, at most every 25 s, when
   something is coming and the blade is not out). Drawn, it is always out:
   held lit at a guard in your hand (the user: "When your light sword is out
@@ -418,10 +426,14 @@ pointing the sword, and less on the other side"; it swells only a little on
 a cut, eased, after the user found the bigger swell "flickery"), what glows
 down there, and **flares**. Any trader makes them to order:
 3 for 2 carbon, 1 ferrite and 10 credits, up to 12 carried (saved with the
-game). **G** throws one toward the aim; it bounces to rest and burns red for
+game). **4**, or a press on the Flare slot of the item bar, throws one
+toward the aim, whatever is in your hand (G, the key it had first, still
+does); it bounces to rest and burns red for
 about half a minute, lighting a wide stretch of cave; at most 8 burn at
-once. They work on the surface at night too. Calls of mine, unconfirmed:
-the recipe and numbers, G, flares not shown to other players online, and a
+once. They work on the surface at night too. Flares are something you buy
+(the user, 2026-11-30: "I think flares should be something you buy", when I
+proposed free refills at the ship and at a post). Calls of mine, unconfirmed:
+the recipe and numbers, flares not shown to other players online, and a
 one-time notice the first time you go down without light. Debug panel:
 *Caves: darkness* (0 = off) and *+6 flares*.
 
@@ -452,7 +464,7 @@ Everything you can own, and nothing else:
 | **Suit** | Seals | 3 | suit time 2x / 3x / 4x |
 | | Pack | 3 | carries 40 items stock, then 70 / 100 / 140 |
 | | Jetpack cell | 3 | +40% jetpack fuel each |
-| **Tool** | Drill beam | 3 | you start with the starter (overheats after a short burst); I never overheats; then +35% / +75% cutting speed |
+| **Tool** | Drill beam | 3 | every level overheats: the starter after 1.5 s of digging (5 s to cool), I after 4 s (3.5 s); then +35% / +75% cutting speed, 5 s / 6.5 s before it overheats (2.5 s / 2 s) |
 | | Collector | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
 | | Scanner | unlock | a pulse that shows buried ore nearby for a few seconds |
 | | Blade | owned | the tool's third mode (Q, or 3): a click is a cut toward the cursor (see *Night*); not upgraded yet |
@@ -464,7 +476,7 @@ Any trader builds anything you have the materials for.
 
 | Tier | Key material | Where it is | What it builds | What that opens |
 |---|---|---|---|---|
-| 0 | ferrite | home, on the ground | **Drill beam I** | the underground, without stopping to cool |
+| 0 | ferrite | home, on the ground | **Drill beam I** | the underground, with far fewer stops to cool |
 | I | calcite, glowcap, home crystal | home: caves, ground | Seals I, Tank I, Pack I, Jetpack I, Cargo I, drill beam speed | **the moon** |
 | – | moon crystal | the moon | **Collector II**, **Scanner** | **gold** |
 | II | gold | deep, on any world | Tank II, Seals II, Pack II, Jetpack II, Cargo II | **the near planets** |
@@ -476,6 +488,70 @@ First-pass costs: ten to twenty of the key material and credits rising from
 crystal kind, thirty gold and 3,000 credits. The trade panel shows each
 recipe with have / need counts and, for a material you have never held,
 where it is found.
+
+## The item bar
+
+(2026-11-30. The user: "currently the system is a little cluttered and
+potentially confusing": a key and a phone button each for flares, the
+scanner, breathing and fuel, in one row with the map, the galaxy map, the bag
+and the zoom. Then: "Let's try the item bar and see if it makes sense for
+this game." A trial: what follows is my design unless it says otherwise.)
+
+**The rule: a new thing to use does not get a new key.** It goes in one of
+three places that are already there.
+
+- **In your hands or at your hip: the item bar**, at the foot of the screen
+  on foot (between the sticks on a phone). A slot each, under its number.
+  *Held* slots are the hand tools, **1 / 2 / 3**: one is in hand and the fire
+  button works it. *Quick* slots come after a rule: **4 flare, 5 scanner**.
+  A quick thing is used at once by its key or a press on its slot, whatever
+  is in your hand, so the blade stays out when you throw a flare. A quick
+  slot shows how many are left (dim at none) or its recharge, and joins the
+  bar once the thing is yours. (BarSlot / barUse in main.cpp; BAR in
+  shell.html.)
+- **In front of you: E.** The trader, the ship; later a chest, a door. On
+  a phone its button is only there when it would do something, and says
+  what: **Trade** (with the trader's name under it) at an open stall,
+  **Board** beside the ship, **Out** aboard and landed. Nothing in reach, no
+  button. (The user, 2026-11-30: "The use button really doesn't have to be
+  there unless it's doing something. E.g you walk in front of a store or
+  something.") A stall shut for the night has no button, only the line
+  saying it is shut. On a keyboard the "E Trade with …" hint is as it was;
+  there is no hint for boarding there (my call: not asked for).
+- **Everything else: the bag** (Tab).
+
+**Carbon goes in at the meter it fills.** With carbon to spare, the SUIT bar
+(on foot) and the FUEL gauge (aboard) become buttons, marked *Breathe* and
+*Make fuel*. A press on the suit bar is one breath (five carbon, a quarter
+of the bar). The fuel gauge pours for as long as it is held (decision 10). F
+is the same thing on a keyboard.
+
+**Everything you carry is one table** (src/core/items.h, and ITEMS in
+shell.html). *Materials* are what you gather: they take room, go in the hold
+when you board, are what traders buy, and are what a crash costs. *Kit* is
+what you use: it is on the bar, takes no room, has its own limit, stays on
+you and is not lost with the pack. Flares are the first kit, and now show in
+the bag. A new item is a row in the table.
+
+**A phone's top row is three pills at most:** Map and Bag, with Warp in
+flight. Flare, Scan, Breathe and Fuel went to the bar and the meters; the
+zoom buttons went (two fingers pinch); the Tool button went (the bar picks
+the tool); Use comes and goes (above). **The galaxy map is a step out from the system map**: with the
+chart up, a Galaxy pill joins the row (on a keyboard a *Galaxy map* pill at
+the top of the chart; J still opens it from anywhere).
+
+Calls of mine, unconfirmed: quick things fire on a press and are not
+selected first; fixed numbers (4 is always the flare, so the scanner alone
+shows as 5); G and C still work but are no longer shown; the bar is hidden
+over the system map; fuel comes out of the hold before the pack; a tap of F
+aboard is one piece of carbon; kit is kept through a crash or a blackout
+(flares always were).
+
+Not built, on purpose: a **Make list** in the bag (recipes learned from
+traders, made in the field). It waits for a second thing to make, such as
+shelters: a crafting screen for flares alone is not worth it, and flares are
+bought. Choosing what rides on the bar waits until there are more things
+than slots. Decision 3 stands.
 
 ## What the hand tools are called
 
@@ -564,6 +640,8 @@ Borrowed, and what each one is here:
 | You lose what you carried, wake at your bed | Minecraft | decision 7; the last post is the bed |
 | Dig in to survive the night | Minecraft | underground is shelter |
 | A small inventory and a chest at home | both | the pack and the hold |
+| A bar of numbered slots for what is in your hands | Minecraft, Terraria | the item bar |
+| Quick keys for what you need mid-fight, without putting the weapon away | Terraria | the bar's quick slots (flare, scanner) |
 | Fuel as a range limit, landing as the risk | Kerbal Space Program | built |
 
 Left behind on purpose: crafting grids and part trees, base building,
@@ -613,15 +691,15 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
 
 ## Keys
 
-Ship: W thrust, A/D turn, Space tractor beam, E step out, **F make fuel
-from carbon**, M map, **T warp** (open space only: see *Warp*), **J galaxy map**
+Ship: W thrust, A/D turn, Space tractor beam, E step out, **hold F to make
+fuel from carbon**, M map, **T warp** (open space only: see *Warp*), **J galaxy map**
 (jump from it with a star drive, clear of every world), **N name** the world
 you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the blade out, each click
-is a cut), **1 / 2 / 3 collector / drill beam / blade** (or Q to cycle, or a click on the
-tool bar), **F breathe carbon**,
-**C scan**, E trade / board, Tab pack and hold. The right mouse button is
+is a cut), the item bar: **1 / 2 / 3 collector / drill beam / blade** (or Q
+to cycle), **4 flare**, **5 scan** (or a press on a slot), **F breathe
+carbon**, E trade / board, Tab pack and hold. The right mouse button is
 kept for interacting with things (chests, later). Online: **Enter
 transmits** (global chat).
 

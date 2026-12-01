@@ -153,10 +153,11 @@ flowchart TD
   Seals; refills in the ship and at a trader's stall; F burns 5 carbon for
   a quarter; at 0 the player blacks out. **Fuel** (decision 10): the ship
   starts a run on `gDebug.startFuel` and nothing refills it for free; F
-  aboard (`makeFuel`) turns carbon into `gDebug.fuelPerCarbon` fuel apiece,
-  pack first, then hold. Parked on under `LANDED_DRY` (`landedDry`), R calls
+  held aboard (`pourFuel`: so is a press held on the HUD's fuel gauge, which
+  holds F) turns carbon into `gDebug.fuelPerCarbon` fuel apiece, a piece at
+  a time while it is held, hold first, then pack. Parked on under `LANDED_DRY` (`landedDry`), R calls
   `rescue`, which `rescueSpot` keeps off worlds with no plants. The tank is
-  the last number in the save (tenths); older saves load full. **Scanner** (C, `scanPulse` /
+  the last number in the save (tenths); older saves load full. **Scanner** (5 on the item bar, `scanPulse` /
   `drawScan`, from `Deposits::scan`), **time warp** (T: 4 or 16 simulation
   steps a frame in open space, out of the air; steering cancels it), **the
   jump** (J with a star drive, clear of every world: `tryJump` /
@@ -369,10 +370,25 @@ flowchart TD
   flame while it fires (`gDebug.caveJetLight`, eased by `App::jetGlow`), flares, the
   laser's end, hot burns and `CaveField::lights`. "Below the ground line" is
   `Planet::surfaceRadius` sampled 64 times across the view, so dug shafts
-  count. Flares (`App::flares` carried, saved last in the save array;
-  `App::thrown` burning) are made at a post (`tradeMakeFlares`), thrown with
-  G (`throwFlare`), fall and bounce off `rockAt`/`normalAt` in
+  count. Flares (carried as an item, `pack[Items::FLARE]`: the first of the
+  kit in `src/core/items.h`, saved where the old counter was, before the fuel;
+  `App::thrown` burning) are made at a post (`tradeMakeFlares`), thrown from
+  the item bar (4: `barUse`, `throwFlare`), fall and bounce off `rockAt`/`normalAt` in
   `updateFlares`, and are drawn in `drawFlares`. Local only, not sent online.
+- **The item bar and the item table** — `src/core/items.h` is the one table
+  of everything carried: materials (ids 0..11, what `Trade` prices) and kit
+  (flares: no room in the pack, their own limit, stay on you, kept through a
+  crash). `itemTotal`, `addItem`, `storePack`, `loseCargo` and the save go by
+  it. The bar is `BarSlot` in main.cpp: held slots (the hand tools,
+  `app.toolMode`) then quick ones (flare, scanner), `barUse(slot)` for a
+  number key or a press (`Module._barUseSlot`), `barHas` for whether a quick
+  slot shows, and `barState`, a packed string sent to `window.updateBar`
+  when it changes. The page's side is `BAR` / `updateBar` in shell.html
+  (`#toolbar`); on a phone it sits between the sticks. The HUD's suit and
+  fuel meters are buttons (`.meter.can`) that hold F. What E does where you
+  stand goes to the page as `window.setPrompt(hint, verb, who)` each time it
+  changes; a phone's Use button (`#t-e`, the touch script's `sync`) is shown
+  only with a verb ("Trade", "Board"; "Out" aboard and landed).
 - **Debug equipment** — the panel's Equipment rows set any upgrade to any
   level, or off, without trading (`Module._debugSetUpgrade(id, level)`;
   level < 0 only reads it), with "All off" / "All max". Taking the cutter
