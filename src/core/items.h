@@ -14,7 +14,8 @@ namespace Items {
 
 constexpr int MATERIALS = 12;    // ids 0..11: carbon, ferrite, the seven crystals, calcite, glowcap, gold
 constexpr int FLARE = 12;
-constexpr int COUNT = 13;
+constexpr int ROOM = 13;         // a module (the code says room), packed flat: put up from the item bar (main.cpp: Rooms)
+constexpr int COUNT = 14;
 
 struct Def {
     const char* name;    // as a notice says it
@@ -38,6 +39,7 @@ inline const Def& def(int id) {
         {"glowcap", false, 0, false},
         {"gold", false, 0, false},
         {"flares", true, 12, true},
+        {"modules", true, 3, true},
     };
     return table[id >= 0 && id < COUNT ? id : 0];
 }

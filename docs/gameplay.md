@@ -177,7 +177,8 @@ always says the next rung ("Sell something at the trading post", "Bring
 back moon crystal"). No dialogue trees, no quest log, no story.
 
 **15. No building in the first version; combat is two creatures and one
-weapon.** You place nothing in the world. *Revised 2026-11-25* (the user:
+weapon.** You place nothing in the world. (*Revised 2026-11-30:* you can now
+build modules. See *Modules*.) *Revised 2026-11-25* (the user:
 "We should add a light sword for attacking hostile creatures. It slashes in
 any direction your mouse is pointing. We would have to add some hostile
 creatures that come out at night."): the night has **crawlers**, the caves
@@ -507,7 +508,9 @@ three places that are already there.
   A quick thing is used at once by its key or a press on its slot, whatever
   is in your hand, so the blade stays out when you throw a flare. A quick
   slot shows how many are left (dim at none) or its recharge, and joins the
-  bar once the thing is yours. (BarSlot / barUse in main.cpp; BAR in
+  bar once the thing is yours. After another rule, *build* slots: **6 a
+  module**, taken in hand like a tool, and the fire button puts one up where
+  the pointer shows (see *Modules*). (BarSlot / barUse in main.cpp; BAR in
   shell.html.)
 - **In front of you: E.** The trader, the ship; later a chest, a door. On
   a phone its button is only there when it would do something, and says
@@ -553,6 +556,139 @@ shelters: a crafting screen for flares alone is not worth it, and flares are
 bought. Choosing what rides on the bar waits until there are more things
 than slots. Decision 3 stands.
 
+## Modules: a place of your own
+
+(They were *rooms* for their first few hours. The user, 2026-11-30: "We
+should call them modules and we can create different modules in the future.
+e.g. a bio module for growing plants". So: a **module** is the thing you
+build, and this first one is the plain kind, a place to live. The code still
+says room. The user's words below are as they were said.)
+
+(2026-11-30. The user: "I think shelters are a cool idea. Maybe like boxes.
+Boxes that you can put in the ground or build up from the ground. That
+create the possibility for a nest like thing? ... It would be cool to
+inhabit a planet with your boxes ... I feel like the game is missing some
+kind of sense of ownership. In minecraft/animal crossing you build a
+house." Then, of what I proposed: "Let's go with a strangers nest can save
+you. Build a room should probably be expensive so we don't get too much
+clutter. Let's make the feature and I'll experiment with it." And: "maybe
+it can get destroyed on land by night monsters to encourage burrowing." An
+experiment: the rules marked theirs are theirs; the rest is my first pass.)
+
+Until now the only thing in the world that was yours was a name on the
+map. A module is a place that is.
+
+- **A module is a box**, about three figures wide and two high, with a
+  floor, a roof and a doorway at each end, trimmed in your colour, with your
+  name over it. **From outside it is shut to the eye** (theirs, 2026-12-01:
+  "the room should be hidden when you're outside of it"): plating, and a
+  porthole with the lamp behind it, brighter after dark. Step in and it
+  opens as a cross-section like the caves, and with it every module joined
+  to it: the nest you are in is open, every other is a closed hull, and
+  whoever is inside one you are not in is hidden. Inside: a lamp and a
+  crate (your store). (There was a cot; the user: "lose the bed for now.
+  You can't really use it at this point".)
+- **You put it up from the item bar** (6, once you have one: a *build*
+  slot). In hand, the pointer shows where it would go, green if it may, and
+  a click builds it. Aimed at open air it is set down on what is under the
+  aim, its floor level with the highest ground beneath it (on a slope the
+  downhill end stands clear). Aimed at or near a module of yours it goes
+  against that one: beside it (their doorways meet and you walk through),
+  on top of it, under it. That is the nest.
+- **A module does not dig for itself** (theirs: "You should have to dig out
+  the space for a structure underground"; my first version cut its own
+  space). It goes only where nearly all of its inside (82%) is already
+  open: under the ground you drill out a chamber first, and the outline
+  stays red, saying how much is clear, until you have. The scraps left in
+  the corners are trimmed when it goes in, or they would be lumps of rock
+  inside the module. A module in a chamber off a tunnel you dug is a burrow.
+- **One module on another has a ladder and a trapdoor between them**
+  (theirs: "you should be able to climb to lower modules"). W, or the stick
+  pushed up, climbs the ladder and on up through the trapdoor; S, or the
+  stick pulled down, climbs down through it; let go part-way and you hold
+  on; step off sideways, or use the jetpack, and you let go. The trapdoor is
+  floor to stand on and walk across otherwise. (The jetpack takes you
+  through as well.) Twice the user was stuck here: first in a stack with
+  solid floors ("My jet pack seems broken"), then wedged in the trapdoor of
+  a stack in the ground, where a skin of rock was left between the two
+  modules. The way through is now cleared when one is put on another.
+- **A stranger's nest can save you** (theirs). Whoever stands in a module,
+  its owner or not, has their suit refilled and cannot be bitten.
+- **Only its owner changes it.** E inside your own module opens its **store**:
+  materials kept on that world, out of reach of a crash or a blackout, 60
+  for each module you have there, one store a world, opened from any of your
+  modules on it. The same panel packs the module up again to carry elsewhere.
+- **On the surface the night tears it down** (theirs). Crawlers cannot get
+  in (to them the doorways are wall), but while you shelter in a module of
+  yours that stands on the surface, each pounce that lands on it tears at
+  it: about sixty and it is gone, a minute or so of a night's crawlers
+  unless you go out and cut them down. It mends in under a minute when left
+  alone. **A module whose roof is under the ground cannot be touched.** So
+  the surface is for the day and for show, and the ground is home. What you
+  stored is never lost: it opens from your next module on that world.
+- **Dear on purpose** (theirs: "expensive so we don't get too much
+  clutter"). Any trader makes one for 600 credits, 20 ferrite and 10
+  calcite, once Drill beam I is built; you carry three at most.
+- **Shared like the tunnels.** Online, everyone in the system sees a module
+  the moment it is built, and it stays in the server's record of the
+  system. Your own modules are in your save as well.
+
+Not allowed: within 170 units of a trading post's paving, within 150 of
+your parked ship, overlapping any module, or with a wall through where you
+stand. For trying them out, the debug panel (`?debug`) has *+3 modules*.
+
+**Never stuck.** (The user was stuck three times in the first evening,
+each time in the spaces round modules: sealed in a stack with solid floors,
+wedged in a trapdoor with rock left in it, and "I stood on top of my module
+and then walk right to the edge of it but then got stuck in the ground on
+my roof".) Two rules stand under everything else:
+
+- **A module's roof and floor hold you up, whatever presses down on you.**
+  They are thin, and where rock hangs low over a roof (a chamber dug not
+  much taller than the module) the rock pushed the figure's head down and
+  its feet through the roof, so it ended astride it. Now the feet are set
+  back on top; the head may be in the rock for the moment, but you are on
+  your feet and can walk back out. (keepOnFloors.) A side effect: a doorway
+  raised up to 22 units above the ground can be walked into.
+- **Wedged is never for long.** If the figure is trying to move and has got
+  nowhere for a second, and is not simply standing against a wall (it is
+  off its feet, or pressed between a floor and something over its head), it
+  is set down at the nearest spot where the whole of it is clear and it
+  would stand: "You were wedged: pulled free". (pullFree.)
+
+**You can always see yourself in one.** In a module whose floor is under
+the ground line by anything at all, the front of the ground thins as it
+does down a hole, so you and the module's foot show. (For a few hours a
+module that was not wholly buried counted as the surface, and whoever was
+in one that stood half in the ground was hidden behind it: the user, "I
+can't see myself in my underground module".) The "it is dark down here"
+line is not said in a module: its lamp is on.
+
+Calls of mine, unconfirmed: the size; the cost and the three carried; the
+82% and the trimming; both never-stuck rules; that stepping into one module
+opens the whole nest and not only that module; what the closed face looks
+like; the trapdoor (where it is, and how it opens); that a
+module can be packed up again at all (a misplaced one would otherwise be 600
+credits gone); one store a world, not one a module; the sixty pounces and the
+mending; that only your own crawlers, while you are in it, damage your
+module (so a stranger sheltering there cannot get it torn down, and it is
+safe while you are away); that the ship does not land on or collide with
+modules; a "Your module" readout on the HUD.
+
+Known limits of this first version: that only the owner may take a module
+down is each player's game's rule, not the server's (as with digging,
+nothing checks it). A module packed up while playing alone comes back when
+you next go online. Modules do not fall: take one from under another and the
+upper one stays where it is. Nothing fades: an abandoned module stands for
+good.
+
+Next, if the experiment holds (none of it built): other kinds of module
+(theirs: "a bio module for growing plants", which could grow carbon where
+nothing grows; mine: a workbench for the Make list, a stall a local moves
+into); waking in your
+module after a blackout; modules other players can be let into the store of;
+abandoned modules fading.
+
 ## What the hand tools are called
 
 (2026-11-30.) The **collector** takes things: plants, rocks, crystals, ore.
@@ -578,7 +714,7 @@ step up puts the next few things on the shelf:
 | When | The traders add |
 |---|---|
 | to begin with | the drill beam |
-| Drill beam I built (the caves are open) | seals, pack, jetpack cell; flares |
+| Drill beam I built (the caves are open) | seals, pack, jetpack cell; flares; modules |
 | Seals I built (the moon is in reach) | fuel tank, cargo bay |
 | landed on the moon, or holding its crystal | collector, scanner |
 | Collector II, or gold, or another planet | the star drive |
@@ -597,8 +733,8 @@ Nothing in the pack should be junk.
 | Resource | From | Used for | Sells for |
 |---|---|---|---|
 | Carbon | plants, most from trees | **suit air in the field** (5 carbon = a quarter of the bar); flares | almost nothing; a lot where nothing grows |
-| Ferrite | rocks, shallow ore | the drill beam, and some in most recipes; flares | little |
-| Calcite, glowcap | caves | tier I; glowcap for the scanner | modest |
+| Ferrite | rocks, shallow ore | the drill beam, and some in most recipes; flares; modules (20) | little |
+| Calcite, glowcap | caves | tier I; glowcap for the scanner; calcite for modules (10) | modest |
 | Home crystal | home world | tier I | little at home, about 3x on other worlds |
 | Moon crystal | barren worlds | Collector II, scanner, tier II | the same pattern |
 | Far crystals | other planets | tier III, the star drive | **the money**: carried between kinds of world |
@@ -642,6 +778,9 @@ Borrowed, and what each one is here:
 | A small inventory and a chest at home | both | the pack and the hold |
 | A bar of numbered slots for what is in your hands | Minecraft, Terraria | the item bar |
 | Quick keys for what you need mid-fight, without putting the weapon away | Terraria | the bar's quick slots (flare, scanner) |
+| A house you build, and a chest in it | Minecraft, Animal Crossing | modules and their store |
+| What other players build helps you, and nobody can wreck it | Death Stranding | anyone shelters in any module; only its owner changes it |
+| The night comes for what you built on the surface | Minecraft, Terraria | crawlers tear down a surface module; a buried one is safe |
 | Fuel as a range limit, landing as the risk | Kerbal Space Program | built |
 
 Left behind on purpose: crafting grids and part trees, base building,
@@ -655,7 +794,8 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
 
 - **Staying instead of leaving** — settling a world, robots that copy
   themselves and build it up over time. The natural second act: a reason to
-  come *back* to a system. It needs building, which decision 15 defers.
+  come *back* to a system. (Begun 2026-11-30 with *Modules*: a place of your
+  own on a world. The rest is still parked.)
 - **Many systems that differ** — after the first jump every system is the
   same ladder with new worlds. Harder stars, rarer kinds of world, things
   only found three jumps out: once one system is worth finishing.
@@ -698,8 +838,9 @@ you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the blade out, each click
 is a cut), the item bar: **1 / 2 / 3 collector / drill beam / blade** (or Q
-to cycle), **4 flare**, **5 scan** (or a press on a slot), **F breathe
-carbon**, E trade / board, Tab pack and hold. The right mouse button is
+to cycle), **4 flare**, **5 scan**, **6 a module in hand** (or a press on a
+slot), **F breathe carbon**, E trade / board / open your module's store, W
+and S on a ladder between modules, Tab pack and hold. The right mouse button is
 kept for interacting with things (chests, later). Online: **Enter
 transmits** (global chat).
 

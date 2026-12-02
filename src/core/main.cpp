@@ -6,6 +6,7 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include <array>
 
 #include "../math/vecmath.h"
 #include "../math/noise.h"
@@ -18,6 +19,7 @@
 #include "../world/cavefield.h"
 #include "../world/deposits.h"
 #include "../world/outposts.h"
+#include "../world/rooms.h"
 #include "trade.h"
 #include "items.h"
 #include "../entities/lander.h"
@@ -1419,6 +1421,7 @@ struct App {
     enum Flag : unsigned int {
         F_LANDED = 1u, F_POST = 2u, F_SOLD = 4u, F_MOON = 8u, F_PLANET = 16u, F_JUMPED = 32u,
         F_FUELED = 64u,      // made fuel from carbon (F aboard)
+        F_ROOMED = 128u,     // has put a room up
     };
     unsigned int flags = 0;
     unsigned int everHeld = 0;
@@ -1592,6 +1595,30 @@ struct App {
     std::vector<Flare> thrown;
     bool prevFlareKey = false;
     bool darkHinted = false;        // said once a session: it's dark, flares help
+    // Rooms (see "Rooms", below). The rooms themselves are the worlds'
+    // (Planet::rooms), like the tunnels.
+    bool placing = false;           // a room is in hand: the pointer shows where it would go, and a click puts it up
+    bool prevPlaceDown = true;      // (the button, last frame)
+    Planet::Room ghost;             // ...where it would go, this frame
+    bool ghostOn = false, ghostOk = false;
+    std::string ghostWhy;           // ...and why not, if it may not
+    int inRoom = -1;                // the room you are standing in (the dominant world's rooms), or -1
+    // The ladder between stacked rooms (pollInputAstronaut, climbLadder).
+    int climb = 0;                  // +1 going up it, -1 down, this frame
+    bool hanging = false;           // holding on to it, part-way
+    bool noJump = false;            // up is still held from a climb: it is not a jump when you get there
+    // Wedged (pullFree): where the figure was when it last got anywhere,
+    // and how long it has been trying to move since without doing so.
+    Vec2 stuckAt;
+    float stuckFor = 0.0f;
+    double roomNoted = 0;           // the stranger's room last said to be one (its id)
+    bool tornTold = false;          // "they are tearing at it" has been said (this session)
+    // What you keep in your rooms, by item: one store for each world of
+    // this system, opened from any room of yours there.
+    std::vector<std::array<int, Items::MATERIALS>> stores;
+    std::string roomLabels;         // the rooms' name tags, as last sent to the page
+    int myHue = 160;                // my colour (my rooms are trimmed in it)
+    int homeHudKey = -2;            // change detector for the HUD's nearest-room readout
     // The touch pad's two sticks (updateAimStick, pollInputAstronaut).
     bool aimStick = false;          // the right stick is pointing the hand tool this frame
     bool aimFiring = false;         // ...and is pushed far enough to fire it
@@ -1701,7 +1728,18 @@ static void applyUpgrades() {
 static void closeTrade();   // defined with the trading code
 // Tell the other players about a change to the world (defined with the
 // multiplayer code; does nothing when playing alone).
-namespace Net { void op(int kind, double a, double b = 0, double c = 0, double d = 0, double e = 0); }
+namespace Net {
+void op(int kind, double a, double b = 0, double c = 0, double d = 0, double e = 0);
+void ops(const double* v, int n);       // ...one with more to say: kind first, then the rest
+}
+static void tearRoom(Planet& p, int idx, Vec2 at);       // defined with the rooms
+static void climbLadder(float timeScale);
+static bool hatchWanted();
+static void pullFree(float dt);
+static void keepOnFloors();
+static void homeNumbers(std::vector<long long>& v);      // ...what the save keeps of them
+static int readHome(const std::function<double(int)>& at, int i);
+static void publishRooms();
 static void saveGame();     // defined with the progress code
 static void rememberSystem();   // ...and the memory of systems you have been to, with the jump
 static void recallSystem();
@@ -1793,6 +1831,7 @@ static float dropSpot(int& post) {
 
 // My colour (livery.h): the ship's lights and the suit's trim match.
 static void setMyHue(int hue) {
+    app.myHue = hue;
     app.lander.livery.set((float)hue);
     app.astronaut.livery = app.lander.livery;
 }
@@ -1856,6 +1895,8 @@ static void newGame() {
     app.lastPostPlanet = app.lastPostIdx = -1;
     app.jumps = 0;
     app.thrown.clear();
+    app.stores.assign(app.planets.size(), {});
+    app.placing = false;
     for (int i = 0; i < (int)app.planets.size(); i++) {
         Planet& p = app.planets[i];
         p.discovered = p.isSun || i == app.homeIdx;
@@ -2535,6 +2576,9 @@ static bool wouldTrade() {
 // carbon, FLARE_FERRITE ferrite and FLARE_CREDITS credits. Returns how many
 // you got (0 if you cannot pay or carry no more).
 static constexpr int FLARE_MAKE = 3, FLARE_CARBON = 2, FLARE_FERRITE = 1, FLARE_CREDITS = 10;
+// ...and a room (see "Rooms"): credits, ferrite, calcite. Dear on purpose
+// (the user, 2026-11-30: "expensive so we don't get too much clutter").
+static constexpr int MAKE_ROOM[3] = {600, 20, 10};
 // ---- What the traders offer -------------------------------------------------
 // Not everything at once. A new player at their first post saw nine things
 // to build, eight of them from materials they had never seen. (The user,
@@ -2575,9 +2619,16 @@ static std::string shopNext() {
     }
 }
 
+// Rooms, made to order like the flares, and dear (ROOM_* with the rooms).
+static bool roomsOffered() { return shopStage() >= 1 || app.pack[Items::ROOM] > 0 || ((app.everHeld >> Items::ROOM) & 1u); }
+static bool canMakeRoom(bool hold);
 static bool canMakeFlares(bool hold) {
     return app.pack[Items::FLARE] < Items::def(Items::FLARE).carry && app.credits >= FLARE_CREDITS &&
            haveItem(Trade::CARBON, hold) >= FLARE_CARBON && haveItem(Trade::FERRITE, hold) >= FLARE_FERRITE;
+}
+static bool canMakeRoom(bool hold) {
+    return app.pack[Items::ROOM] < Items::def(Items::ROOM).carry && app.credits >= MAKE_ROOM[0] &&
+           haveItem(Trade::FERRITE, hold) >= MAKE_ROOM[1] && haveItem(Trade::CALCITE, hold) >= MAKE_ROOM[2];
 }
 // Your ship, brought to the post (the user, 2026-11-27: "You should be able
 // to pay to retrieve your ship from a station"). When it is parked out of
@@ -2659,6 +2710,12 @@ static void pushTrade() {
         j += ",\"flares\":{\"n\":" + num(app.pack[Items::FLARE]) + ",\"max\":" + num(Items::def(Items::FLARE).carry) + ",\"make\":" +
              num(FLARE_MAKE) + ",\"carbon\":" + num(FLARE_CARBON) + ",\"ferrite\":" + num(FLARE_FERRITE) +
              ",\"cr\":" + num(FLARE_CREDITS) + ",\"can\":" + num(canMakeFlares(hold) ? 1 : 0) + "}";
+    }
+    if (roomsOffered()) {
+        j += ",\"roomKit\":{\"n\":" + num(app.pack[Items::ROOM]) + ",\"max\":" + num(Items::def(Items::ROOM).carry) +
+             ",\"ferrite\":" + num(MAKE_ROOM[1]) + ",\"calcite\":" + num(MAKE_ROOM[2]) + ",\"cr\":" + num(MAKE_ROOM[0]) +
+             ",\"haveF\":" + num(haveItem(Trade::FERRITE, hold)) + ",\"haveC\":" + num(haveItem(Trade::CALCITE, hold)) +
+             ",\"can\":" + num(canMakeRoom(hold) ? 1 : 0) + "}";
     }
     // Fetching the ship: is it away, is it on its way, what it costs.
     j += ",\"fetch\":{\"away\":" + num(shipToFetch(app.tradePost) ? 1 : 0) + ",\"coming\":" +
@@ -2810,6 +2867,18 @@ extern "C" EMSCRIPTEN_KEEPALIVE int tradeMakeFlares() {
     return got;
 }
 
+extern "C" EMSCRIPTEN_KEEPALIVE int tradeMakeRoom() {
+    if (app.tradePost < 0 || !roomsOffered()) return 0;
+    bool hold = holdAtPost(app.tradePost);
+    if (!canMakeRoom(hold)) return 0;
+    takeItem(Trade::FERRITE, MAKE_ROOM[1], hold);
+    takeItem(Trade::CALCITE, MAKE_ROOM[2], hold);
+    addCredits(-MAKE_ROOM[0]);
+    int got = addItem(Items::ROOM, 1);
+    dealDone(10);
+    return got;
+}
+
 // Have the ship brought to the post whose panel is open (see FETCH_CREDITS).
 // It is moved to its place beside the post at once and held up in the sky;
 // the LANDED step lowers it (app.fetchT). Returns 1 if it is on its way.
@@ -2837,21 +2906,30 @@ extern "C" EMSCRIPTEN_KEEPALIVE int tradeFetchShip() {
 extern "C" EMSCRIPTEN_KEEPALIVE void tradeClose() { closeTrade(); }
 
 // The inventory panel's buttons: move `count` (<= 0: all) of an item from
-// the pack (0) or the hold (1) to the other — only at the ship — or drop it
+// the pack (0), the hold (1) or this world's store (2) to another of them —
+// the hold only at the ship, the store only in a room of yours — or drop it
 // (to = -1). Returns how many moved. Materials only: kit stays on the item bar.
+static bool inMyRoom();     // (defined with the rooms)
+static int* storeHere();
+static int storeRoomHere();
 extern "C" EMSCRIPTEN_KEEPALIVE int invMove(int item, int from, int to, int count) {
-    if (item < 0 || item >= Items::MATERIALS || from < 0 || from > 1) return 0;
-    int* src = from == 0 ? app.pack : app.hold;
+    if (item < 0 || item >= Items::MATERIALS || from < 0 || from > 2 || to > 2) return 0;
+    auto reach = [](int where) { return where == 0 || (where == 1 ? atShip() : inMyRoom()); };
+    auto bin = [](int where) { return where == 0 ? app.pack : where == 1 ? app.hold : storeHere(); };
+    auto room = [](int where) { return where == 0 ? packRoom() : where == 1 ? holdRoom() : storeRoomHere(); };
+    if (from == 2 && !reach(2)) return 0;
+    int* src = bin(from);
     if (count <= 0 || count > src[item]) count = src[item];
     if (to >= 0) {
-        if (to == from || !atShip()) return 0;
-        count = std::min(count, to == 0 ? packRoom() : holdRoom());
-        (to == 0 ? app.pack : app.hold)[item] += std::max(count, 0);
+        if (to == from || !reach(from) || !reach(to)) return 0;
+        count = std::min(count, room(to));
+        if (count > 0) bin(to)[item] += count;
     }
     if (count <= 0) return 0;
     src[item] -= count;
     app.inventoryDirty = true;
     if (app.tradePost >= 0) pushTrade();
+    if (from == 2 || to == 2) saveGame();
     return count;
 }
 
@@ -2865,8 +2943,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE int invMove(int item, int from, int to, int coun
 //    then per planet: discovered | visited << 1, postCount,
 //    then per post: stock0, stock1, met, then flares, fuel x 10]
 // Just after a jump the worlds' count is 0 and the flares and fuel follow it.
-// (The flares are the first of the kit, Items::FLARE. More kit goes after the
-// fuel, a count each, so older saves still load.)
+// (The flares are the first of the kit, Items::FLARE. After the fuel: the
+// rooms you carry, then your stores and your rooms in this system
+// (homeNumbers). Older saves end sooner and still load.)
 // The systems you have left are kept beside it, per seed, by the page
 // (rememberSystem; shell.html: galaxy), with the names you gave there.
 // What has been dug is not saved; what has been built is.
@@ -2924,6 +3003,11 @@ static std::string saveText(unsigned int seed, bool arriving) {
         v.push_back(app.pack[Items::FLARE]);
         float fuel = std::min(std::max(app.lander.fuel, gDebug.startFuel), maxFuel());
         v.push_back((long long)lroundf(fuel * 10.0f));
+        // The rooms you carry; no stores or rooms of yours there yet (if you
+        // have been before, they are in the page's memory of it).
+        v.push_back(app.pack[Items::ROOM]);
+        v.push_back(0);
+        v.push_back(0);
     } else {
         v.push_back((long long)app.planets.size());
         for (const Planet& p : app.planets) {
@@ -2939,6 +3023,10 @@ static std::string saveText(unsigned int seed, bool arriving) {
         // The tank, in tenths (fuel is made now, so it is kept; a save from
         // before ends at the flares and loads with a full tank).
         v.push_back((long long)lroundf((park >= 0 && app.state == LANDED ? app.lander.fuel : gDebug.startFuel) * 10.0f));
+        // The rooms you carry, then what you keep in this system: your
+        // stores and your rooms (homeNumbers).
+        v.push_back(app.pack[Items::ROOM]);
+        homeNumbers(v);
     }
     std::string s = "[";
     for (size_t i = 0; i < v.size(); i++) s += (i ? "," : "") + std::to_string(v[i]);
@@ -3017,6 +3105,7 @@ static void applySave() {
     app.cargo = (int)at(i++);
     for (int k = 0; k < Trade::UPGRADES; k++) app.upgrades[k] = std::clamp((int)at(i++), 0, Trade::maxLevel(k));
     for (int k = 0; k < App::ITEM_COUNT; k++) app.pack[k] = app.hold[k] = 0;
+    app.stores.assign(app.planets.size(), {});
     for (int k = 0; k < Items::MATERIALS; k++) app.pack[k] = std::max(0, (int)at(i++));
     for (int k = 0; k < Items::MATERIALS; k++) app.hold[k] = std::max(0, (int)at(i++));
     int n = (int)at(i++);
@@ -3049,6 +3138,11 @@ static void applySave() {
         if (app.pack[Items::FLARE] > 0) noteHeld(Items::FLARE);
         hasFuel = has(i);
         if (hasFuel) fuel = at(i++) / 10.0f;
+        if (hasFuel && has(i)) {
+            app.pack[Items::ROOM] = std::clamp((int)at(i++), 0, Items::def(Items::ROOM).carry);
+            if (app.pack[Items::ROOM] > 0) noteHeld(Items::ROOM);
+            if (has(i)) i = readHome([&](int k) { return (double)at(k); }, i);
+        }
     }
     app.cargo = std::clamp(app.cargo, 0, maxCargo());
     app.inventoryDirty = true;
@@ -3063,6 +3157,8 @@ static void applySave() {
         startRun();
         if (hasFuel) app.lander.fuel = std::min(std::max(fuel, gDebug.startFuel), maxFuel());
     }
+    // Online: any room of mine the server's log lacks (built playing alone).
+    publishRooms();
 }
 
 // The title screen's buttons: carry on from the save, or start over.
@@ -3294,8 +3390,9 @@ static bool landedDry() {
 }
 
 static void updateSuit(float dt) {
-    // Full again in a couple of seconds aboard the ship or at a trader's stall.
-    bool refill = !app.spacewalking || app.nearPost >= 0;
+    // Full again in a couple of seconds aboard the ship, at a trader's stall,
+    // or in a room (anyone's).
+    bool refill = !app.spacewalking || app.nearPost >= 0 || app.inRoom >= 0;
     if (refill) {
         app.suit = std::min(1.0f, app.suit + dt / 2.0f);
     } else {
@@ -3458,7 +3555,7 @@ static bool spawnCrawler(const Planet& p, Vec2 playerLocal) {
 static void updateSword(float dt, bool live) {
     Astronaut& a = app.astronaut;
     bool click = Input::takeClick();     // (taken every frame: a click made with the laser out is not saved up)
-    a.swordOut = app.spacewalking && app.toolMode == TOOL_SWORD;
+    a.swordOut = app.spacewalking && app.toolMode == TOOL_SWORD && !app.placing;
     a.faceAim = false;
     if (!a.swordOut) app.swordQueued = false;
     if (!app.spacewalking) {
@@ -3776,8 +3873,19 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     s.hunting = app.spacewalking;
     s.toSun = (sunWorldPos() - p.center).normalize();
     s.speed = gDebug.walkSpeed * 0.85f;          // a little slower than you run
+    // In a room nothing can bite you, and the crawlers cannot get in (to
+    // them its doorways are wall). One that reaches the room you are in
+    // goes for it: a pounce that lands on your own room, standing on the
+    // surface, tears at it (tearRoom).
+    bool sheltered = app.spacewalking && app.inRoom >= 0 && app.inRoom < (int)p.rooms.size();
+    Planet::roomsShut = true;
     for (Crawler& c : app.crawlers) {
         Crawler::State before = c.state;
+        if (sheltered && c.state == Crawler::State::Prowling && c.grounded &&
+            p.rooms[app.inRoom].holds(c.bodyCenter(), c.radius() + 9.0f)) {
+            c.state = Crawler::State::Crouching;
+            c.t = 0.0f;
+        }
         bool pouncing = c.update(p, s, dt, timeScale);
         if (before != Crawler::State::Burrowing && c.state == Crawler::State::Burrowing) {
             crawlerDirt(p, c.local, 6);
@@ -3790,11 +3898,20 @@ static void updateEnemies(float dt, float timeScale, bool live) {
             }
         }
         if (c.alive() && c.state != Crawler::State::Burrowing && (c.local - me).length() < 380.0f) engaged = true;
+        if (sheltered) {
+            if (pouncing && p.rooms[app.inRoom].holds(c.bodyCenter(), c.radius() + 5.0f)) {
+                c.bit();
+                tearRoom(p, app.inRoom, c.bodyCenter());
+                sheltered = app.inRoom >= 0 && app.inRoom < (int)p.rooms.size();    // (it may have come down)
+            }
+            continue;
+        }
         if (!pouncing || !app.spacewalking || app.biteCooldown > 0.0f) continue;
         if ((chest - c.bodyCenter()).length() > c.radius() + 11.0f) continue;
         c.bit();
         takeBite(c.bodyCenter(), gDebug.bite);
     }
+    Planet::roomsShut = false;
     Bat::Senses bs;
     bs.player = chest;
     bs.hunting = underground;
@@ -3808,7 +3925,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
                       "then they dive: cut them as they come.");
         }
         if (b.awake()) engaged = true;
-        if (!diving || !app.spacewalking || app.biteCooldown > 0.0f) continue;
+        if (!diving || !app.spacewalking || app.biteCooldown > 0.0f || sheltered) continue;
         if ((chest - b.local).length() > b.radius() + 11.0f) continue;
         b.bit();
         takeBite(b.local, gDebug.bite * BAT_BITE);
@@ -3819,7 +3936,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     for (Serpent& q : app.serpents) {
         bool lunging = q.update(p, ss, dt, timeScale);
         if (q.alive() && swimming && (q.local - chest).length() < 380.0f) engaged = true;
-        if (!lunging || !app.spacewalking || app.biteCooldown > 0.0f) continue;
+        if (!lunging || !app.spacewalking || app.biteCooldown > 0.0f || sheltered) continue;
         if ((chest - q.local).length() > q.radius() + 12.0f) continue;
         q.bit();
         takeBite(q.local, gDebug.bite * SERPENT_BITE);
@@ -4127,6 +4244,10 @@ static std::string systemStateText() {
         for (const Planet::Outpost& o : p.outposts)
             s += "," + std::to_string(o.stock[0]) + "," + std::to_string(o.stock[1]) + "," + (o.met ? "1" : "0");
     }
+    // ...then what you keep there: your stores and your rooms.
+    std::vector<long long> home;
+    homeNumbers(home);
+    for (long long v : home) s += "," + std::to_string(v);
     return s + "]";
 }
 // Hand it to the page, which keeps it per seed (shell.html: galaxy.remember).
@@ -4164,6 +4285,11 @@ static void recallSystem() {
             }
         }
     }
+    // ...and what you kept there: your stores and your rooms (readHome).
+    bool more = EM_ASM_INT({ var a = window.MEM_ARR; return a && $0 < a.length ? 1 : 0; }, i) != 0;
+    if (more) readHome([](int k) {
+        return EM_ASM_DOUBLE({ var a = window.MEM_ARR; return a && $0 < a.length ? (+a[$0] || 0) : 0; }, k);
+    }, i);
     app.navHudKey = -1;
 }
 
@@ -4447,7 +4573,8 @@ namespace Net {
 
 // A player's state, as floats (see sendState for the layout).
 constexpr int STATE = 26;
-enum Op { DIG = 1, HARVEST = 2, CAVE = 3, ORE_GONE = 4, STOCK = 5 };
+// (ROOM and ROOM_GONE carry more than the others: see sendRoom / netRoom.)
+enum Op { DIG = 1, HARVEST = 2, CAVE = 3, ORE_GONE = 4, STOCK = 5, ROOM = 6, ROOM_GONE = 7 };
 
 struct Peer {
     int id = -1;
@@ -4469,6 +4596,16 @@ double nowSec() { return emscripten_get_now() / 1000.0; }
 void op(int kind, double a, double b, double c, double d, double e) {
     if (!app.online) return;
     EM_ASM({ if (window.net) window.net.op($0, $1, $2, $3, $4, $5); }, kind, a, b, c, d, e);
+}
+
+void ops(const double* v, int n) {
+    if (!app.online || n < 1 || n > 15) return;
+    EM_ASM({
+        if (!window.net || !window.net.ops) return;
+        var list = [];
+        for (var i = 0; i < $1; i++) list.push(HEAPF64[($0 >> 3) + i]);
+        window.net.ops(list);
+    }, v, n);
 }
 
 int planetIndex(const Planet& p) { return (int)(&p - &app.planets[0]); }
@@ -4922,6 +5059,717 @@ static void throwFlare(bool pressed = false) {
 }
 
 // ============================================================================
+// Rooms (docs/gameplay.md, *Modules*): a place of your own. The player is
+// told MODULES (the user, 2026-11-30: "We should call them modules and we
+// can create different modules in the future. e.g. a bio module for growing
+// plants"); the code still says room.
+//
+// A room is a box you put up from the item bar: on the ground, in space you
+// have dug out under it, or against another of yours (Planet::Room has the
+// shape, Rooms the look). It does not dig for itself (the user, 2026-11-30:
+// "You should have to dig out the space for a structure underground"): it
+// goes where nearly all of its inside is already open, and only the scraps
+// in its corners are trimmed. A trader makes them, dear on purpose (the user,
+// 2026-11-30: "Build a room should probably be expensive so we don't get too
+// much clutter").
+//
+// What a room does:
+//   - Whoever stands in one, its owner or not, has their suit refilled and
+//     cannot be bitten: "a stranger's nest can save you" (the user's rule).
+//   - Only its owner changes it: opens its store (E inside one: materials
+//     kept on that world, out of reach of a crash), packs it up again.
+//   - What comes out at night cannot get in, but tears at a room standing on
+//     the surface while its owner shelters there, and tears it down in the
+//     end; a room under the ground they cannot touch (the user: "maybe it
+//     can get destroyed on land by night monsters to encourage burrowing").
+//     It mends when left alone.
+//
+// Shared like the tunnels: online a room goes to everyone in the system and
+// stays in the server's log (Net::ROOM / ROOM_GONE; the servers pass any
+// numbers on, so they needed no change). Your own rooms are in your save as
+// well, so they are there when you play alone, and the log is told of any
+// it lacks. Who owns one is the page's player id; that only its owner may
+// take one down is each game's own rule, not the server's.
+// ============================================================================
+// (What a trader asks for one is MAKE_ROOM, with the till.)
+static constexpr int ROOM_STORE = 60;                // what a world's store takes, for each room of yours there
+static constexpr float ROOM_REACH = 150.0f;          // how far from you one can be put up
+static constexpr float ROOM_CLEAR = 0.82f;           // how much of its inside must be open space (it does not dig; the scraps are trimmed)
+static constexpr float ROOM_FROM_POST = 170.0f;      // ...and how far from a trading post's paving it must be
+static constexpr float ROOM_FROM_SHIP = 150.0f;      // ...and from your ship
+static constexpr float ROOM_TEARS = 60.0f;           // pounces it takes to tear one down (about a minute of a night's crawlers)
+static constexpr float ROOM_MEND_AFTER = 12.0f;      // seconds left alone before it starts to mend...
+static constexpr float ROOM_MEND_TIME = 45.0f;       // ...and to mend right through
+static constexpr int ROOMS_A_WORLD = 1500;           // more than this on one world are not taken in
+
+// Who I am, to the rooms: the page's player id, and my name as it packs it.
+static double myId() {
+    static double id = 0;
+    if (id == 0) id = EM_ASM_DOUBLE({ return window.playerId ? window.playerId() : 1; });
+    return id;
+}
+static int myRooms(const Planet& p) {
+    int n = 0;
+    for (const Planet::Room& r : p.rooms) n += r.mine ? 1 : 0;
+    return n;
+}
+static std::array<int, Items::MATERIALS>& storeOf(int planet) {
+    if ((int)app.stores.size() != (int)app.planets.size()) app.stores.assign(app.planets.size(), {});
+    return app.stores[std::clamp(planet, 0, (int)app.planets.size() - 1)];
+}
+static int storeTotal(int planet) {
+    int n = 0;
+    for (int v : storeOf(planet)) n += v;
+    return n;
+}
+static int storeSize(int planet) { return ROOM_STORE * myRooms(app.planets[planet]); }
+// (For the bag's buttons, which come before all this.)
+static bool inMyRoom();
+static int* storeHere() { return storeOf(app.dominantIdx).data(); }
+static int storeRoomHere() { return std::max(0, storeSize(app.dominantIdx) - storeTotal(app.dominantIdx)); }
+// The room of mine I am standing in (the dominant world's), or -1.
+static int myRoomHere() {
+    const Planet& p = dominantPlanet();
+    return app.spacewalking && app.inRoom >= 0 && app.inRoom < (int)p.rooms.size() && p.rooms[app.inRoom].mine ? app.inRoom : -1;
+}
+
+static bool inMyRoom() { return myRoomHere() >= 0; }
+
+// Put a room in the world: the scraps of rock left inside it trimmed away
+// (here only: every game does this for itself; its builder had to have dug
+// the space), then its walls. One already there is left be.
+static void addRoom(int planet, Planet::Room room) {
+    if (planet < 0 || planet >= (int)app.planets.size() || app.planets[planet].isSun) return;
+    Planet& p = app.planets[planet];
+    for (Planet::Room& q : p.rooms)
+        if (q.id == room.id) { q.logged = q.logged || room.logged; return; }
+    if ((int)p.rooms.size() >= ROOMS_A_WORLD) return;
+    room.mine = room.owner == myId();
+    room.buried = Rooms::buried(p, room);
+    Vec2 at[40];
+    int n = Rooms::bites(room, at, 40);
+    bool active = planet == app.activeFieldIdx;
+    Planet::digQuiet = true;
+    for (int k = 0; k < n; k++) {
+        Vec2 world = p.center + at[k];
+        CarveMap::Rect rc = p.dig(world, Rooms::BITE);
+        if (active && !rc.empty()) {
+            uploadCarveRegion(rc);
+            Deposits::revealNear(p, world, Rooms::BITE);
+        }
+    }
+    Planet::digQuiet = false;
+    // Whatever grew where it stands goes.
+    NearField::Frame f;
+    f.viewAngle = atan2d(room.local.y, room.local.x);
+    f.halfSpanDeg = (Planet::Room::REACH + 120.0f) / (p.baseRadius * DEG2RAD);
+    NearField::uproot(p, f, p.center + room.local, Planet::Room::REACH * 0.8f);
+    p.rooms.push_back(room);
+    // Where it stands on another of its builder's, or one of theirs stands
+    // on it: the way through between them is cleared (Rooms::passage).
+    Planet::digQuiet = true;
+    for (const Planet::Room& q : p.rooms) {
+        if (q.id == room.id || q.owner != room.owner) continue;
+        Vec2 f = room.frame(q.local);
+        if (fabsf(f.x) > 2.0f || fabsf(fabsf(f.y) - Planet::Room::H) > 2.0f) continue;
+        Vec2 way[2];
+        Rooms::passage(f.y > 0.0f ? room : q, way);
+        for (int k = 0; k < 2; k++) {
+            CarveMap::Rect rc = p.dig(p.center + way[k], Rooms::PASS);
+            if (active && !rc.empty()) uploadCarveRegion(rc);
+        }
+    }
+    Planet::digQuiet = false;
+    p.roomsNear(playerPos() - p.center);
+    app.inventoryDirty = true;
+}
+static void removeRoom(int planet, double id) {
+    if (planet < 0 || planet >= (int)app.planets.size()) return;
+    Planet& p = app.planets[planet];
+    for (size_t k = 0; k < p.rooms.size(); k++)
+        if (p.rooms[k].id == id) { p.rooms.erase(p.rooms.begin() + k); break; }
+    p.roomsNear(playerPos() - p.center);
+    if (planet == app.dominantIdx) app.inRoom = -1;
+    app.inventoryDirty = true;
+}
+static void sendRoom(int planet, Planet::Room& r) {
+    if (!app.online) return;
+    double v[12] = {(double)Net::ROOM, (double)planet, r.local.x, r.local.y, r.rot, r.id, r.owner, (double)r.hue,
+                    r.by[0], r.by[1], r.by[2], r.by[3]};
+    Net::ops(v, 12);
+    r.logged = true;
+}
+static void sendRoomGone(int planet, const Planet::Room& r) {
+    double v[4] = {(double)Net::ROOM_GONE, (double)planet, r.id, r.owner};
+    Net::ops(v, 4);
+}
+// Someone has put a room up, or taken one down (or the server's log says so).
+extern "C" EMSCRIPTEN_KEEPALIVE void netRoom(int kind, int planet, double a, double b, double c, double d, double e,
+                                             double f, double g, double h, double i, double j) {
+    if (planet < 0 || planet >= (int)app.planets.size() || app.planets[planet].isSun) return;
+    Planet& p = app.planets[planet];
+    if (kind == Net::ROOM) {
+        float far = p.baseRadius * 3.0f;
+        if (!(fabs(a) < far && fabs(b) < far && fabs(c) <= 720.0 && d > 0.0 && e > 0.0)) return;
+        Planet::Room r;
+        r.local = Vec2((float)a, (float)b);
+        r.rot = (float)c;
+        r.id = d;
+        r.owner = e;
+        r.hue = (int)std::clamp(f, 0.0, 360.0);
+        r.by[0] = g; r.by[1] = h; r.by[2] = i; r.by[3] = j;
+        r.logged = true;
+        addRoom(planet, r);
+    } else if (kind == Net::ROOM_GONE) {
+        for (const Planet::Room& q : p.rooms)
+            if (q.id == a && q.owner == b) { removeRoom(planet, a); break; }
+    }
+}
+static void publishRooms();
+extern "C" EMSCRIPTEN_KEEPALIVE void netLogDone() { publishRooms(); }
+// Online, once the log is in (and again when a saved game is taken up): tell
+// it of any room of mine it lacks (built while playing alone).
+static void publishRooms() {
+    if (!app.online) return;
+    for (int i = 0; i < (int)app.planets.size(); i++)
+        for (Planet::Room& r : app.planets[i].rooms)
+            if (r.mine && !r.logged) sendRoom(i, r);
+}
+
+// Bits of wall thrown off a room (planet-local point).
+static void roomDebris(const Planet& p, const Planet::Room& room, Vec2 local, int n) {
+    Vec2 up(cosd(room.rot), sind(room.rot)), side(-up.y, up.x);
+    float plate[3] = {0.70f, 0.73f, 0.78f};
+    Vec2 at = p.center + local - up * NearField::WALK_DROP;
+    for (int i = 0; i < n; i++) {
+        Vec2 v = up * (0.6f + 1.6f * fxRand()) + side * ((fxRand() - 0.5f) * 3.0f);
+        spawnParticle(at + side * ((fxRand() - 0.5f) * 14.0f), v, 0.5f + 0.5f * fxRand(), 1.3f + 1.5f * fxRand(), plate, 7);
+    }
+}
+
+// Where a room aimed at a world point would go, and whether it may be put
+// up there (`why` says why not).
+static bool roomSpot(Vec2 aim, Planet::Room& out, std::string& why) {
+    Planet& p = dominantPlanet();
+    const Astronaut& a = app.astronaut;
+    Vec2 up = (a.pos - p.center).normalize();
+    Vec2 chest = a.pos + up * Astronaut::BODY_UP;
+    Vec2 d = aim - chest;
+    float len = d.length();
+    if (len > ROOM_REACH) aim = chest + d * (ROOM_REACH / len);
+    Vec2 local = aim - p.center;
+    out = Planet::Room();
+    // Aimed at one of my rooms, or anywhere a room there would stand less
+    // than a room's length clear of it: it goes against that one (a room put
+    // up nearly beside another, with a sliver of rock between, is never what
+    // was meant).
+    const Planet::Room* to = nullptr;
+    float best = 1e9f;
+    for (const Planet::Room& q : p.rooms) {
+        if (!q.mine || !q.holds(local, Planet::Room::W * 1.5f)) continue;
+        Vec2 f = q.frame(local);
+        float m = std::max(fabsf(f.x) / Planet::Room::W, fabsf(f.y) / Planet::Room::H);
+        if (m < best) { best = m; to = &q; }
+    }
+    if (to) {
+        out = Rooms::beside(*to, local);
+    } else {
+        out.rot = roundf(atan2d(local.y, local.x) * 1000.0f) / 1000.0f;
+        out.local = local;
+        // A room does not dig for itself. Aimed at open air (above the
+        // ground, or in space dug out under it) it is set down on whatever
+        // is under the aim, its floor level with the highest point of the
+        // ground beneath it: nothing of the ground comes up into it, and on
+        // a slope the downhill end stands clear. Aimed at rock just under
+        // the surface (the ground at your feet, a hillside) it is set on the
+        // ground above. Aimed at rock deeper down, the outline shows where
+        // it would be, and it cannot be built until that space is dug.
+        Vec2 u(cosd(out.rot), sind(out.rot)), t(-u.y, u.x);
+        const float hh = Planet::Room::H * 0.5f, hw = Planet::Room::W * 0.5f;
+        bool open = p.rockAt(aim) <= 0.0f;
+        if (!open && !Rooms::buried(p, out)) {
+            for (float k = 2.0f; k <= 240.0f; k += 2.0f) {
+                if (p.rockAt(aim + u * k) <= 0.0f) {
+                    aim = aim + u * (k + hh);
+                    local = aim - p.center;
+                    open = true;
+                    break;
+                }
+            }
+        }
+        if (open) {
+            // How high the ground stands under each part of it, measured
+            // from the aim's own height: down to the first rock, or, where
+            // the ground is already higher than the aim (a slope, the aim
+            // held low), up to where it ends. A column that is rock for a
+            // long way up is a wall, not ground, and is left out.
+            float top = -1e9f;
+            for (int e = -6; e <= 6; e++) {
+                Vec2 col = aim + t * (e * (hw - 4.0f) / 6.0f);
+                if (p.rockAt(col) > 0.0f) {
+                    for (float k = 2.0f; k <= 40.0f; k += 2.0f)
+                        if (p.rockAt(col + u * k) <= 0.0f) { top = std::max(top, k); break; }
+                } else {
+                    for (float k = 0.0f; k <= 300.0f; k += 2.0f)
+                        if (p.rockAt(col - u * k) > 0.0f) { top = std::max(top, -k); break; }
+                }
+            }
+            if (top < -1e8f) { why = "Nothing under it to stand on"; return false; }
+            // Its floor on the highest of that.
+            out.local = local + u * (top + hh - Planet::Room::WALL);
+        }
+    }
+    out.local = Vec2(roundf(out.local.x * 100.0f) / 100.0f, roundf(out.local.y * 100.0f) / 100.0f);
+    out.owner = myId();
+    out.mine = true;
+    out.hue = app.myHue;
+
+    if (app.dominantIdx != app.activeFieldIdx || !p.carve.ready()) { why = "It cannot be built here"; return false; }
+    if ((int)p.rooms.size() >= ROOMS_A_WORLD) { why = "This world has all the modules it can hold"; return false; }
+    for (const Planet::Room& q : p.rooms)
+        if (Rooms::overlap(q, out)) { why = "There is a module there already"; return false; }
+    // There has to be space for it: it does not dig.
+    float clear = Rooms::clear(p, out);
+    if (clear < ROOM_CLEAR) {
+        why = "Dig out the space for it first (" + std::to_string((int)(clear * 100.0f)) + "% clear)";
+        return false;
+    }
+    for (int k = -1; k <= 1; k++) {
+        Vec2 foot = p.center + out.unframe(Vec2(k * Planet::Room::W * 0.5f, -Planet::Room::H * 0.5f));
+        if (Outposts::onPaving(p, foot, ROOM_FROM_POST)) { why = "Too close to the trading post"; return false; }
+    }
+    Vec2 mid = p.center + out.local;
+    if (app.state == LANDED && app.stuckIdx == app.dominantIdx &&
+        dist(mid.x, mid.y, app.lander.pos.x, app.lander.pos.y) < ROOM_FROM_SHIP) { why = "Too close to your ship"; return false; }
+    // Not with a wall through you.
+    Vec2 me = a.pos - p.center;
+    if (out.wall(me) > -Astronaut::FOOT_R - 1.0f || out.wall(me + up * Astronaut::BODY_UP) > -Astronaut::BODY_R - 1.0f ||
+        out.wall(me + up * Astronaut::HEAD_UP) > -Astronaut::HEAD_R - 1.0f) { why = "Stand clear of where its walls go"; return false; }
+    if (app.pack[Items::ROOM] <= 0) { why = "No module to put up: a trader makes them"; return false; }
+    return true;
+}
+
+static void placeRoom(Planet::Room room) {
+    Planet& p = dominantPlanet();
+    room.id = floor(EM_ASM_DOUBLE({ return 1 + Math.random() * 281474976710000; }));
+    room.owner = myId();
+    for (int k = 0; k < 4; k++) room.by[k] = EM_ASM_DOUBLE({ return window.playerNamePacked ? window.playerNamePacked($0) : 0; }, k);
+    room.hue = app.myHue;
+    room.hp = 1.0f;
+    size_t had = p.rooms.size();
+    addRoom(app.dominantIdx, room);
+    if (p.rooms.size() == had) return;                  // (it did not go in: nothing is spent)
+    bool first = !(app.flags & App::F_ROOMED);
+    app.flags |= App::F_ROOMED;
+    app.pack[Items::ROOM]--;
+    app.inventoryDirty = true;
+    Planet::Room& made = p.rooms.back();
+    sendRoom(app.dominantIdx, made);
+    for (int k = -2; k <= 2; k++)
+        roomDebris(p, made, made.unframe(Vec2(k * 22.0f, -Planet::Room::H * 0.5f)), 4);
+    if (app.pack[Items::ROOM] <= 0) app.placing = false;
+    if (first) {
+        showEvent("A module of your own",
+                  made.buried ? "Down here nothing can get at it. Inside, your suit refills; E opens its store."
+                              : "Inside, your suit refills; E opens its store. Out here crawlers will tear at it by night: "
+                                "under the ground they cannot.");
+    } else {
+        notice(made.buried ? "Module built, under the ground" : "Module built");
+    }
+    saveGame();
+}
+
+// Should the trapdoors be open to the player this frame? (See Planet::hatchesOpen.)
+static bool hatchWanted() {
+    const Planet& p = dominantPlanet();
+    const Astronaut& a = app.astronaut;
+    Vec2 me = a.pos - p.center, up = me.normalize();
+    bool any = false;
+    for (const Planet::Room& r : p.rooms) {
+        if (!r.hatchUp || !r.holds(me, Planet::Room::H)) continue;
+        any = true;
+        if (r.inHatch(me, Astronaut::FOOT_R) || r.inHatch(me + up * Astronaut::BODY_UP, Astronaut::BODY_R) ||
+            r.inHatch(me + up * Astronaut::HEAD_UP, Astronaut::HEAD_R)) return true;
+    }
+    if (!any) return false;
+    bool down = Input::isKeyDown(Input::KEY_S) || Input::isKeyDown(Input::KEY_DOWN);
+    return down || a.vel.dot(up) > 0.15f || a.jetting || app.climb != 0;
+}
+
+// A module's roof and floor hold you up, whatever is pressing down on you.
+// They are thin, and the figure is three circles (feet, chest, head) each
+// pushed clear of the rock on its own: where rock hangs low over a roof, the
+// push on the head carried the feet down through the roof, and the figure
+// ended up astride it, feet inside the module and chest above. (The user:
+// "I stood on top of my module and then walk right to the edge of it but
+// then got stuck in the ground on my roof".) So after its step: feet under
+// the top of a module's roof or floor with the chest above it are set back
+// on top. Its head may be in the rock overhead for the moment; it is on its
+// feet and can walk back out.
+static void keepOnFloors() {
+    Astronaut& a = app.astronaut;
+    const Planet& p = dominantPlanet();
+    Vec2 me = a.pos - p.center;
+    const float hw = Planet::Room::W * 0.5f, hh = Planet::Room::H * 0.5f, T = Planet::Room::WALL;
+    bool through = app.climb != 0 || app.hanging || hatchWanted();      // (going through a trapdoor)
+    for (const Planet::Room& r : p.rooms) {
+        if (!r.holds(me, 50.0f)) continue;
+        Vec2 f = r.frame(me);
+        if (fabsf(f.x) > hw + 1.0f) continue;
+        Vec2 u(cosd(r.rot), sind(r.rot));
+        for (int slab = 0; slab < 2; slab++) {
+            float top = slab == 0 ? hh : -hh + T;                    // the roof's top, the floor's
+            bool hatch = slab == 0 ? r.hatchUp : r.hatchDown;
+            if (hatch && through && f.x > Planet::Room::HATCH_X0 - 2.0f && f.x < Planet::Room::HATCH_X1 + 2.0f) continue;
+            float stand = top + Astronaut::FOOT_R;
+            // On it already; or so far under it that it is simply below it,
+            // not astride (the net under this, pullFree, has the rest).
+            if (f.y >= stand - 0.5f || f.y < top - 22.0f) continue;
+            a.pos = a.pos + u * (stand - f.y);
+            float down = a.vel.dot(u);
+            if (down < 0.0f) a.vel = a.vel - u * down;
+            a.grounded = true;
+            return;
+        }
+    }
+}
+
+// Pulled free. Two things can hold the figure fast in the spaces round what
+// players build, whatever the shape of rock and wall that does it:
+//   - WEDGED: trying to move and getting nowhere for over a second, and not
+//     simply standing against a wall: off its feet (its feet through a gap
+//     its body will not follow, a slot narrower than it is) or pressed
+//     between a floor and something over its head;
+//   - IN A WALL: part of it inside a module's wall. A module's floor and
+//     roof are thin, and where rock hangs low over a roof the figure's head
+//     is pushed down and its feet go into the roof, then through it.
+// Either way it is set down at the nearest spot where the whole of it is
+// clear and it would stand on its feet. (The user was stuck three times in a
+// day round their modules; this is the net under all of them.)
+static void pullFree(float dt) {
+    Astronaut& a = app.astronaut;
+    const Planet& p = dominantPlanet();
+    Vec2 me = a.pos - p.center;
+    Vec2 up = me.normalize(), side(-up.y, up.x);
+    // In a module's wall? (Not while going through a trapdoor.)
+    bool inWall = false;
+    if (app.climb == 0 && !app.hanging && !hatchWanted()) {
+        for (const Planet::Room& r : p.rooms) {
+            if (!r.holds(me, 60.0f)) continue;
+            if (r.wall(me) > 1.0f || r.wall(me + up * Astronaut::BODY_UP) > 1.0f || r.wall(me + up * Astronaut::HEAD_UP) > 1.0f) { inWall = true; break; }
+        }
+    }
+    bool wedged = false;
+    bool trying = Input::isKeyDown(Input::KEY_A) || Input::isKeyDown(Input::KEY_D) || Input::isKeyDown(Input::KEY_W) ||
+                  Input::isKeyDown(Input::KEY_LEFT) || Input::isKeyDown(Input::KEY_RIGHT) || Input::isKeyDown(Input::KEY_UP) ||
+                  Input::isKeyDown(Input::KEY_SPACE);
+    if (!trying || a.wet > 0.0f || app.climb != 0 || app.hanging || (me - app.stuckAt).length() > 2.5f) {
+        app.stuckAt = me;
+        app.stuckFor = 0.0f;
+    } else {
+        app.stuckFor += dt;
+        if (app.stuckFor >= 1.1f) {
+            app.stuckFor = 0.0f;
+            // Standing against a wall is not being wedged: on its feet,
+            // with nothing pressing down on its head.
+            Vec2 head = a.pos + up * Astronaut::HEAD_UP;
+            bool pressed = p.rockAt(head) > -Astronaut::HEAD_R - 0.6f && p.normalAt(head).dot(up) < -0.3f;
+            wedged = !a.grounded || pressed;
+        }
+    }
+    if (!inWall && !wedged) return;
+
+    // Is the whole figure clear at a spot, by a little?
+    auto clear = [&](Vec2 local, float margin) {
+        Vec2 u = local.normalize(), w = p.center + local;
+        return p.rockAt(w) < -Astronaut::FOOT_R - margin && p.rockAt(w + u * Astronaut::BODY_UP) < -Astronaut::BODY_R - margin &&
+               p.rockAt(w + u * Astronaut::HEAD_UP) < -Astronaut::HEAD_R - margin;
+    };
+    // Where it would come to stand if set down there: clear to begin with,
+    // then straight down until there is something under its feet. Not a spot
+    // where its body would catch first (over the slot it is in), nor one
+    // with nothing under it.
+    auto settle = [&](Vec2 local, Vec2& out) {
+        if (!clear(local, 1.0f)) return false;
+        Vec2 u = local.normalize();
+        for (float k = 0.0f; k <= 90.0f; k += 2.0f) {
+            Vec2 q = local - u * k;
+            if (p.rockAt(p.center + q - u * 3.0f) > -Astronaut::FOOT_R) { out = q; return true; }
+            if (!clear(q - u * 2.0f, 0.5f)) return false;
+        }
+        return false;
+    };
+    // The nearest such spot: looking up and to the sides before down.
+    for (float r = 6.0f; r <= 120.0f; r += 6.0f) {
+        for (int k = 0; k < 16; k++) {
+            float ang = 90.0f + (k % 2 ? 1.0f : -1.0f) * 22.5f * (float)((k + 1) / 2);
+            Vec2 at = me + side * (cosd(ang) * r) + up * (sind(ang) * r), stand;
+            if (!settle(at, stand)) continue;
+            a.pos = p.center + stand;
+            a.vel = Vec2(0, 0);
+            a.grounded = false;
+            app.stuckAt = stand;
+            app.stuckFor = 0.0f;
+            if (wedged) notice("You were wedged: pulled free");
+            return;
+        }
+    }
+}
+
+// On the ladder: up at a steady pace, down the same, or holding on where you
+// are. (The figure's own step would have it fall, or snap back to the floor
+// it has just left.)
+static constexpr float CLIMB_SPEED = 1.5f;      // world units a frame
+static void climbLadder(float timeScale) {
+    if (app.climb == 0 && !app.hanging) return;
+    const Planet& p = dominantPlanet();
+    Astronaut& a = app.astronaut;
+    Vec2 me = a.pos - p.center;
+    float r = std::max(1.0f, me.length());
+    Vec2 up = me * (1.0f / r), side(-up.y, up.x);
+    float g = p.gravity / (r * r);
+    // (What gravity will take this frame is put back, so the pace is the pace.)
+    a.vel = side * (a.vel.dot(side) * 0.6f) + up * ((float)app.climb * CLIMB_SPEED + g * timeScale);
+    a.grounded = false;
+    a.jumpGrace = std::max(a.jumpGrace, 2.0f);
+}
+
+// The room in hand: where it would go (the ghost), and a click to build it.
+static void updatePlacing() {
+    app.ghostOn = false;
+    if (app.placing && (!app.spacewalking || app.pack[Items::ROOM] <= 0)) app.placing = false;
+    bool down = Input::isMouseDown();
+    if (!app.placing) { app.prevPlaceDown = true; return; }
+    float mx = Input::getMouseX(), my = Input::getMouseY();
+    if (mx >= 0.0f && !app.mapMode && app.tradePost < 0) {
+        const Planet& p = dominantPlanet();
+        Vec2 up = (app.astronaut.pos - p.center).normalize();
+        // (The pointer is on the picture, which is drawn WALK_DROP low.)
+        Vec2 aim = screenToWorld(mx, my) + up * NearField::WALK_DROP;
+        app.ghostOk = roomSpot(aim, app.ghost, app.ghostWhy);
+        app.ghostOn = true;
+        if (down && !app.prevPlaceDown) {
+            if (app.ghostOk) placeRoom(app.ghost);
+            else notice(app.ghostWhy);
+        }
+    }
+    app.prevPlaceDown = down;
+}
+
+// Torn at by something that came out at night (planet-local point).
+static void tearRoom(Planet& p, int idx, Vec2 at) {
+    if (idx < 0 || idx >= (int)p.rooms.size()) return;
+    Planet::Room& room = p.rooms[idx];
+    if (!room.mine || room.buried) return;
+    room.hp -= 1.0f / ROOM_TEARS;
+    room.torn = 0.0f;
+    roomDebris(p, room, at, 7);
+    if (!app.tornTold) {
+        app.tornTold = true;
+        notice("They are tearing at your module: cut them down. Under the ground they could not reach it");
+    }
+    if (room.hp > 0.0f) return;
+    Planet::Room gone = room;
+    for (int k = -2; k <= 2; k++)
+        for (int j = -1; j <= 1; j++)
+            roomDebris(p, gone, gone.unframe(Vec2(k * 22.0f, j * 30.0f)), 5);
+    int planet = Net::planetIndex(p);
+    sendRoomGone(planet, gone);
+    removeRoom(planet, gone.id);
+    showEvent("Your module is torn down", "What you stored is safe: it opens again from another module of yours on this world. "
+                                          "A module under the ground is out of their reach.");
+    saveGame();
+}
+
+// Each frame on foot: the room you are in, its owner's name the first time
+// (a stranger's), rooms mending, the name tags, the HUD's way home.
+static void updateRooms(float dt) {
+    Planet& p = dominantPlanet();
+    p.roomsNear(playerPos() - p.center);
+    int in = -1;
+    if (app.spacewalking) {
+        Vec2 up = (app.astronaut.pos - p.center).normalize();
+        Vec2 chest = app.astronaut.pos + up * Astronaut::BODY_UP - p.center;
+        for (int k = 0; k < (int)p.rooms.size(); k++)
+            if (p.rooms[k].holds(chest)) { in = k; break; }
+    }
+    if (in != app.inRoom) app.inventoryDirty = true;
+    app.inRoom = in;
+    if (in >= 0 && !p.rooms[in].mine && p.rooms[in].id != app.roomNoted) {
+        const Planet::Room& r = p.rooms[in];
+        app.roomNoted = r.id;
+        EM_ASM({
+            if (window.showNotice) window.showNotice(window.roomName($0, $1, $2, $3, 0) + ': you are safe in here, and your suit refills');
+        }, r.by[0], r.by[1], r.by[2], r.by[3]);
+    }
+    if (in < 0) app.roomNoted = 0;
+    for (Planet::Room& r : p.rooms) {
+        r.torn += dt;
+        if (r.mine && r.hp < 1.0f && r.torn > ROOM_MEND_AFTER) r.hp = std::min(1.0f, r.hp + dt / ROOM_MEND_TIME);
+    }
+    // A module is shut to the eye from outside (the user, 2026-12-01: "the
+    // room should be hidden when you're outside of it"). Its inside shows to
+    // whoever is in it, and with it the modules joined to it: the nest you
+    // are in is open, every other is a closed hull.
+    {
+        static std::vector<char> in;
+        in.assign(p.rooms.size(), 0);
+        if (app.inRoom >= 0 && app.inRoom < (int)p.rooms.size()) {
+            static std::vector<int> todo;
+            todo.assign(1, app.inRoom);
+            in[app.inRoom] = 1;
+            while (!todo.empty()) {
+                const Planet::Room& a = p.rooms[todo.back()];
+                todo.pop_back();
+                for (int j = 0; j < (int)p.rooms.size(); j++) {
+                    if (in[j] || p.rooms[j].owner != a.owner) continue;
+                    Vec2 f = a.frame(p.rooms[j].local);
+                    bool beside = fabsf(fabsf(f.x) - Planet::Room::W) < 2.0f && fabsf(f.y) < 2.0f;
+                    bool stacked = fabsf(fabsf(f.y) - Planet::Room::H) < 2.0f && fabsf(f.x) < 2.0f;
+                    if (beside || stacked) { in[j] = 1; todo.push_back(j); }
+                }
+            }
+        }
+        float step = dt / 0.22f;
+        for (size_t k = 0; k < p.rooms.size(); k++) {
+            float want = in[k] ? 1.0f : 0.0f, &o = p.rooms[k].open;
+            o = fabsf(want - o) <= step ? want : o + (want > o ? step : -step);
+        }
+    }
+
+    // Name tags, over the rooms near enough to read: "x,y,mine,hue,n0,n1,n2,n3;".
+    std::string tags;
+    if (app.spacewalking && !app.mapMode && !app.titleOpen) {
+        Mat3 vm = app.view.matrix(app.width, app.height);
+        Vec2 me = app.astronaut.pos - p.center;
+        for (size_t k = 0; k < p.rooms.size(); k++) {
+            const Planet::Room& r = p.rooms[k];
+            float d = (r.local - me).length();
+            if (d > 420.0f) continue;
+            if (r.buried && app.inHole < 0.5f) continue;
+            // One tag a builder: on the nearest of their rooms (a nest is one
+            // home). None while you are inside one of theirs: it would sit on
+            // your head, and you know where you are.
+            if (app.inRoom >= 0 && app.inRoom < (int)p.rooms.size() && p.rooms[app.inRoom].owner == r.owner) continue;
+            bool nearer = false;
+            for (size_t j = 0; j < p.rooms.size() && !nearer; j++) {
+                const Planet::Room& q = p.rooms[j];
+                if (j == k || q.owner != r.owner || (q.buried && app.inHole < 0.5f)) continue;
+                float dq = (q.local - me).length();
+                nearer = dq < d || (dq == d && j < k);
+            }
+            if (nearer) continue;
+            Vec2 top = p.center + r.unframe(Vec2(0.0f, Planet::Room::H * 0.5f + (r.buried ? -14.0f : 26.0f)));
+            Vec2 clip = vm.transform(top - Vec2(cosd(r.rot), sind(r.rot)) * NearField::WALK_DROP);
+            char buf[160];
+            snprintf(buf, sizeof(buf), "%.0f,%.0f,%d,%d,%.0f,%.0f,%.0f,%.0f;", (clip.x * 0.5f + 0.5f) * app.width,
+                     (1.0f - (clip.y * 0.5f + 0.5f)) * app.height, r.mine ? 1 : 0, r.hue, r.by[0], r.by[1], r.by[2], r.by[3]);
+            tags += buf;
+        }
+    }
+    if (tags != app.roomLabels) {
+        app.roomLabels = tags;
+        EM_ASM({ if (window.setRoomLabels) window.setRoomLabels(UTF8ToString($0)); }, tags.c_str());
+    }
+
+    // The HUD: how far along the ground to the nearest room of mine here.
+    float along = 0.0f;
+    bool show = false;
+    if (!p.isSun && !app.mapMode && (app.spacewalking || app.state != PLAYING || app.lander.altitude < 6000.0f)) {
+        Vec2 at = playerPos() - p.center;
+        float here = atan2d(at.y, at.x), bestD = 1e12f;
+        for (const Planet::Room& r : p.rooms) {
+            if (!r.mine) continue;
+            float da = atan2d(r.local.y, r.local.x) - here;
+            da -= 360.0f * roundf(da / 360.0f);
+            float d = da * DEG2RAD * p.baseRadius;
+            if (fabsf(d) < bestD) { bestD = fabsf(d); along = d; show = true; }
+        }
+    }
+    float ad = fabsf(along);
+    int bucket = ad < 1000.0f ? (int)(ad / 10.0f) : 100 + (int)(ad / 100.0f);
+    int key = show ? ((app.dominantIdx * 8192 + bucket) * 2 + (along > 0.0f ? 1 : 0)) * 2 + (app.inRoom >= 0 ? 1 : 0) : -1;
+    if (key != app.homeHudKey) {
+        app.homeHudKey = key;
+        EM_ASM({ if (window.setHomeHint) window.setHomeHint($0, $1, $2); }, along, show ? 1 : 0, myRoomHere() >= 0 ? 1 : 0);
+    }
+}
+
+// The bag's button, in one of your rooms: fold it up and take it with you.
+extern "C" EMSCRIPTEN_KEEPALIVE int roomPackUp() {
+    int idx = myRoomHere();
+    if (idx < 0) return 0;
+    Planet& p = dominantPlanet();
+    if (app.pack[Items::ROOM] >= Items::def(Items::ROOM).carry) { notice("You can carry no more modules"); return 0; }
+    Planet::Room gone = p.rooms[idx];
+    sendRoomGone(app.dominantIdx, gone);
+    removeRoom(app.dominantIdx, gone.id);
+    addItem(Items::ROOM, 1);
+    roomDebris(p, gone, gone.local, 10);
+    notice(storeTotal(app.dominantIdx) > 0 && myRooms(p) == 0
+               ? "Module packed up. What you stored here waits for your next module on this world"
+               : "Module packed up");
+    saveGame();
+    return 1;
+}
+
+// What the save keeps of this system for you: what is in your stores, and
+// your rooms (the same block goes in the page's memory of the system when you
+// leave it). "stores: worlds, then MATERIALS a world; rooms: how many, then
+// for each: world, x * 100, y * 100, rot * 1000, id, hue, name x 4".
+static void homeNumbers(std::vector<long long>& v) {
+    // (Nothing in any store: no worlds are written, and the block is short.)
+    int kept = 0;
+    for (int i = 0; i < (int)app.planets.size(); i++) kept += storeTotal(i);
+    v.push_back(kept > 0 ? (long long)app.planets.size() : 0);
+    for (int i = 0; kept > 0 && i < (int)app.planets.size(); i++)
+        for (int k = 0; k < Items::MATERIALS; k++) v.push_back(storeOf(i)[k]);
+    size_t at = v.size();
+    v.push_back(0);
+    long long n = 0;
+    for (int i = 0; i < (int)app.planets.size(); i++)
+        for (const Planet::Room& r : app.planets[i].rooms) {
+            if (!r.mine) continue;
+            v.push_back(i);
+            v.push_back((long long)llround(r.local.x * 100.0));
+            v.push_back((long long)llround(r.local.y * 100.0));
+            v.push_back((long long)llround(r.rot * 1000.0));
+            v.push_back((long long)r.id);
+            v.push_back(r.hue);
+            for (int k = 0; k < 4; k++) v.push_back((long long)r.by[k]);
+            n++;
+        }
+    v[at] = n;
+}
+// ...and back, from `at(i)` (a save, or the page's memory). Returns the
+// index after the block. Rooms the world already has are left be.
+static int readHome(const std::function<double(int)>& at, int i) {
+    int worlds = (int)at(i++);
+    if (worlds < 0 || worlds > 64) return i;
+    for (int w = 0; w < worlds; w++)
+        for (int k = 0; k < Items::MATERIALS; k++) {
+            int n = std::max(0, (int)at(i++));
+            if (w < (int)app.planets.size()) storeOf(w)[k] = n;
+        }
+    int rooms = (int)at(i++);
+    if (rooms < 0 || rooms > 4096) return i;
+    for (int n = 0; n < rooms; n++) {
+        Planet::Room r;
+        int planet = (int)at(i++);
+        double x = at(i++), y = at(i++);
+        r.local = Vec2((float)(x / 100.0), (float)(y / 100.0));
+        r.rot = (float)(at(i++) / 1000.0);
+        r.id = at(i++);
+        r.hue = (int)at(i++);
+        for (int k = 0; k < 4; k++) r.by[k] = at(i++);
+        r.owner = myId();
+        if (r.id > 0) addRoom(planet, r);
+    }
+    app.inventoryDirty = true;
+    return i;
+}
+
+// ============================================================================
 // The item bar: what is in your hands and at your hip, on foot. One slot a
 // thing, in the order the bar at the foot of the screen shows them
 // (shell.html: BAR) and the number keys pick them — so a new thing to use is
@@ -4932,27 +5780,37 @@ static void throwFlare(bool pressed = false) {
 //          pulse. The blade stays out.
 // A quick slot is on the bar once the thing is yours.
 // ============================================================================
-enum BarSlot { BAR_COLLECTOR = 0, BAR_DRILL, BAR_BLADE, BAR_FLARE, BAR_SCAN, BAR_SLOTS };
+//   BUILD  taken in hand like a tool, and the fire button puts one up where
+//          the pointer shows it (a room). Taking a tool puts it away.
+enum BarSlot { BAR_COLLECTOR = 0, BAR_DRILL, BAR_BLADE, BAR_FLARE, BAR_SCAN, BAR_ROOM, BAR_SLOTS };
 static constexpr int BAR_HELD = 3;          // the first three are held
 
 static bool barHas(int slot) {
     if (slot == BAR_FLARE) return app.pack[Items::FLARE] > 0 || ((app.everHeld >> Items::FLARE) & 1u);
     if (slot == BAR_SCAN) return app.upgrades[Trade::Scanner] > 0;
+    if (slot == BAR_ROOM) return app.pack[Items::ROOM] > 0 || ((app.everHeld >> Items::ROOM) & 1u);
     return true;
 }
 // A slot's key, or a press on it: take the tool in hand, or use the thing.
 static void barUse(int slot, bool pressed = false) {
     if (!app.spacewalking || slot < 0 || slot >= BAR_SLOTS) return;
-    if (slot < BAR_HELD) app.toolMode = slot;
+    if (slot < BAR_HELD) { app.toolMode = slot; app.placing = false; }
     else if (slot == BAR_FLARE) throwFlare(pressed);
     else if (slot == BAR_SCAN) scanPulse();
+    else if (slot == BAR_ROOM) {
+        // In hand, or away again.
+        if (app.placing) app.placing = false;
+        else if (app.pack[Items::ROOM] > 0) { app.placing = true; app.prevPlaceDown = true; }
+        else notice("No module to put up: a trader makes them");
+    }
 }
 // What the bar shows, for the page (window.updateBar): "on foot | the slot in
 // hand | then a slot each: on the bar, how many (-1 = not counted), level,
 // meter (0..50), busy". The meter is the drill beam's heat and the scanner's
 // recharge; busy is overheated / recharging.
 static std::string barState() {
-    std::string t = std::to_string((int)app.spacewalking) + "|" + std::to_string(app.toolMode) + "|";
+    std::string t = std::to_string((int)app.spacewalking) + "|" +
+                    std::to_string(app.placing ? (int)BAR_ROOM : app.toolMode) + "|";
     for (int k = 0; k < BAR_SLOTS; k++) {
         int count = -1, level = 0, meter = 0, busy = 0;
         if (k == BAR_COLLECTOR) level = app.upgrades[Trade::Laser];
@@ -4961,6 +5819,7 @@ static std::string barState() {
             meter = (int)lroundf(app.cutHeat * 50.0f);
             busy = app.cutOverheat;
         } else if (k == BAR_FLARE) count = app.pack[Items::FLARE];
+        else if (k == BAR_ROOM) count = app.pack[Items::ROOM];
         else if (k == BAR_SCAN) {
             meter = (int)lroundf(std::clamp(app.scanCooldown / SCAN_RECHARGE, 0.0f, 1.0f) * 50.0f);
             busy = app.scanCooldown > 0.0f;
@@ -4973,7 +5832,8 @@ static std::string barState() {
 
 static void updateFlares(float dt, float timeScale) {
     // Down a hole without a flare, the first time: say how to get some.
-    if (app.spacewalking && app.inHole > 0.9f && !app.darkHinted && gDebug.caveDark > 0.0f) {
+    // (Not in a module: its lamp is on.)
+    if (app.spacewalking && app.inHole > 0.9f && !app.darkHinted && gDebug.caveDark > 0.0f && app.inRoom < 0) {
         app.darkHinted = true;
         notice(app.pack[Items::FLARE] <= 0 ? "It is dark down here. Traders make flares"
                : Input::sticksUsed() ? "It is dark down here: Flare, on the bar, throws one"
@@ -5119,6 +5979,19 @@ static void drawCaveDark() {
         if (f.planet != app.dominantIdx) continue;
         float g = flareGlow(f, time);
         add(p.center + f.local, FLARE_LIGHT * (0.55f + 0.45f * g), std::min(1.0f, 1.2f * g), 1.0f, 0.32f, 0.20f);
+    }
+    // The lamps of the rooms near enough to matter (the nearest first: there
+    // are only so many lights).
+    {
+        Vec2 me = a.pos - p.center;
+        int lit = 0;
+        for (const Planet::Room& room : p.rooms) {
+            if (lit >= 6 || (room.local - me).length() > 900.0f) continue;
+            // (Shut, only what comes through its porthole.)
+            add(p.center + room.unframe(Vec2(6.0f, 8.0f)) - Vec2(cosd(room.rot), sind(room.rot)) * NearField::WALK_DROP,
+                80.0f + 70.0f * room.open, 0.55f + 0.40f * room.open, 1.0f, 0.84f, 0.58f);
+            lit++;
+        }
     }
     // The collector where it lands, and rock the cutter has just heated.
     if (app.laserOn) add(app.laserEnd, 60.0f, 0.8f, 1.0f, 0.75f, 0.5f);
@@ -5426,7 +6299,11 @@ static void updateAimStick(float time, bool live) {
 
     // Where the tool is, as drawn; where the pointer goes; where the mark goes.
     Vec2 origin, cursor, mark;
-    if (app.toolMode == TOOL_SWORD) {
+    if (app.placing) {
+        // A room in hand: the stick says where from you it goes.
+        origin = a.pos + up * Astronaut::BODY_UP - drop;
+        cursor = mark = origin + dir * 96.0f;
+    } else if (app.toolMode == TOOL_SWORD) {
         origin = a.pos + up * Astronaut::BODY_UP - drop;
         cursor = mark = origin + dir * SWORD_REACH;
         // Held over: cut again as each cut ends.
@@ -5507,8 +6384,9 @@ static void updateLaser(float dt, float time) {
         app.cutHeat = std::max(0.0f, app.cutHeat - dt / Trade::cutterCool(app.upgrades[Trade::Cutter]));
         if (app.cutOverheat && app.cutHeat <= 0.0f) { app.cutOverheat = false; app.hotExplained = true; }
     }
+    // A room in hand: the pointer is showing where it goes (updatePlacing).
     // The sword is out (or still mid-swing): no laser, no target brackets.
-    if (app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { app.cutTimer = 0.0f; return; }
+    if (app.placing || app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { app.cutTimer = 0.0f; return; }
     float mx = Input::getMouseX(), my = Input::getMouseY();
     // (Not while the trade panel is up: the mouse is busy with that.)
     if (!app.spacewalking || mx < 0.0f || app.mapMode || app.tradePost >= 0) return;
@@ -6730,6 +7608,27 @@ static void pollInput(float timeScale) {
 static constexpr float STICK_JET_AFTER = 10.0f;
 static constexpr float STICK_JET_WET = 36.0f;
 
+// Is there ladder here to climb: up (dir > 0), down (dir < 0), or to hold on
+// to (0)? A ladder runs up the back wall of a module that has another
+// standing on it, under the trapdoor, and on through it to the floor above.
+// `me`: the figure's feet, planet-local.
+static bool ladderFor(const Planet& p, Vec2 me, int dir) {
+    const float hh = Planet::Room::H * 0.5f, T = Planet::Room::WALL;
+    for (const Planet::Room& r : p.rooms) {
+        if (!r.hatchUp || !r.holds(me, Planet::Room::H)) continue;
+        Vec2 f = r.frame(me);
+        if (f.x < Planet::Room::HATCH_X0 + 3.0f || f.x > Planet::Room::HATCH_X1 - 3.0f) continue;
+        float bottom = -hh + T, top = hh + T + 6.0f;           // its floor .. just over the floor above
+        if (f.y < bottom - 2.0f || f.y > top) continue;
+        if (dir > 0 && f.y < top - 1.0f) return true;
+        if (dir < 0 && f.y > bottom + 4.0f) return true;
+        // (Holding on: only part-way. At its foot you stand on the floor;
+        // over the floor above, on the trapdoor.)
+        if (dir == 0 && f.y > bottom + 5.0f && f.y < hh + 1.0f) return true;
+    }
+    return false;
+}
+
 static void pollInputAstronaut(float timeScale) {
     Astronaut& a = app.astronaut;
     Planet& p = dominantPlanet();
@@ -6741,14 +7640,27 @@ static void pollInputAstronaut(float timeScale) {
     if (right) a.walkRight(p, timeScale);
 
     bool jumpKey = Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP);
-    if (jumpKey && a.grounded) a.jump(p);
-    // In water the same key swims up (and holds you at the surface); S dives.
-    else if (jumpKey) a.swim(p, timeScale, +1);
     bool downKey = Input::isKeyDown(Input::KEY_S) || Input::isKeyDown(Input::KEY_DOWN);
-    if (downKey) a.swim(p, timeScale, -1);
+    // On the ladder between two modules, up and down climb it (climbLadder),
+    // and letting go part-way holds on. Stepping off sideways, or the
+    // jetpack, lets go.
+    {
+        Vec2 me = a.pos - p.center;
+        bool was = app.climb != 0 || app.hanging;
+        app.climb = jumpKey && ladderFor(p, me, +1) ? 1 : downKey && ladderFor(p, me, -1) ? -1 : 0;
+        app.hanging = app.climb == 0 && was && !a.grounded && !left && !right &&
+                      !Input::isKeyDown(Input::KEY_SPACE) && ladderFor(p, me, 0);
+        if (app.climb != 0) app.noJump = true;
+        if (!jumpKey) app.noJump = false;
+    }
+    bool climbing = app.climb != 0 || app.hanging;
+    if (jumpKey && a.grounded && !climbing && !app.noJump) a.jump(p);
+    // In water the same key swims up (and holds you at the surface); S dives.
+    else if (jumpKey && !climbing) a.swim(p, timeScale, +1);
+    if (downKey && !climbing) a.swim(p, timeScale, -1);
     // Shift slides (and so does down, on dry ground: the touch pad's stick
     // pulled down). Read by Astronaut::update.
-    a.slideHeld = Input::isKeyDown(Input::KEY_SHIFT) || downKey;
+    a.slideHeld = (Input::isKeyDown(Input::KEY_SHIFT) || downKey) && !climbing;
 
     a.jetting = false;
     // On the touch pad's stick up is the jump, and held on once you are off
@@ -8514,6 +9426,42 @@ extern "C" EMSCRIPTEN_KEEPALIVE int debugVisitOutpost(int idx, float offset) {
     debugTeleportAngle(a + offset / perDeg);
     return n;
 }
+// The dominant world's rooms, for the dump: [x, y, rot, mine, buried, hp] each (planet-local).
+static std::string roomsDump() {
+    std::string t = "[";
+    const Planet& p = dominantPlanet();
+    for (size_t k = 0; k < p.rooms.size(); k++) {
+        const Planet::Room& r = p.rooms[k];
+        char buf[128];
+        snprintf(buf, sizeof(buf), "%s[%.2f,%.2f,%.3f,%d,%d,%.3f]", k ? "," : "", r.local.x, r.local.y, r.rot, r.mine ? 1 : 0,
+                 r.buried ? 1 : 0, r.hp);
+        t += buf;
+    }
+    return t + "]";
+}
+// Dev hook: put a room up where the pointer would (a world point, planet-local
+// offsets from the astronaut: `along` the ground, `up`). Returns 1 if built.
+// Module._debugRoom(along, up)
+extern "C" EMSCRIPTEN_KEEPALIVE int debugRoom(float along, float upBy) {
+    if (!app.spacewalking) return 0;
+    const Planet& p = dominantPlanet();
+    Vec2 up = (app.astronaut.pos - p.center).normalize(), side(-up.y, up.x);
+    Planet::Room r;
+    std::string why;
+    if (!roomSpot(app.astronaut.pos + side * along + up * upBy, r, why)) { notice(why); return 0; }
+    placeRoom(r);
+    return 1;
+}
+// Dev hook: move the astronaut `along` the ground and `up` from where they
+// stand, at rest (to set them down on a roof, say). Module._debugNudge(along, up)
+extern "C" EMSCRIPTEN_KEEPALIVE void debugNudge(float along, float upBy) {
+    if (!app.spacewalking) return;
+    const Planet& p = dominantPlanet();
+    Vec2 up = (app.astronaut.pos - p.center).normalize(), side(-up.y, up.x);
+    app.astronaut.pos = app.astronaut.pos + side * along + up * upBy;
+    app.astronaut.vel = Vec2(0, 0);
+    app.astronaut.grounded = false;
+}
 // Dev hook: hand the player things to trade with. `what` is an inventory
 // item id, 100 for cows in the hold, 200 for credits. Module._debugGive(what, n).
 extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
@@ -8530,7 +9478,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
 extern "C" EMSCRIPTEN_KEEPALIVE void barUseSlot(int slot) { barUse(slot, true); }
 // Dev hook: take a hand tool. Module._selectTool(mode): 0 laser, 1 cutter, 2 sword.
 extern "C" EMSCRIPTEN_KEEPALIVE void selectTool(int mode) {
-    if (app.spacewalking && mode >= 0 && mode < BAR_HELD) app.toolMode = mode;
+    if (app.spacewalking && mode >= 0 && mode < BAR_HELD) { app.toolMode = mode; app.placing = false; }
 }
 // Dev hook: the cutter's heat (0..1; 1 overheats it). Module._debugCutHeat(h)
 extern "C" EMSCRIPTEN_KEEPALIVE void debugCutHeat(float h) {
@@ -8763,6 +9711,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              ",\"jumps\":" + std::to_string(app.jumps) + ",\"seed\":" + std::to_string(app.system.seed) +
              ",\"jumpTime\":" + std::to_string(app.jumpTime) + ",\"jumpTarget\":" + std::to_string(app.jumpTarget) +
              ",\"nameOffer\":" + std::to_string(app.nameOffer) + ",\"flares\":" + std::to_string(app.pack[Items::FLARE]) +
+             ",\"placing\":" + std::to_string((int)app.placing) + ",\"inRoom\":" + std::to_string(app.inRoom) +
+             ",\"ghostOk\":" + std::to_string((int)(app.ghostOn && app.ghostOk)) + ",\"rooms\":" + roomsDump() +
              ",\"fuel\":" + std::to_string(app.lander.fuel) + ",\"maxFuel\":" + std::to_string(maxFuel()) +
              ",\"title\":" + std::to_string(app.titleOpen ? 1 : 0) + ",\"stuck\":" + std::to_string(app.stuckIdx) +
              ",\"scan\":" + std::to_string((int)app.scanMarks.size()) + ",\"online\":" +
@@ -9021,6 +9971,9 @@ static void mainLoop() {
             const Planet::Outpost& o = dominantPlanet().outposts[app.nearPost];
             if (o.closed) notice(o.keeper + " has shut up shop for the night. Posts on the day side are open");
             else openTrade(app.nearPost);
+        } else if (app.spacewalking && myRoomHere() >= 0 && !atShip()) {
+            // In a room of yours: its store (the bag, with the store open to you).
+            EM_ASM({ if (window.toggleInventory) window.toggleInventory(true); });
         } else if (app.spacewalking) {
             if (atShip()) {
                 app.astronaut.active = false;
@@ -9236,7 +10189,15 @@ static void mainLoop() {
         // (Held still for the instant a sword hit freezes the fight.)
         if (app.hitStop <= 0.0f) {
             pollInputAstronaut(timeScale);
+            // The trapdoors between stacked rooms open for you when you are
+            // going up (a jump, the jetpack), holding down, or already
+            // part-way through one; otherwise they are floor to stand on.
+            climbLadder(timeScale);
+            Planet::hatchesOpen = hatchWanted();
             app.astronaut.update(dominantPlanet(), timeScale);
+            Planet::hatchesOpen = false;
+            keepOnFloors();
+            pullFree(dt);
             slideDust(timeScale);
         }
 
@@ -9244,7 +10205,7 @@ static void mainLoop() {
         // (so does a press on a slot). Q cycles the hand tools: collector,
         // drill beam, blade.
         bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
-        if (toolKey && !app.prevToolKey) app.toolMode = (app.toolMode + 1) % BAR_HELD;
+        if (toolKey && !app.prevToolKey) { app.toolMode = (app.toolMode + 1) % BAR_HELD; app.placing = false; }
         app.prevToolKey = toolKey;
         for (int k = 0; k < BAR_SLOTS; k++) {
             bool down = live && Input::isKeyDown(KEY_1 + k);
@@ -9294,6 +10255,9 @@ static void mainLoop() {
             else { prompt = "Trade with " + o.keeper; verb = "Trade"; who = o.keeper; }
         } else if (app.tradePost < 0 && app.spacewalking && atShip()) {
             verb = "Board";
+        } else if (app.tradePost < 0 && myRoomHere() >= 0) {
+            prompt = "Open your store";
+            verb = "Open";
         }
         std::string told = prompt + "|" + verb + "|" + who;
         if (told != app.promptShown) {
@@ -9344,6 +10308,7 @@ static void mainLoop() {
     // The blade first (a swing holds the laser off), then the night
     // crawlers and the bats, which it may have just cut.
     updateAimStick((float)(now - app.startTime) * 3.0f, live);
+    updatePlacing();
     updateSword(dt, live);
     updateLaser(dt, (float)(now - app.startTime) * 3.0f);
     updateEnemies(dt, timeScale, live);
@@ -9362,6 +10327,7 @@ static void mainLoop() {
         if (app.plume.live()) { app.plumeMs[0] += emscripten_get_now() - t0; app.plumeMs[2] += 1.0; }
     }
     updateFlares(dt, timeScale);
+    updateRooms(dt);
     for (App::Burn& b : app.burns) {
         if (b.heat > 0.0f) b.heat -= dt / 1.7f;       // cools in under two seconds
     }
@@ -9376,6 +10342,15 @@ static void mainLoop() {
             float under = hp.surfaceRadius(atan2d(ap.y - hp.center.y, ap.x - hp.center.x)) -
                           dist(ap.x, ap.y, hp.center.x, hp.center.y);
             want = under > 6.0f ? 1.0f : 0.0f;
+            // In a module whose floor is under the ground line at all, you
+            // are in the ground: the front of it has to thin, or it is
+            // drawn over you and over the module's foot. (Its floor is
+            // level, so there is no bumpy ground to flicker on: any depth
+            // counts. For a while a module that was not wholly buried was
+            // made to count as the surface, which hid whoever was in one
+            // that was half in the ground: the user, "I can't see myself in
+            // my underground module".)
+            if (app.inRoom >= 0 && app.inRoom < (int)hp.rooms.size()) want = under > 1.0f ? 1.0f : 0.0f;
         }
         float k = 0.14f * timeScale;
         app.inHole += (want - app.inHole) * (k > 1.0f ? 1.0f : k);
@@ -9504,6 +10479,18 @@ static void mainLoop() {
     // 3c) Ship + astronaut + space aids stay crisp on top of the sky.
     app.renderer.begin(viewMat, app.width, app.height);
     if (spaceAids) drawTrajectory();
+    // The rooms built here, behind whoever is in them.
+    {
+        Rooms::View rv;
+        rv.focus = Vec2(app.view.focusX, app.view.focusY);
+        rv.reach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale * 1.1f;
+        NearField::Frame nf = nearFrame(shaderTime);
+        rv.light[0] = nf.light[0]; rv.light[1] = nf.light[1]; rv.light[2] = nf.light[2];
+        rv.time = shaderTime;
+        rv.below = app.inHole;
+        rv.alpha = nf.strength;
+        Rooms::draw(app.renderer, dominantPlanet(), rv, Rooms::Layer::Behind);
+    }
     // The other players at this world: behind your own ship and you.
     Net::draw(app.renderer);
     app.lander.drawBeam(app.renderer);
@@ -9515,6 +10502,20 @@ static void mainLoop() {
     // The astronaut after the ship: stepping out (and walking past it) they
     // are in front of it, never hidden behind the hull.
     if (app.spacewalking) app.astronaut.draw(app.renderer, dominantPlanet());
+    // The faces of the rooms you are not in, over whoever is in them.
+    {
+        Rooms::View rv;
+        rv.focus = Vec2(app.view.focusX, app.view.focusY);
+        rv.reach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale * 1.1f;
+        NearField::Frame nf = nearFrame(shaderTime);
+        rv.light[0] = nf.light[0]; rv.light[1] = nf.light[1]; rv.light[2] = nf.light[2];
+        rv.time = shaderTime;
+        rv.below = app.inHole;
+        rv.alpha = nf.strength;
+        Rooms::draw(app.renderer, dominantPlanet(), rv, Rooms::Layer::Front);
+    }
+    // A room in hand: where it would go.
+    if (app.ghostOn) Rooms::drawGhost(app.renderer, dominantPlanet(), app.ghost, app.ghostOk, shaderTime);
     // Cave formations standing in front of the walking plane (the walled ones
     // clipped to the cave's open space, as behind).
     {
@@ -9638,13 +10639,16 @@ static void mainLoop() {
     }
     if (app.inventoryDirty) {
         app.inventoryDirty = false;
-        // "pack counts | hold counts | pack size | hold size | at the ship | cows"
+        // "pack counts | hold counts | pack size | hold size | at the ship |
+        //  cows | this world's store counts | its size | in a room of mine"
         std::string counts;
         for (int i = 0; i < App::ITEM_COUNT; i++) counts += std::to_string(app.pack[i]) + ",";
         counts += "|";
         for (int i = 0; i < App::ITEM_COUNT; i++) counts += std::to_string(app.hold[i]) + ",";
         counts += "|" + std::to_string(packSize()) + "|" + std::to_string(holdSize()) + "|" +
-                  std::to_string(atShip() ? 1 : 0) + "|" + std::to_string(app.cargo);
+                  std::to_string(atShip() ? 1 : 0) + "|" + std::to_string(app.cargo) + "|";
+        for (int i = 0; i < Items::MATERIALS; i++) counts += std::to_string(storeOf(app.dominantIdx)[i]) + ",";
+        counts += "|" + std::to_string(storeSize(app.dominantIdx)) + "|" + std::to_string(inMyRoom() ? 1 : 0);
         EM_ASM({ if (window.setInventory) window.setInventory(UTF8ToString($0)); }, counts.c_str());
     }
 }

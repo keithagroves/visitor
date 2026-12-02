@@ -431,6 +431,7 @@
         .trade-empty { font-size: 12.5px; line-height: 1.45; color: rgba(159, 179, 200, 0.85); padding: 9px 2px; }
 
         .inv-head.second { margin: 14px 0 10px; }
+        #inv-packup { margin-left: auto; align-self: center; }
         #inventory { max-height: calc(100vh - 32px); overflow-y: auto; }
         .inv-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
         #inv-detail-act { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
@@ -516,7 +517,7 @@
         .tb-slot.hot svg { opacity: 0.45; }
         /* Quick slots: how many are left where a tool has its level; dim with none; a flash when used. */
         .tb-gap { display: none; width: 1px; align-self: stretch; margin: 9px 2px; background: rgba(255, 255, 255, 0.18); }
-        #toolbar.quick .tb-gap { display: block; }
+        #toolbar.quick .tb-gap:not(.build), #toolbar.build .tb-gap.build { display: block; }
         .tb-slot.quick .tb-lvl { color: #fff; font-size: 11px; opacity: 1; }
         .tb-slot.empty svg { opacity: 0.28; }
         .tb-slot.empty .tb-lvl { color: #ff9a84; }
@@ -680,6 +681,9 @@
             background: rgba(9, 13, 21, 0.62); color: #dfe6ff; white-space: nowrap; border-left: 4px solid transparent;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12px; font-weight: 600;
         }
+
+        #peer-labels .tag.room { font-size: 11px; font-weight: 600; color: #cfd8ea; background: rgba(9, 13, 21, 0.50); }
+        #peer-labels .tag.room.mine { color: #fff; }
 
         /* ---- "E  Trade with ..." hint ---- */
         #prompt {
@@ -1044,6 +1048,7 @@
         <div class="row in-ship"><span class="label">System</span><span id="hud-system">&mdash;</span></div>
         <div class="row in-ship"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
+        <div class="row" id="hud-home-row" style="display:none"><span class="label">Your module</span><span id="hud-home"></span></div>
         <div class="row" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
         <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> breathe</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
     </div>
@@ -1065,12 +1070,20 @@
             <span class="inv-hint">Tab to close</span>
         </div>
         <div id="inv-grid"></div>
-        <div class="inv-head second">
+        <div class="inv-head second" id="inv-hold-head">
             <span class="inv-title">SHIP</span>
             <span class="inv-sub">Hold <span id="inv-hold-n"></span></span>
             <span class="inv-hint" id="inv-hold-note"></span>
         </div>
         <div id="inv-hold" class="inv-grid"></div>
+        <!-- What you keep in your rooms on this world: opened from inside one of them. -->
+        <div class="inv-head second" id="inv-store-head" style="display:none">
+            <span class="inv-title">MODULE STORE</span>
+            <span class="inv-sub"><span id="inv-store-n"></span></span>
+            <span class="inv-hint" id="inv-store-note"></span>
+            <button class="trade-btn" id="inv-packup" type="button">Pack up this module</button>
+        </div>
+        <div id="inv-store" class="inv-grid" style="display:none"></div>
         <div id="inv-detail">
             <div id="inv-detail-icon"></div>
             <div class="inv-detail-text">
@@ -1237,7 +1250,7 @@
         <div id="debug-equip">
             <div class="dbg-head"><span>Equipment</span><span class="val">level</span></div>
             <div id="debug-equip-rows"></div>
-            <button data-all="0">All off</button><button data-all="9">All max</button><button id="debug-flares">+6 flares</button>
+            <button data-all="0">All off</button><button data-all="9">All max</button><button id="debug-flares">+6 flares</button><button id="debug-rooms">+3 modules</button>
         </div>
         <div id="debug-rows"></div>
         <button id="debug-reset">Reset to defaults</button>
@@ -1454,6 +1467,11 @@
                 document.getElementById('debug-flares').addEventListener('click', function () {
                     if (window.Module && Module._debugGive) Module._debugGive(300, 6);
                 });
+                // (Modules to put up: item 13. On foot, 6 takes one in hand.)
+                document.getElementById('debug-rooms').addEventListener('click', function () {
+                    if (window.Module && Module._debugGive) Module._debugGive(13, 3);
+                    this.blur();
+                });
                 // Trading changes them too: keep the rows honest while open.
                 setInterval(function () {
                     if (document.getElementById('debug-panel').style.display === 'block') refreshEquip();
@@ -1587,8 +1605,10 @@
             // a hand tool: one of them is in hand, and the fire button works
             // it. A QUICK slot is used at once by its key or a press,
             // whatever is in your hand (a flare, the scanner's pulse); it is
-            // on the bar once the thing is yours. Levels, counts and meters
-            // come with each update.
+            // on the bar once the thing is yours. A BUILD slot is taken in
+            // hand like a tool, and the fire button puts one up where the
+            // pointer shows it (a room). Levels, counts and meters come with
+            // each update.
             var BAR = [
                 { name: 'Collector', short: 'Collect', icon: 'lens', color: '#ffb27a', held: true,
                   tip: 'Hold the mouse on plants, rocks, crystals and ore to take them.' },
@@ -1599,16 +1619,18 @@
                 { name: 'Flare', short: 'Flare', icon: 'flare', color: '#ff5a46',
                   tip: 'Throws a flare toward your aim, whatever is in your hand. It burns for half a minute and lights a wide stretch of cave. Traders make them.' },
                 { name: 'Scanner', short: 'Scan', icon: 'radar', color: '#7fe9d2',
-                  tip: 'Sends out a pulse that shows the ore in the rock round you for a few seconds, then takes ten to recharge.' }
+                  tip: 'Sends out a pulse that shows the ore in the rock round you for a few seconds, then takes ten to recharge.' },
+                { name: 'Module', short: 'Module', icon: 'room', color: '#ffd27a', build: true,
+                  tip: 'Takes a module in hand: the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out, or against another module of yours. Press again to put it away.' }
             ];
             var barSlots = null, barWas = [], barLaid = '';
             function buildBar() {
                 var bar = document.getElementById('toolbar');
                 barSlots = BAR.map(function (t, i) {
-                    // (A thin rule between the hand tools and the quick things.)
-                    if (i > 0 && !t.held && BAR[i - 1].held) {
+                    // (A thin rule between the hand tools, the quick things and what you build.)
+                    if (i > 0 && (!!t.held !== !!BAR[i - 1].held || !!t.build !== !!BAR[i - 1].build)) {
                         var gap = document.createElement('span');
-                        gap.className = 'tb-gap';
+                        gap.className = 'tb-gap' + (t.build ? ' build' : '');
                         bar.appendChild(gap);
                     }
                     var b = document.createElement('button');
@@ -1637,7 +1659,7 @@
                 var onFoot = parts[0] === '1', mode = +parts[1];
                 var bar = document.getElementById('toolbar');
                 var touch = document.body.classList.contains('touch');
-                var laid = onFoot ? '1' : '0', quick = false;
+                var laid = onFoot ? '1' : '0', quick = false, build = false;
                 barSlots.forEach(function (b, i) {
                     var t = BAR[i], f = (recs[i] || '0,-1,0,0,0').split(',').map(Number);
                     var has = !!f[0], count = f[1], level = f[2], meter = Math.max(0, Math.min(1, f[3] / 50)), busy = !!f[4];
@@ -1646,8 +1668,8 @@
                     b.style.display = has ? '' : 'none';
                     laid += has ? '1' : '0';
                     if (!has) return;
-                    if (!t.held) quick = true;
-                    b.classList.toggle('on', !!t.held && i === mode);
+                    if (t.build) build = true; else if (!t.held) quick = true;
+                    b.classList.toggle('on', (!!t.held || !!t.build) && i === mode);
                     // (A phone's slots are small: the starter drill beam goes untagged there.)
                     var tag = i === 0 ? ['I', 'II', 'III'][level] : i === 1 ? [touch ? '' : 'Starter', 'I', 'II', 'III'][level] : '';
                     if (count >= 0) tag = '×' + count;
@@ -1682,6 +1704,7 @@
                 });
                 bar.classList.toggle('live', onFoot);
                 bar.classList.toggle('quick', quick);
+                bar.classList.toggle('build', build);
                 if (laid !== barLaid) {
                     barLaid = laid;
                     // (How wide it is now: the chat stops short of it.)
@@ -1728,7 +1751,9 @@
                 { name: 'Gold', kind: 'Metal', icon: 'nugget', color: '#ffcc42',
                   desc: 'Native gold. In veins in the walls of the deepest caves, and in clumps buried deep in the rock: the further down you dig, the more of it there is. Too hard for the stock collector: it takes Collector II.' },
                 { name: 'Flares', kind: 'Kit', icon: 'flare', color: '#ff5a46', kit: true,
-                  desc: 'Light for the dark under the ground, and for the night. On the item bar: 4 (or a press on its slot) throws one toward your aim, whatever is in your hand. It burns for half a minute. Traders make them from carbon and ferrite; you carry up to twelve, and they take no room in the pack.' }
+                  desc: 'Light for the dark under the ground, and for the night. On the item bar: 4 (or a press on its slot) throws one toward your aim, whatever is in your hand. It burns for half a minute. Traders make them from carbon and ferrite; you carry up to twelve, and they take no room in the pack.' },
+                { name: 'Module', kind: 'Kit', icon: 'room', color: '#ffd27a', kit: true,
+                  desc: 'A place of your own, packed flat. On the item bar: 6 takes it in hand, the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out under it, or against another module of yours (it does not dig for itself). Inside one, anyone is safe and their suit refills; only you can open its store (E) or pack it up again. One module on another has a ladder and a trapdoor between them: W climbs up, S climbs down. On the surface, crawlers tear at it by night while you shelter there; under the ground they cannot reach it.' }
             ];
             function shade(hex, k) {
                 var n = parseInt(hex.slice(1), 16);
@@ -1796,6 +1821,12 @@
                     body = '<path d="M7 31 L26 12 L30 16 L11 35 Z" fill="' + d + '"/>' +
                            '<circle cx="29" cy="11" r="8" fill="' + c + '" opacity="0.45"/>' +
                            '<circle cx="29" cy="11" r="4.5" fill="' + c + '"/><circle cx="29" cy="11" r="2" fill="#fff4e8"/>';
+                } else if (item.icon === 'room') {
+                    body = '<path d="M4 34 L4 12 L36 12 L36 34 Z" fill="' + d + '"/>' +
+                           '<path d="M8 30 L8 16 L32 16 L32 30 Z" fill="#141a28"/>' +
+                           '<circle cx="20" cy="20" r="5.5" fill="' + c + '" opacity="0.35"/><path d="M17.500 16 L22.500 16 L24 19 L16 19 Z" fill="' + c + '"/>' +
+                           '<path d="M10 30 L10 25 L17 25 L17 30 Z" fill="' + c + '"/>' +
+                           '<path d="M30 12 L30 4 L31.500 4 L31.500 12 Z" fill="' + d + '"/><path d="M30 4 L22 6 L30 8 Z" fill="' + c + '"/>';
                 } else if (item.icon === 'ship') {
                     body = '<path d="M13 21 L3 34 L13 31 Z" fill="' + d + '"/><path d="M27 21 L37 34 L27 31 Z" fill="' + d + '"/>' +
                            '<path d="M20 2 L28 16 L28 31 L12 31 L12 16 Z" fill="' + c + '"/>' +
@@ -1816,8 +1847,9 @@
             // empties the pack into the hold (all but the carbon: that is your
             // air). At the ship you can move things either way; anywhere, you
             // can drop what you do not want.
-            var inv = { pack: [], hold: [], packMax: 40, holdMax: 150, atShip: false, cows: 0 };
-            var invSel = null;            // { id, where: 'pack' | 'hold' }
+            var inv = { pack: [], hold: [], packMax: 40, holdMax: 150, atShip: false, cows: 0, store: [], storeMax: 0, atRoom: false };
+            var invSel = null;            // { id, where: 'pack' | 'hold' | 'store' }
+            var WHERE = { pack: 0, hold: 1, store: 2, drop: -1 };
             var GRID_SLOTS = 12;
             // (How full: the materials. Kit takes no room.)
             function sum(a) { var n = 0; for (var i = 0; i < a.length; i++) if (!(ITEMS[i] && ITEMS[i].kit)) n += a[i] || 0; return n; }
@@ -1828,7 +1860,7 @@
                 setTimeout(function () { Module._inputKey(code, 0); }, 120);
             }
             function moveItem(id, from, to, count) {
-                if (window.Module && Module._invMove) Module._invMove(id, from === 'pack' ? 0 : 1, to === 'drop' ? -1 : (to === 'pack' ? 0 : 1), count);
+                if (window.Module && Module._invMove) Module._invMove(id, WHERE[from], WHERE[to], count);
             }
             function invButton(label, fn) {
                 var b = document.createElement('button');
@@ -1844,7 +1876,8 @@
                 var have = sel ? (inv[sel.where][sel.id] || 0) : 0;
                 document.getElementById('inv-detail-icon').innerHTML = item ? iconSvg(item) : '';
                 document.getElementById('inv-detail-name').textContent = item ? item.name + '  × ' + have : 'Nothing selected';
-                document.getElementById('inv-detail-kind').textContent = item ? item.kind + (item.kit ? ' · on the item bar' : sel.where === 'hold' ? ' · in the hold' : ' · in the pack') : '';
+                document.getElementById('inv-detail-kind').textContent = item ? item.kind + (item.kit ? ' · on the item bar' : sel.where === 'hold' ? ' · in the hold'
+                    : sel.where === 'store' ? ' · in your store here' : ' · in the pack') : '';
                 document.getElementById('inv-detail-desc').textContent = item ? item.desc : 'Point at something you have.';
                 var act = document.getElementById('inv-detail-act');
                 act.innerHTML = '';
@@ -1857,7 +1890,10 @@
                             act.appendChild(br);
                         }
                         if (inv.atShip) act.appendChild(invButton('Store in hold', function () { moveItem(sel.id, 'pack', 'hold', 0); }));
+                        if (inv.atRoom) act.appendChild(invButton('Keep in this module', function () { moveItem(sel.id, 'pack', 'store', 0); }));
                         act.appendChild(invButton('Drop all', function () { moveItem(sel.id, 'pack', 'drop', 0); }));
+                    } else if (sel.where === 'store') {
+                        if (inv.atRoom) act.appendChild(invButton('Take', function () { moveItem(sel.id, 'store', 'pack', 0); }));
                     } else {
                         if (inv.atShip) act.appendChild(invButton('Take', function () { moveItem(sel.id, 'hold', 'pack', 0); }));
                         act.appendChild(invButton('Jettison', function () { moveItem(sel.id, 'hold', 'drop', 0); }));
@@ -1867,12 +1903,12 @@
                 for (var i = 0; i < slots.length; i++)
                     slots[i].classList.toggle('sel', !!sel && slots[i].dataset.item === String(sel.id) && slots[i].dataset.where === sel.where);
             }
-            function fillGrid(gridId, where) {
+            function fillGrid(gridId, where, least) {
                 var grid = document.getElementById(gridId);
                 grid.innerHTML = '';
                 var counts = inv[where], held = [];
                 for (var id = 0; id < ITEMS.length; id++) if (counts[id] > 0) held.push(id);
-                for (var s = 0; s < Math.max(GRID_SLOTS, held.length); s++) {
+                for (var s = 0; s < Math.max(least || GRID_SLOTS, held.length); s++) {
                     var slot = document.createElement('div');
                     slot.className = 'inv-slot';
                     if (s < held.length) {
@@ -1892,12 +1928,34 @@
                 return held;
             }
             function renderInventory() {
-                var ph = fillGrid('inv-grid', 'pack');
-                var hh = fillGrid('inv-hold', 'hold');
+                // (With a room store to show as well, the hold takes one row unless
+                // it needs more; opened in a room of yours, so does the pack, and
+                // the store comes straight after it: that is what you opened.)
+                var withStore = inv.storeMax > 0 || sum(inv.store) > 0;
+                var ph = fillGrid('inv-grid', 'pack', inv.atRoom ? 6 : 0);
+                var hh = fillGrid('inv-hold', 'hold', withStore ? 6 : 0);
+                var panel = document.getElementById('inventory'), sHead = document.getElementById('inv-store-head'),
+                    sGrid = document.getElementById('inv-store');
+                var before = inv.atRoom ? document.getElementById('inv-hold-head') : document.getElementById('inv-detail');
+                if (sHead.nextElementSibling !== sGrid || sGrid.nextElementSibling !== before) {
+                    panel.insertBefore(sHead, before);
+                    panel.insertBefore(sGrid, before);
+                }
                 document.getElementById('inv-pack-n').textContent = sum(inv.pack) + ' / ' + inv.packMax;
                 document.getElementById('inv-hold-n').textContent = sum(inv.hold) + ' / ' + inv.holdMax +
                     (inv.cows > 0 ? '  ·  ' + inv.cows + (inv.cows === 1 ? ' cow' : ' cows') : '');
                 document.getElementById('inv-hold-note').textContent = inv.atShip ? 'at the ship: move things either way' : 'reach it at the ship';
+                // This world's store: there once you have a room here (or left things in one).
+                var stored = sum(inv.store), hasStore = inv.storeMax > 0 || stored > 0;
+                document.getElementById('inv-store-head').style.display = hasStore ? '' : 'none';
+                document.getElementById('inv-store').style.display = hasStore ? '' : 'none';
+                if (hasStore) {
+                    fillGrid('inv-store', 'store', 6);
+                    document.getElementById('inv-store-n').textContent = stored + ' / ' + inv.storeMax;
+                    document.getElementById('inv-store-note').textContent = inv.atRoom ? 'in your module: move things either way'
+                        : inv.storeMax > 0 ? 'open it from a module of yours on this world' : 'it waits for your next module on this world';
+                    document.getElementById('inv-packup').style.display = inv.atRoom ? '' : 'none';
+                }
                 if (invSel && !(inv[invSel.where][invSel.id] > 0)) invSel = null;
                 if (!invSel) invSel = ph.length ? { id: ph[0], where: 'pack' } : (hh.length ? { id: hh[0], where: 'hold' } : null);
                 showDetail(invSel);
@@ -1912,8 +1970,15 @@
                 inv.holdMax = +parts[3] || 150;
                 inv.atShip = parts[4] === '1';
                 inv.cows = +parts[5] || 0;
+                inv.store = nums(parts[6] || '');
+                inv.storeMax = +parts[7] || 0;
+                inv.atRoom = parts[8] === '1';
                 renderInventory();
             };
+            document.getElementById('inv-packup').addEventListener('click', function () {
+                this.blur();
+                if (window.Module && Module._roomPackUp && Module._roomPackUp()) window.toggleInventory(false);
+            });
             window.toggleInventory = function (open) {
                 var el = document.getElementById('inventory');
                 var want = open === undefined ? !el.classList.contains('open') : open;
@@ -2391,6 +2456,17 @@
                     frow.querySelector('.act').appendChild(tradeButton('Make ' + F.make, !!F.can, function () { M._tradeMakeFlares(); }));
                     goods.appendChild(frow);
                 }
+                // A room: a place of your own, dear on purpose.
+                // (d.room is how much room there is to carry what you buy; the kit is d.roomKit.)
+                if (d.roomKit) {
+                    var R = d.roomKit;
+                    var rrow = tradeRow({ icon: 'room', color: '#ffd27a' },
+                        'Module<span class="qty">' + R.n + '/' + R.max + ' carried</span>',
+                        cr(R.cr) + ', ' + R.ferrite + ' ferrite (you have ' + R.haveF + ') and ' + R.calcite + ' calcite (' + R.haveC +
+                        ') · a place of your own: safe inside, a store, your suit refilled');
+                    rrow.querySelector('.act').appendChild(tradeButton('Make 1', !!R.can, function () { M._tradeMakeRoom(); }));
+                    goods.appendChild(rrow);
+                }
                 // Your ship, brought here: when it is parked out of reach
                 // (and while it is on its way).
                 if (d.fetch && (d.fetch.away || d.fetch.coming)) {
@@ -2650,6 +2726,69 @@
                 var el = document.getElementById('hud-trader');
                 el.textContent = (dist < 85 ? 'here' : (along < 0 ? '\u25c2 ' + txt : txt + ' \u25b8')) + (closed ? ' \u00b7 shut' : '');
                 el.style.opacity = closed ? 0.55 : 1;
+            };
+
+            // HUD: the nearest room of yours on this world, the same way.
+            window.setHomeHint = function (along, show, inside) {
+                document.getElementById('hud-home-row').style.display = show ? 'flex' : 'none';
+                if (!show) return;
+                var dist = Math.abs(along);
+                var txt = dist < 1000 ? String(Math.round(dist / 10) * 10) : (dist / 1000).toFixed(1) + 'k';
+                document.getElementById('hud-home').textContent = inside ? 'here' : (along < 0 ? '\u25c2 ' + txt : txt + ' \u25b8');
+            };
+
+            // ---- Rooms: who built what ------------------------------------------
+            // A player's number, for what they build: 48 bits of the id the
+            // Atlas knows them by (made here if the Atlas has not yet).
+            var hexId = null;
+            window.playerId = function () {
+                if (!hexId) {
+                    try { hexId = localStorage.getItem('visitor:atlas-id'); } catch (e) {}
+                    if (!hexId || !/^[0-9a-f]{32}$/.test(hexId)) {
+                        hexId = '';
+                        for (var i = 0; i < 32; i++) hexId += '0123456789abcdef'.charAt(Math.floor(Math.random() * 16));
+                        try { localStorage.setItem('visitor:atlas-id', hexId); } catch (e) {}
+                    }
+                }
+                return parseInt(hexId.slice(0, 12), 16) + 1;
+            };
+            // Their name, as numbers (a change to the world is all numbers):
+            // six letters to each of four. k = which of the four.
+            window.playerNamePacked = function (k) {
+                var n = window.net && window.net.myName ? window.net.myName() : 'Visitor', v = 0;
+                for (var i = 5; i >= 0; i--) {
+                    var c = n.charCodeAt(k * 6 + i);
+                    v = v * 256 + (c > 31 && c < 127 ? c : 0);
+                }
+                return v;
+            };
+            window.roomName = function (a, b, c, d, mine) {
+                if (mine) return 'Your module';
+                var four = [a, b, c, d], n = '';
+                for (var k = 0; k < 4; k++) {
+                    var v = Math.max(0, Math.floor(+four[k] || 0));
+                    for (var i = 0; i < 6; i++) { var ch = v % 256; v = Math.floor(v / 256); if (ch > 31 && ch < 127) n += String.fromCharCode(ch); }
+                }
+                n = n.replace(/[^\w .'-]/g, '').trim() || 'Visitor';
+                return n + (/s$/i.test(n) ? "'" : "'s") + ' module';
+            };
+            // Name tags over the rooms near you: "x,y,mine,hue,n0,n1,n2,n3;" from main.cpp.
+            var roomTags = [];
+            window.setRoomLabels = function (packed) {
+                var layer = document.getElementById('peer-labels'), n = 0;
+                (packed ? packed.split(';') : []).forEach(function (rec) {
+                    if (!rec) return;
+                    var f = rec.split(','), el = roomTags[n];
+                    if (!el) { el = roomTags[n] = document.createElement('div'); el.className = 'tag room'; layer.appendChild(el); }
+                    el.style.display = '';
+                    el.textContent = window.roomName(f[4], f[5], f[6], f[7], f[2] === '1');
+                    el.classList.toggle('mine', f[2] === '1');
+                    el.style.borderLeftColor = 'hsl(' + (+f[3] || 0) + ', 85%, 62%)';
+                    el.style.left = f[0] + 'px';
+                    el.style.top = f[1] + 'px';
+                    n++;
+                });
+                for (var k = n; k < roomTags.length; k++) roomTags[k].style.display = 'none';
             };
 
             // Pickup feed: "+2 Lumenite" for a few seconds; repeats of the same
@@ -2917,7 +3056,15 @@
                 // [time, kind, planet, a, b, c, d]
                 var M = window.Module, age = Math.max(0, (api.clockMs() - o[0]) / 1000);
                 // One change that cannot be applied must not stop the rest.
-                try { M._netOp(o[1] | 0, o[2] | 0, +o[3] || 0, +o[4] || 0, +o[5] || 0, +o[6] || 0, age); }
+                // (A room put up or taken down says more than the rest: main.cpp, netRoom.)
+                try {
+                    if ((o[1] | 0) === 6 || (o[1] | 0) === 7) {
+                        if (M._netRoom) M._netRoom(o[1] | 0, o[2] | 0, +o[3] || 0, +o[4] || 0, +o[5] || 0, +o[6] || 0, +o[7] || 0, +o[8] || 0,
+                                                   +o[9] || 0, +o[10] || 0, +o[11] || 0, +o[12] || 0);
+                    } else {
+                        M._netOp(o[1] | 0, o[2] | 0, +o[3] || 0, +o[4] || 0, +o[5] || 0, +o[6] || 0, age);
+                    }
+                }
                 catch (e) { console.warn('skipped a world change', o, e); }
             }
             function showRoster() {
@@ -2950,6 +3097,8 @@
                         ping();
                         showRoster();
                         if (window.chat) window.chat.start();
+                        // (The log is in: the game tells it of any room of yours it lacks.)
+                        if (window.Module && Module._netLogDone) Module._netLogDone();
                         finish(true);
                     }
                     try { ws = new WebSocket(url()); } catch (e) { finish(false, 'Bad server address.'); return; }
@@ -3051,6 +3200,12 @@
                 op: function (kind, a, b, c, d, e) {
                     if (!ready || ws.readyState !== 1) return;
                     queue.push([kind, a, b, c, d, e]);
+                    if (!queueTimer) queueTimer = setTimeout(flushOps, 250);
+                },
+                // ...one with more to say (a room): kind first, then its numbers.
+                ops: function (list) {
+                    if (!ready || ws.readyState !== 1) return;
+                    queue.push(list);
                     if (!queueTimer) queueTimer = setTimeout(flushOps, 250);
                 },
                 name: function (id) { return names[id] || 'Visitor'; },

@@ -451,10 +451,85 @@ void Planet::groundTone(Vec2 world, float out[3]) const {
 
 float Planet::rockAt(Vec2 world) const {
     float d = terrainAt(world);
+    Vec2 local(world.x - center.x, world.y - center.y);
     if (carve.ready()) {
-        float c = carve.sample(Vec2(world.x - center.x, world.y - center.y));
+        float c = carve.sample(local);
         if (c < d) d = c;
     }
+    // The walls of the rooms built here are as solid as the rock (the ones
+    // near the play: roomsNear).
+    for (int idx : nearRooms_) {
+        const Room& room = rooms[idx];
+        float dx = local.x - room.local.x, dy = local.y - room.local.y;
+        const float far = Room::REACH + 40.0f;
+        if (dx > far || dx < -far || dy > far || dy < -far) continue;
+        float w = room.wall(local);
+        if (w > d) d = w;
+    }
+    return d;
+}
+
+// ---- Rooms ------------------------------------------------------------------
+bool Planet::roomsShut = false;
+bool Planet::hatchesOpen = false;
+void Planet::roomsNear(Vec2 planetLocal) {
+    const float REACH = 2600.0f;        // (well past anything that walks near the player)
+    nearRoomsAt_ = planetLocal;
+    nearRooms_.clear();
+    for (int i = 0; i < (int)rooms.size(); i++) {
+        float dx = rooms[i].local.x - planetLocal.x, dy = rooms[i].local.y - planetLocal.y;
+        if (dx < REACH && dx > -REACH && dy < REACH && dy > -REACH) nearRooms_.push_back(i);
+    }
+    // Which of them stand one on another (the same builder's, squarely): a
+    // trapdoor between those.
+    for (int i : nearRooms_) rooms[i].hatchUp = rooms[i].hatchDown = false;
+    for (int i : nearRooms_)
+        for (int j : nearRooms_) {
+            if (i == j || rooms[i].owner != rooms[j].owner) continue;
+            Vec2 f = rooms[i].frame(rooms[j].local);
+            if (fabsf(f.x) < 2.0f && fabsf(f.y - Room::H) < 2.0f) { rooms[i].hatchUp = true; rooms[j].hatchDown = true; }
+        }
+}
+bool Planet::Room::inHatch(Vec2 planetLocal, float radius) const {
+    if (!hatchUp) return false;
+    Vec2 f = frame(planetLocal);
+    const float hh = H * 0.5f;
+    return f.x > HATCH_X0 - radius && f.x < HATCH_X1 + radius &&
+           f.y + radius > hh - WALL + 1.0f && f.y - radius < hh + WALL - 1.0f;
+}
+Vec2 Planet::Room::frame(Vec2 planetLocal) const {
+    float c = cosd(rot), s = sind(rot);
+    Vec2 q(planetLocal.x - local.x, planetLocal.y - local.y);
+    return Vec2(-q.x * s + q.y * c, q.x * c + q.y * s);
+}
+Vec2 Planet::Room::unframe(Vec2 f) const {
+    float c = cosd(rot), s = sind(rot);
+    return Vec2(local.x - f.x * s + f.y * c, local.y + f.x * c + f.y * s);
+}
+bool Planet::Room::holds(Vec2 planetLocal, float grow) const {
+    Vec2 f = frame(planetLocal);
+    return fabsf(f.x) <= W * 0.5f + grow && fabsf(f.y) <= H * 0.5f + grow;
+}
+float Planet::Room::wall(Vec2 planetLocal) const {
+    Vec2 f = frame(planetLocal);
+    const float hw = W * 0.5f, hh = H * 0.5f;
+    // Minus the distance to one slab of wall (so: how far inside it).
+    auto slab = [&](float x0, float y0, float x1, float y1) {
+        float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+        float qx = fabsf(f.x - cx) - (x1 - x0) * 0.5f, qy = fabsf(f.y - cy) - (y1 - y0) * 0.5f;
+        float ox = qx > 0.0f ? qx : 0.0f, oy = qy > 0.0f ? qy : 0.0f;
+        float in = qx > qy ? qx : qy;
+        return -(sqrtf(ox * ox + oy * oy) + (in < 0.0f ? in : 0.0f));
+    };
+    // The floor and the roof: whole, or with the trapdoor open in them.
+    float d;
+    if (hatchDown && hatchesOpen) d = std::max(slab(-hw, -hh, HATCH_X0, -hh + WALL), slab(HATCH_X1, -hh, hw, -hh + WALL));
+    else d = slab(-hw, -hh, hw, -hh + WALL);
+    if (hatchUp && hatchesOpen) d = std::max(d, std::max(slab(-hw, hh - WALL, HATCH_X0, hh), slab(HATCH_X1, hh - WALL, hw, hh)));
+    else d = std::max(d, slab(-hw, hh - WALL, hw, hh));
+    float door = roomsShut ? -hh : -hh + WALL + DOOR;                // (shut: the whole end is wall)
+    d = std::max(d, slab(-hw, door, -hw + WALL, hh));                // over each doorway
+    d = std::max(d, slab(hw - WALL, door, hw, hh));
     return d;
 }
 

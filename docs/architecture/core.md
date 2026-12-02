@@ -389,6 +389,35 @@ flowchart TD
   stand goes to the page as `window.setPrompt(hint, verb, who)` each time it
   changes; a phone's Use button (`#t-e`, the touch script's `sync`) is shown
   only with a verb ("Trade", "Board"; "Out" aboard and landed).
+- **Rooms** — what players build (docs/gameplay.md, *Rooms*). The shape is
+  `Planet::Room` (planet.h): `wall()` is its shell as a signed distance, and
+  `Planet::rockAt` takes in the rooms near the play (`roomsNear`, refreshed
+  each frame and whenever `rooms` changes), so everything that walks stands
+  in and on them; `Planet::roomsShut` makes the doorways wall too, set round
+  the crawlers' step, and `Planet::hatchesOpen` opens the trapdoors between
+  stacked rooms (`hatchUp` / `hatchDown`, worked out in `roomsNear`), set
+  round the player's step by `hatchWanted`. After that step, `keepOnFloors`
+  sets the figure back on top of a module's roof or floor if it has been
+  pushed astride one, and `pullFree` sets a wedged figure down at the
+  nearest spot it can stand; `ladderFor` / `climbLadder` are the ladder
+  between stacked modules. `src/world/rooms.cpp` has the
+  rest of the thing: `clear` (how much of its inside is open: a room does
+  not dig, `roomSpot` asks for 82%), the bites that trim the scraps
+  (`bites`), `buried`, `beside` (the slot against a neighbour) and the
+  drawing (`draw`, `drawGhost`; drawn WALK_DROP low
+  like the figure). The game's side is the *Rooms* section of main.cpp:
+  `roomSpot` (where an aim puts one, and whether it may go there),
+  `placeRoom`, `addRoom` / `removeRoom` (the one way in and out of
+  `Planet::rooms`, for yours, the log's and other players'), `tearRoom`
+  (called from `updateEnemies`), `updateRooms` (which room you are in, name
+  tags, the HUD readout), `updatePlacing` (the room in hand: `app.placing`),
+  the store (`app.stores`, one per world; `invMove` places 0 pack / 1 hold /
+  2 store) and `roomPackUp`. Online: `Net::ROOM` / `ROOM_GONE` go out
+  through `Net::ops` (a change with more numbers than `Net::op` carries) and
+  come in through `netRoom`; the page packs the owner's name into four
+  numbers (`playerNamePacked`, `roomName`) and gives the owner id
+  (`playerId`). Saved by `homeNumbers` / `readHome`, in the save after the
+  fuel and in the page's memory of each system.
 - **Debug equipment** — the panel's Equipment rows set any upgrade to any
   level, or off, without trading (`Module._debugSetUpgrade(id, level)`;
   level < 0 only reads it), with "All off" / "All max". Taking the cutter

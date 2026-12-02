@@ -53,8 +53,10 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | 1 / 2 / 3 | Take the collector, the drill beam or the blade in hand (Q cycles them; so does a click on the item bar) |
 | 4 | Throw a flare, once you have some |
 | 5 | Scan for ore, once you have a scanner |
+| 6 | Take a module in hand, once a trader has made you one: the pointer shows where it would go, a click builds it |
 | F | Breathe carbon into the suit (or click the SUIT bar) |
-| E | Trade, when standing at a trader's stall |
+| E | Trade, when standing at a trader's stall; open the store, inside a module of yours |
+| W / S | On the ladder between two stacked modules: climb up, climb down |
 | Tab or I | Your pack and the ship's hold |
 
 ### URL options

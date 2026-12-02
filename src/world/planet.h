@@ -408,6 +408,65 @@ public:
     Folk folk;
     std::vector<Outpost> outposts;
 
+    // ---- Rooms (src/world/rooms.h) ----------------------------------------
+    // A room a player has built: a box of wall, W wide and H high, standing
+    // with its roof toward `rot`. Seen from the side it is open to the eye
+    // (a cross-section, like the caves), with a floor, a roof, and a wall at
+    // each end over a doorway DOOR high. The walls are as solid as rock:
+    // rockAt takes them in, so whatever walks on the ground can stand in a
+    // room and on it. (The space inside is dug out of the ground when the
+    // room is put in: Rooms::bites.)
+    struct Room {
+        static constexpr float W = 104.0f, H = 76.0f;   // outside
+        static constexpr float WALL = 6.0f;             // how thick the floor, the roof and the walls are
+        static constexpr float DOOR = 46.0f;            // the doorways, up from the floor (the figure is 34.5)
+        static constexpr float REACH = 82.0f;           // nothing of it is further than this from its middle
+        // Where one room stands on another there is a trapdoor between
+        // them, this far along the floor: shut, it is floor like the rest;
+        // open (Planet::hatchesOpen), a way through.
+        static constexpr float HATCH_X0 = -20.0f, HATCH_X1 = 16.0f;
+
+        Vec2 local;              // its middle, planet-local
+        float rot = 90.0f;       // which way its roof points, degrees
+        double id = 0;           // one number per room, for telling them apart online
+        double owner = 0;        // who built it (the page's player id)
+        double by[4] = {0, 0, 0, 0};   // ...and their name, six letters to a number (the page packs and reads it)
+        int hue = 160;           // ...and their colour
+        bool mine = false;       // built by the player at this screen
+        bool buried = false;     // its roof is under the ground line: what comes out at night cannot get at it
+        float hp = 1.0f;         // 1 sound .. 0 torn down (kept by its owner's game)
+        float torn = 9.0f;       // seconds since it was last torn at
+        bool logged = false;     // the server's log has it (online)
+        float open = 0.0f;       // 0 shut to the eye .. 1 its inside shows (eased; to whoever is in it or one joined to it)
+        bool hatchUp = false;    // a room stands on this one: a trapdoor in its roof...
+        bool hatchDown = false;  // ...and this one stands on a room: one in its floor (Planet::roomsNear works these out)
+
+        // A planet-local point in the room's own frame: x along the floor
+        // (the way angles grow), y up toward the roof, from its middle.
+        Vec2 frame(Vec2 planetLocal) const;
+        Vec2 unframe(Vec2 f) const;
+        // The walls, as rockAt has it: > 0 inside them, < 0 clear of them by
+        // that much.
+        float wall(Vec2 planetLocal) const;
+        // Is a point inside the box (walls and all), or within `grow` of it?
+        bool holds(Vec2 planetLocal, float grow = 0.0f) const;
+        // Is a circle part-way through the trapdoor in this room's roof
+        // (in the thickness of its roof and the floor above)?
+        bool inHatch(Vec2 planetLocal, float radius) const;
+    };
+    std::vector<Room> rooms;
+    // While set, the doorways count as wall too: how the things that come
+    // out at night are kept out of a room (set round their step).
+    static bool roomsShut;
+    // While set, the trapdoors between stacked rooms are open (set round the
+    // player's step when they are going up, holding down, or part-way
+    // through one). To everything else they are floor.
+    static bool hatchesOpen;
+    // rockAt only looks at the rooms near where the play is (a world may
+    // hold a great many): tell it where that is, once a frame and whenever
+    // `rooms` changes.
+    void roomsNear(Vec2 planetLocal);
+
 private:
     // The original star-shaped silhouette, interpolated from `landscape`, plus
     // the mesas. Used to seed the field and as the LUT source while no field
@@ -446,6 +505,8 @@ private:
 
     bool fieldReady_ = false;
     bool cavesBuilt_ = false;
+    std::vector<int> nearRooms_;                 // indices into `rooms`: the ones rockAt takes in (roomsNear)
+    Vec2 nearRoomsAt_;
     int naturalOps_ = 0;                         // digOps_[0..naturalOps_) are the caves
     std::vector<CarveMap::Op> digOps_;           // every bite ever cut, planet-local
 };

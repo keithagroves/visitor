@@ -43,6 +43,7 @@ SOURCES="
     $SRC_DIR/world/cavefield.cpp
     $SRC_DIR/world/deposits.cpp
     $SRC_DIR/world/outposts.cpp
+    $SRC_DIR/world/rooms.cpp
     $SRC_DIR/entities/lander.cpp
     $SRC_DIR/entities/cow.cpp
     $SRC_DIR/entities/astronaut.cpp
