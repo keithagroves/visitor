@@ -86,9 +86,9 @@ const float* color(const Planet& p, Planet::Harvestable::Kind kind);   // its re
 // Draw the items behind the walking line (front = false) or in front of it
 // (front = true). Must be inside an active world-space renderer batch. `hot`
 // is the index currently under the laser (-1 = none).
-// A tree in front of the line is in both: its crown goes with the things
-// behind (over them), and only its bare trunk in front, so whoever walks
-// through a wood goes behind the trunks and is never lost in the leaves.
+// A tree in front of the line is drawn whole in front: whoever walks past
+// goes behind its trunk and its leaves alike (2026-12-02, the user: being in
+// front of the top but behind the trunk looked wrong).
 void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot);
 
 // Index of the live harvestable under `cursor` and within `range` of `from`

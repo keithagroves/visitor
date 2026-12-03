@@ -250,8 +250,9 @@ there.
   back in a few minutes. Per second of beam that is no better than
   flowers: the gain is that the next one is a step away.
 - **You walk through a wood, not past it.** Most trees stand behind the
-  walking line, some in front; you pass behind the trunks of those, and
-  their leaves are never drawn over you.
+  walking line, some in front; you pass behind those, leaves and all
+  (2026-12-02: they used to be split, trunk in front and leaves behind
+  you, which the user found wrong).
 
 Not built, on purpose for now: trees do not stop the ship from landing,
 woods are not darker or more dangerous at night, and nothing but carbon

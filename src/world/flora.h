@@ -113,9 +113,9 @@ struct Canvas {
     virtual void poly(const float* xy, int n) = 0;
 };
 
-// Which of a plant to draw: all of it, or — for a tree that stands in front of
-// whoever walks past — its bare stem and everything else as two halves, so
-// the walker can go behind the trunk and still never be hidden by the leaves.
+// Which of a plant to draw: all of it, or its bare stem and everything else as
+// two halves. (The near field once drew a tree in front of the walker as two
+// halves, trunk in front and leaves behind; it draws it whole now.)
 enum Part : unsigned char { Whole, Stem, Crown };
 
 // Grow one plant of a species. `size` is its height, `phase` what makes it

@@ -243,9 +243,7 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
     for (int k = 0; k < n; k++) {
         int i = ((i0 + k) % count + count) % count;
         const Planet::Harvestable& h = p.harvest[i];
-        // (A tree in front of the line is in both passes: see nearfield.h.)
-        const Flora::Species* s = speciesOf(p, h);
-        if ((h.depth >= 0.0f) != front && !(s && s->tall && h.depth >= 0.0f)) continue;
+        if ((h.depth >= 0.0f) != front) continue;
         if (h.regrowIn > 0.0f || h.grow <= 0.01f) continue;
         order.push_back(i);
     }
@@ -312,8 +310,7 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
                 if (!s) break;
                 PlantCanvas canvas(r, f.strength);
                 for (int t = 0; t < Flora::TONES; t++) canvas.tones[t] = tone(rgb(speciesTones[h.species][t]));
-                Flora::Part part = s->tall && h.depth >= 0.0f ? (front ? Flora::Stem : Flora::Crown) : Flora::Whole;
-                Flora::draw(*s, S, h.phase, f.sway, f.px / scale(h.depth), canvas, part, f.wind);
+                Flora::draw(*s, S, h.phase, f.sway, f.px / scale(h.depth), canvas, Flora::Whole, f.wind);
                 break;
             }
             case Planet::Harvestable::Crystal: {

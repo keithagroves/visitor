@@ -101,12 +101,14 @@ computed sky.**
      bulb was. No new hues. Light comes from the upper left: the lit half
      of a trunk is its left, the lit face of a leaf its upper one. Detail
      smaller than a pixel or two is left out, never dithered.
-   - **Leaves never hide the walker.** A tree in front of the walking line
-     is drawn in two halves: everything but its bare trunk goes down with
-     the things behind the walker (over them: it is nearer), and only the
-     trunk in front. So you pass behind trunks in a wood and are never
-     lost in a crown. Trees behind the line are hazier and smaller, the
-     ones in front darker and bigger, like everything on the strip.
+   - **A tree in front is in front, whole.** A tree in front of the
+     walking line is drawn over the walker, trunk and leaves alike, so you
+     pass behind it. (Until 2026-12-02 it was split, trunk in front and
+     crown behind, so leaves never hid you; the user: "I'm in front of the
+     top of the tree but behind the trunk ... I should probably be behind
+     both if the tree in more in the foreground.") Trees behind the line
+     are hazier and smaller, the ones in front darker and bigger, like
+     everything on the strip.
    - **Ground cover is grown, not scattered.** Plants and stones come in
      clumps with a reason to be where they are — meadows on damp level
      ground with flowers in them, scree at the foot of a slope, crystals
