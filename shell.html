@@ -264,6 +264,7 @@
         #hud .keys { display: flex; flex-wrap: wrap; gap: 1px 11px; margin-top: 7px; font-size: 11px; color: rgba(159, 179, 200, 0.75); }
         #hud .keys span { white-space: nowrap; }
         #hud .keys b { font-weight: 600; color: #cfe3f5; }
+        #hud .keys .keys-help { flex-basis: 100%; margin-top: 3px; }
 
         /* ---- Inventory (Tab) and the trading post's panel (E at a trader) ---- */
         #inventory, #trade {
@@ -479,6 +480,27 @@
         #hud .gauge.mini .gauge-fill { display: block; background: #f58f33; }
         #hud-suit-label.warn #hud-suit { color: #ff7a6c; animation: blink 0.8s steps(2) infinite; }
         @keyframes blink { 50% { opacity: 0.35; } }
+        /* The HUD keeps quiet: only the suit (on foot) and the fuel (aboard)
+           always show. A .peek row comes up (.up) when it changes or matters
+           and goes again (window.hudPeek). */
+        #hud .peek { max-height: 0; opacity: 0; overflow: hidden; transition: max-height 0.3s ease, opacity 0.3s ease, margin 0.3s ease; }
+        #hud .peek.up { max-height: 3em; opacity: 1; }
+        #hud .keys.peek.up { max-height: 12em; }
+        #hud .keys.peek:not(.up) { margin-top: 0; }
+        #hud .sep.peek:not(.up) { display: none; }
+        /* The goal says itself, then sits back to one dim line. */
+        #hud-obj .label { max-height: 2em; overflow: hidden; transition: max-height 0.4s ease, opacity 0.4s ease; }
+        #hud-obj-text { transition: opacity 0.4s ease; }
+        #hud-obj.quiet { margin-bottom: 6px; padding-bottom: 5px; }
+        #hud-obj.quiet .label { max-height: 0; opacity: 0; }
+        #hud-obj.quiet #hud-obj-text { opacity: 0.7; font-size: 11.5px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+        /* Your module, when it is off the screen: a tag at the edge it is past. */
+        #home-edge { position: fixed; top: 50%; transform: translateY(-50%); z-index: 40; display: none; pointer-events: none; user-select: none;
+                     padding: 3px 9px; border-radius: 10px; background: rgba(0, 0, 0, 0.45); color: #cfe3f5; white-space: nowrap;
+                     font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; }
+        #home-edge.left { left: 10px; }
+        #home-edge.right { right: 10px; }
+        #home-edge b { color: #8fffe0; }
 
         /* ---- The item bar (on foot): the hand tools 1 / 2 / 3, then the quick things (flares, the scanner) ---- */
         #toolbar {
@@ -1016,7 +1038,8 @@
     <!-- The HUD shows what you are doing now (data-mode, set by updateHUD):
          "fly" = in the ship and off the ground, "land" = in the ship on the
          ground, "foot" = out of it. Rows marked in-flight / in-ship / on-foot
-         only show in their mode; the rest always do. -->
+         only show in their mode; the rest always do. Rows marked peek show
+         only when they change or matter (window.hudPeek). -->
     <div id="hud" data-mode="fly">
         <div id="hud-obj" style="display:none"><div class="label">NEXT</div><div id="hud-obj-text"></div></div>
         <!-- A meter that carbon can top up is a button (.can): pressing it
@@ -1024,35 +1047,35 @@
         <div class="in-ship meter" id="hud-fuel-box">
             <div class="label">FUEL <span id="hud-fuel">0/0</span></div>
             <div class="meter-line"><div class="gauge"><div id="hud-fuel-fill" class="gauge-fill"></div></div><span class="meter-add"><b>F</b>Make fuel</span></div>
-            <div class="row"><span class="label">Carbon</span><span id="hud-carbon">none</span></div>
+            <div class="row" id="hud-carbon-row"><span class="label">Carbon</span><span id="hud-carbon">none</span></div>
         </div>
-        <div class="row in-flight"><span class="label">Altitude</span><span id="hud-alt">0</span></div>
-        <div class="row in-flight"><span class="label">Velocity</span><span id="hud-vel">0.0</span></div>
+        <div class="row in-flight peek" id="hud-alt-row"><span class="label">Altitude</span><span id="hud-alt">0</span></div>
+        <div class="row in-flight peek" id="hud-vel-row"><span class="label">Velocity</span><span id="hud-vel">0.0</span></div>
         <div class="row in-flight" id="hud-warp-row" style="display:none"><span class="label">Warp (T)</span><span id="hud-warp"></span></div>
         <div id="hud-foot" class="on-foot" style="display:none">
             <div class="meter" id="hud-suit-box">
                 <div class="row" id="hud-suit-label"><span class="label">SUIT</span><span id="hud-suit"></span></div>
                 <div class="meter-line"><div class="gauge"><div id="hud-suit-fill" class="gauge-fill"></div></div><span class="meter-add"><b>F</b>Breathe</span></div>
             </div>
-            <div class="row"><span class="label">Jetpack</span><span class="gauge mini"><span id="hud-jet-fill" class="gauge-fill"></span></span></div>
-            <div class="row"><span class="label">Pack</span><span id="hud-pack">0/40</span></div>
+            <div class="row peek" id="hud-jet-row"><span class="label">Jetpack</span><span class="gauge mini"><span id="hud-jet-fill" class="gauge-fill"></span></span></div>
+            <div class="row peek" id="hud-pack-row"><span class="label">Pack</span><span id="hud-pack">0/40</span></div>
         </div>
-        <div class="row in-ship"><span class="label">Hold</span><span id="hud-hold">0/150</span></div>
-        <div class="row"><span class="label">Credits</span><span class="cr" id="hud-credits"></span></div>
+        <div class="row in-ship peek" id="hud-hold-row"><span class="label">Hold</span><span id="hud-hold">0/150</span></div>
+        <div class="row peek" id="hud-credits-row"><span class="label">Credits</span><span class="cr" id="hud-credits"></span></div>
         <!-- Kept up to date for the capture rig and tests; the big message in
              the middle of the screen already says landed / crashed / no fuel. -->
         <div class="row" style="display:none"><span class="label">Status</span><span id="hud-status">FLYING</span></div>
-        <div class="sep"></div>
-        <div class="row"><span class="label">World</span><span id="hud-world">&mdash;</span></div>
-        <div class="row"><span class="label">Type</span><span id="hud-kind">&mdash;</span></div>
-        <div class="row in-ship"><span class="label">System</span><span id="hud-system">&mdash;</span></div>
-        <div class="row in-ship"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
-        <div class="row" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
-        <div class="row" id="hud-home-row" style="display:none"><span class="label">Your module</span><span id="hud-home"></span></div>
-        <div class="row" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> breathe</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span></div>
+        <div class="sep peek" id="hud-sep"></div>
+        <div class="row peek" id="hud-world-row"><span class="label">World</span><span id="hud-world">&mdash;</span></div>
+        <div class="row peek" id="hud-kind-row"><span class="label">Type</span><span id="hud-kind">&mdash;</span></div>
+        <div class="row in-ship peek" id="hud-system-row"><span class="label">System</span><span id="hud-system">&mdash;</span></div>
+        <div class="row in-ship peek" id="hud-charted-row"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
+        <div class="row peek" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
+        <div class="row peek" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
+        <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> breathe</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
     </div>
 
+    <div id="home-edge"></div>
     <div id="nav-labels"></div>
     <div id="peer-labels"></div>
     <div id="chat">
@@ -1336,7 +1359,7 @@
                 nightDarkness: 0.16, nightSoftness: 0.30,
                 cameraGroundZoom: 1.8, cameraFraming: 0.4, cameraHorizon: 0.14, cameraSpeedLook: 2.2,
                 walkSpeed: 2.4, jumpSpeed: 3.0, jetpackThrust: 0.115, slideGrip: 0.99,
-                crawlers: 1.0, bats: 1.0, bite: 0.12, plume: 1.0, flameBlue: 0, caveDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
+                crawlers: 1.0, bats: 1.0, bite: 0.12, plume: 1.0, flameBlue: 0, caveDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
                 horizonHaze: 0.7, foreground: 1.0, vignette: 0.35, motes: 0, frontVeil: 0.45,
                 holeFloor: 0.34, holeDepth: 150, oreRichness: 1.0, oreBurn: 3.0,
                 waterLevel: 0, waterTint: 0.42,
@@ -1389,6 +1412,10 @@
                 { key: 'batBack',          label: 'Bats: minutes before a killed one\'s roost has another', min: 0.5, max: 30.0, step: 0.5 },
                 { key: 'idleAfter',        label: 'Camera: seconds stood still before it eases back', min: 0.5, max: 20.0, step: 0.5 },
                 { key: 'idleZoom',         label: 'Camera: how far it eases back (1 = not at all)', min: 0.3, max: 1.0, step: 0.05 },
+                { key: 'fish',             label: 'Fish: how many schools (0 = none)', min: 0.0, max: 1.6, step: 0.1 },
+                { key: 'weather',          label: 'Rain and snow: how much of a world is under it (0 = never)', min: 0.0, max: 3.0, step: 0.1 },
+                { key: 'weatherNow',       label: 'Rain and snow: pin it here (-1 = the fronts decide)', min: -1.0, max: 1.0, step: 0.05 },
+                { key: 'weatherKind',      label: 'Rain and snow: what falls (-1 = by the ground, 0 rain, 1 snow)', min: -1, max: 1, step: 1 },
                 { key: 'caveJetLight',     label: 'Caves: jetpack light reach (0 = none)', min: 0, max: 400, step: 5 },
                 { key: 'flameBlue',        label: 'Flame colour (0 = red-orange, 1 = blue)', min: 0.0, max: 1.0, step: 0.05 },
                 { key: 'liftDelay',        label: 'Lift-off: seconds burning on the pad (0 = at once)', min: 0.0, max: 4.0, step: 0.1 },
@@ -1545,6 +1572,77 @@
             var wasSpacewalking = false;
             var spacewalkToastDismissed = false;
             var hudMode = 'fly';            // #hud's data-mode: 'fly' | 'land' | 'foot'
+            // ---- The HUD keeps quiet ----------------------------------------
+            // Only the suit (on foot) and the fuel (aboard) always show. The
+            // rest (.peek rows) comes up when it changes or matters, and goes
+            // again. peek(id, ms): up for ms. hold(id, on, linger, why): up
+            // while any reason holds it, for linger ms after the last lets go.
+            window.hudPeek = (function () {
+                var timers = {}, held = {};
+                var WHERE = ['hud-world-row', 'hud-kind-row', 'hud-system-row', 'hud-charted-row', 'hud-trader-row', 'hud-online-row'];
+                function el(id) { return document.getElementById(id); }
+                function holding(id) { var h = held[id]; for (var k in h) if (h[k]) return true; return false; }
+                // The line over where-you-are goes with it.
+                function tidy() {
+                    var any = WHERE.some(function (id) { var e = el(id); return e && e.classList.contains('up') && e.offsetParent !== null; });
+                    el('hud-sep').classList.toggle('up', any);
+                }
+                function set(id, on) {
+                    var e = el(id);
+                    if (e && e.classList.contains('up') !== on) { e.classList.toggle('up', on); tidy(); }
+                }
+                function peek(id, ms) {
+                    clearTimeout(timers[id]);
+                    set(id, true);
+                    timers[id] = setTimeout(function () { timers[id] = null; if (!holding(id)) set(id, false); }, ms || 3000);
+                }
+                function hold(id, on, linger, why) {
+                    why = why || 'on';
+                    var h = held[id] || (held[id] = {});
+                    if (!!h[why] === !!on) return;
+                    h[why] = !!on;
+                    if (on) { clearTimeout(timers[id]); timers[id] = null; set(id, true); }
+                    else if (!holding(id)) peek(id, linger || 1500);
+                }
+                return { peek: peek, hold: hold, tidy: tidy };
+            })();
+            // Where you are: on the way in, and when it changes.
+            function arrive(ms) {
+                ['hud-world-row', 'hud-kind-row', 'hud-system-row', 'hud-charted-row', 'hud-trader-row'].forEach(function (id) { hudPeek.peek(id, ms || 6000); });
+            }
+            window.hudArrive = arrive;
+            // The key list: up for your first five minutes of play (on this
+            // browser), then H shows it and hides it again.
+            var KEYS_FOR = 300, keysSeen = 0, keysAt = 0, keysAsked = false;
+            try { keysSeen = +localStorage.getItem('visitor:keys-seen') || 0; } catch (e) {}
+            function titleUp() { var t = document.getElementById('title'); return !!t && t.classList.contains('open'); }
+            function keysTick() {
+                var t = performance.now(), dt = keysAt ? (t - keysAt) / 1000 : 0;
+                keysAt = t;
+                if (keysSeen < KEYS_FOR && dt > 0 && dt < 1 && !titleUp()) {
+                    var was = keysSeen;
+                    keysSeen += dt;
+                    if (Math.floor(keysSeen / 5) !== Math.floor(was / 5) || keysSeen >= KEYS_FOR) {
+                        try { localStorage.setItem('visitor:keys-seen', String(Math.round(keysSeen))); } catch (e) {}
+                    }
+                    if (keysSeen >= KEYS_FOR && !keysAsked && window.showNotice) window.showNotice('Press H to toggle the key menu');
+                }
+                hudPeek.hold('hud-keys', keysSeen < KEYS_FOR, 800, 'new');
+            }
+            document.addEventListener('keydown', function (e) {
+                if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.key !== 'h' && e.key !== 'H') || titleUp()) return;
+                var a = document.activeElement;
+                if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
+                // Up (still new, or asked for): away for good, until asked again.
+                var up = keysAsked || keysSeen < KEYS_FOR;
+                if (up && keysSeen < KEYS_FOR) {
+                    keysSeen = KEYS_FOR;
+                    try { localStorage.setItem('visitor:keys-seen', String(KEYS_FOR)); } catch (e) {}
+                    hudPeek.hold('hud-keys', false, 1, 'new');
+                }
+                keysAsked = !up;
+                hudPeek.hold('hud-keys', keysAsked, 300, 'help');
+            });
             function cache() {
                 fuelEl = document.getElementById('hud-fuel');
                 fuelFill = document.getElementById('hud-fuel-fill');
@@ -1592,7 +1690,14 @@
                 }
             }
             // "Where am I": the world the ship answers to, plus chart progress.
+            var navWas = null;
             window.updateNav = function (world, kind, system, found, total, seed) {
+                // Up for a while when you get somewhere, a world is charted, or the game starts.
+                if (!navWas || navWas.system !== system) arrive();
+                else if (navWas.world !== world || navWas.found !== found) {
+                    ['hud-world-row', 'hud-kind-row', 'hud-charted-row'].forEach(function (id) { hudPeek.peek(id, 6000); });
+                }
+                navWas = { world: world, system: system, found: found };
                 document.getElementById('hud-world').textContent = world;
                 document.getElementById('hud-kind').textContent = kind || '\u2014';
                 document.getElementById('hud-system').textContent = system;
@@ -1999,8 +2104,9 @@
             var COIN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0.5 L1.2 6 L6 11.5 Z" fill="#1f8580"/>' +
                        '<path d="M6 0.5 L10.8 6 L6 11.5 Z" fill="#4ddbcc"/></svg>';
             function cr(n) { return '<span class="cr">' + COIN + n + '</span>'; }
-            var credits = 0;
+            var credits = null;
             window.setCredits = function (n) {
+                if (n !== credits) hudPeek.peek('hud-credits-row', 3500);
                 credits = n;
                 document.getElementById('hud-credits').innerHTML = COIN + n;
                 document.getElementById('inv-credits').innerHTML = COIN + n;
@@ -2573,15 +2679,40 @@
             };
 
             // ---- The objective line, the suit, the pack, the hold ------------
+            // A new goal says itself in full, then sits back to one dim line
+            // (and speaks up again each time you land).
+            var objQuiet = null;
+            window.objectiveLoud = function () {
+                var el = document.getElementById('hud-obj');
+                el.classList.remove('quiet');
+                clearTimeout(objQuiet);
+                objQuiet = setTimeout(function () { el.classList.add('quiet'); }, 15000);
+            };
             window.setObjective = function (text) {
                 var el = document.getElementById('hud-obj');
                 el.style.display = text ? 'block' : 'none';
                 document.getElementById('hud-obj-text').textContent = text;
+                if (text) window.objectiveLoud();
             };
             var HAZARDS = ['Breathable', 'No air', 'Cold', 'Heat', 'Toxic air'];
             // carbon: all you have, the hold's too (fuel in reserve); packCarbon: what is on you (air).
             var tank = { fuel: 0, max: 0, state: 0 };       // (from updateHUD, for the fuel gauge's button)
+            var packWas = null, holdWas = null;
             window.updateGame = function (suit, left, hazard, onFoot, packN, packMax, holdN, holdMax, cows, cowMax, warp, jet, dry, carbon, packCarbon) {
+                // The pack and the hold: up a moment when they change, and
+                // while they are nearly full.
+                var holdNow = holdN + '/' + holdMax + '/' + cows + '/' + cowMax;
+                if (holdWas !== null && holdNow !== holdWas) hudPeek.peek('hud-hold-row', 3000);
+                holdWas = holdNow;
+                hudPeek.hold('hud-hold-row', holdN >= holdMax * 0.8, 2500, 'full');
+                var packNow = onFoot ? packN + '/' + packMax : null;
+                if (packNow !== null && packWas !== null && packNow !== packWas) hudPeek.peek('hud-pack-row', 2500);
+                packWas = packNow;
+                hudPeek.hold('hud-pack-row', !!onFoot && packN >= packMax * 0.8, 2500, 'full');
+                // The jetpack while it burns or fills; the flight numbers while warping.
+                hudPeek.hold('hud-jet-row', !!onFoot && jet < 0.995, 1200, 'use');
+                hudPeek.hold('hud-alt-row', warp > 1, 1500, 'warp');
+                hudPeek.hold('hud-vel-row', warp > 1, 1500, 'warp');
                 document.getElementById('hud-hold').textContent = holdN + '/' + holdMax + '  ·  cows ' + cows + '/' + cowMax;
                 var foot = document.getElementById('hud-foot');
                 foot.style.display = onFoot ? 'block' : 'none';
@@ -2616,6 +2747,8 @@
                 var cb = document.getElementById('hud-carbon');
                 cb.textContent = carbon > 0 ? carbon + '  \u2192 ' + Math.round(carbon * (window.DBG.fuelPerCarbon || 8)) + ' fuel' : 'none';
                 cb.style.color = carbon > 0 ? '' : '#8a96a3';
+                // (Only when you have some: then F makes fuel of it.)
+                document.getElementById('hud-carbon-row').style.display = carbon > 0 ? '' : 'none';
             };
             var dryTank = false;
             // A press on a meter holds F for as long as it lasts (at least
@@ -2719,8 +2852,12 @@
             // (negative = to the left).
             window.setTraderHint = function (along, show, closed) {
                 document.getElementById('hud-trader-row').style.display = show ? 'flex' : 'none';
-                if (!show) return;
                 var dist = Math.abs(along);
+                // Up when the post is near (about ten seconds' walk), and your
+                // credits while you stand at it.
+                hudPeek.hold('hud-trader-row', !!show && dist < 1500, 2000, 'near');
+                hudPeek.hold('hud-credits-row', !!show && dist < 85, 2000, 'post');
+                if (!show) return;
                 var txt = dist < 1000 ? String(Math.round(dist / 10) * 10) : (dist / 1000).toFixed(1) + 'k';
                 // Shut for the night: said, and dimmed.
                 var el = document.getElementById('hud-trader');
@@ -2728,13 +2865,17 @@
                 el.style.opacity = closed ? 0.55 : 1;
             };
 
-            // HUD: the nearest room of yours on this world, the same way.
-            window.setHomeHint = function (along, show, inside) {
-                document.getElementById('hud-home-row').style.display = show ? 'flex' : 'none';
-                if (!show) return;
+            // The nearest room of yours on this world, the same way: a tag at
+            // the edge of the screen it is past, only while it is off the screen.
+            window.setHomeHint = function (along, show, inside, onScreen) {
+                var el = document.getElementById('home-edge');
+                var out = !!show && !inside && !onScreen;
+                el.style.display = out ? 'block' : 'none';
+                if (!out) return;
                 var dist = Math.abs(along);
                 var txt = dist < 1000 ? String(Math.round(dist / 10) * 10) : (dist / 1000).toFixed(1) + 'k';
-                document.getElementById('hud-home').textContent = inside ? 'here' : (along < 0 ? '\u25c2 ' + txt : txt + ' \u25b8');
+                el.className = along < 0 ? 'left' : 'right';
+                el.innerHTML = along < 0 ? '<b>\u25c2</b> Your module ' + txt : 'Your module ' + txt + ' <b>\u25b8</b>';
             };
 
             // ---- Rooms: who built what ------------------------------------------
@@ -2946,6 +3087,7 @@
             // state: 0 = playing, 1 = landed, 2 = crashed  spacewalking: 0/1
             window.updateHUD = function (fuel, maxFuel, altitude, velocity, state, cargo, maxCargo, score, spacewalking) {
                 if (!fuelEl) cache();
+                keysTick();
                 var enteredSpacewalk = !!spacewalking && !wasSpacewalking;
                 // The on-foot help: it shows each time you step out, until you
                 // close it yourself (then not again this session), and goes by
@@ -2961,7 +3103,12 @@
                 document.getElementById('canvas').style.cursor = spacewalking ? 'crosshair' : 'default';
                 // The HUD keeps to what you are doing: flying, parked, or out on foot.
                 var mode = spacewalking ? 'foot' : (state === 0 ? 'fly' : 'land');
-                if (mode !== hudMode) { hudMode = mode; document.getElementById('hud').dataset.mode = mode; }
+                if (mode !== hudMode) {
+                    if (mode === 'land' && hudMode === 'fly') { arrive(); if (window.objectiveLoud) window.objectiveLoud(); }
+                    hudMode = mode;
+                    document.getElementById('hud').dataset.mode = mode;
+                    hudPeek.tidy();
+                }
 
                 tank.fuel = fuel; tank.max = maxFuel; tank.state = state;
                 var f = Math.max(0, Math.round(fuel));
@@ -2974,6 +3121,9 @@
                     frac > 0.5 ? '#50c878' : frac > 0.2 ? '#e6a23c' : '#e05a4a';
                 altEl.textContent = Math.round(altitude);
                 velEl.textContent = velocity.toFixed(1);
+                // The flight numbers matter coming down to the ground.
+                hudPeek.hold('hud-alt-row', altitude < 2500, 1500, 'low');
+                hudPeek.hold('hud-vel-row', altitude < 2500, 1500, 'low');
 
                 var onPad = document.body.classList.contains('touch');     // (the touch pad: its buttons, not keys)
                 if (state === 1) {
@@ -3030,7 +3180,7 @@
             var names = {}, hues = {}, roster = [], myPlanet = -1;
             // A player's colour, as the server handed it out (roster).
             function hueOf(id) { return typeof hues[id] === 'number' ? hues[id] : Math.round(id * 137.5) % 360; }
-            var queue = [], queueTimer = null, lastState = null, lastPlanet = -1, lastSent = 0, logsLeft = 0;
+            var queue = [], queueTimer = null, lastState = null, lastPlanet = -1, lastSent = 0, logsLeft = 0, lastFoes = false;
             // The state's position fields (see Net::sendState in main.cpp).
             var POS = {}; [1, 2, 8, 9, 17, 18, 24, 25].forEach(function (k) { POS[k] = 1; });
             function now() { return performance.now(); }
@@ -3072,8 +3222,11 @@
                 if (!ready) { row.style.display = 'none'; return; }
                 row.style.display = 'flex';
                 var here = roster.filter(function (r) { return r.id !== myId && r.p === myPlanet; }).length;
-                document.getElementById('hud-online').textContent =
-                    roster.length + (roster.length === 1 ? ' player' : ' players') + (here ? ' \u00b7 ' + here + ' here' : '');
+                var said = roster.length + (roster.length === 1 ? ' player' : ' players') + (here ? ' \u00b7 ' + here + ' here' : '');
+                var el = document.getElementById('hud-online');
+                // Up a while when someone comes or goes.
+                if (el.textContent !== said) window.hudPeek.peek('hud-online-row', 5000);
+                el.textContent = said;
             }
             var api = {
                 online: function () { return ready; },
@@ -3155,10 +3308,17 @@
                             }
                             break;
                         }
-                        case 's':
+                        case 's': {
                             for (var k = 0; k < m.d.length; k++) M._netPeerSet(k, +m.d[k] || 0);
-                            M._netPeerCommit(m.id, m.p | 0, hueOf(m.id));
+                            // Their creatures (Net::Foe in main.cpp), and their cuts on mine.
+                            var e = Array.isArray(m.e) ? m.e : [];
+                            for (var q = 0; q < e.length; q++) M._netFoeSet(q, +e[q] || 0);
+                            M._netPeerCommit(m.id, m.p | 0, hueOf(m.id), e.length);
+                            var h = Array.isArray(m.h) ? m.h : [];
+                            for (var x = 0; x + 3 < h.length; x += 4)
+                                if ((h[x] | 0) === myId) M._netHit(m.id, h[x + 1] | 0, +h[x + 2] || 0, +h[x + 3] || 0);
                             break;
+                        }
                         case 'op':
                             if (m.id !== myId) op(m.o);
                             break;
@@ -3179,19 +3339,25 @@
                         }
                     };
                 },
-                sendState: function (planet, d) {
+                // d: my state; e: my creatures, if anyone else is here to see
+                // them; h: my cuts on theirs (main.cpp, Net::sendState).
+                sendState: function (planet, d, e, h) {
                     if (!ready || ws.readyState !== 1) return;
                     myPlanet = planet;
                     for (var i = 0; i < d.length; i++) d[i] = Math.round(d[i] * 100) / 100;
+                    e = e || []; h = h || [];
                     // Unchanged: every number as last sent, the positions to within
                     // half a unit (a parked ship creeps by hundredths as it rides
-                    // its world).
-                    var same = lastState && planet === lastPlanet && d.length === lastState.length;
+                    // its world), and no creatures then or now.
+                    var same = lastState && planet === lastPlanet && d.length === lastState.length &&
+                               !e.length && !lastFoes && !h.length;
                     for (var k = 0; same && k < d.length; k++)
                         same = POS[k] ? Math.abs(d[k] - lastState[k]) < 0.5 : d[k] === lastState[k];
                     if (same && !queue.length && now() - lastSent < 1000) return;
-                    lastState = d.slice(); lastPlanet = planet; lastSent = now();
+                    lastState = d.slice(); lastPlanet = planet; lastSent = now(); lastFoes = e.length > 0;
                     var m = { t: 's', p: planet, d: d };
+                    if (e.length) m.e = e.map(function (v) { return Math.round(v * 100) / 100; });
+                    if (h.length) m.h = h.map(function (v) { return Math.round(v * 1000) / 1000; });
                     if (queue.length) { m.o = queue; queue = []; clearTimeout(queueTimer); queueTimer = null; }
                     ws.send(JSON.stringify(m));
                 },

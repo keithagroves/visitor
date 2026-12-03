@@ -119,11 +119,14 @@ struct Canvas {
 enum Part : unsigned char { Whole, Stem, Crown };
 
 // Grow one plant of a species. `size` is its height, `phase` what makes it
-// this plant and not its neighbour, `time` the animation clock, and `px` the
-// size of a pixel in the plant's units (detail too small to see is left out).
-// `wind` is how hard it blows across the plant, -1 .. 1 (+ = toward +x): it
-// leans that way and moves more.
-void draw(const Species& s, float size, float phase, float time, float px, Canvas& out, Part part = Whole,
+// this plant and not its neighbour, `clock` where its movement in the air
+// has got to (radians: NearField::Frame::sway, which runs on faster in a
+// gust and wraps at SWAY_WRAP), and `px` the size of a pixel in the plant's
+// units (detail too small to see is left out). `wind` is how hard it blows
+// across the plant, -1 .. 1 (+ = toward +x): it leans that way and moves
+// more.
+constexpr float SWAY_WRAP = 16.0f * 3.14159265358979f;   // (a whole number of turns at every pace: see draw)
+void draw(const Species& s, float size, float phase, float clock, float px, Canvas& out, Part part = Whole,
           float wind = 0.0f);
 
 }  // namespace Flora

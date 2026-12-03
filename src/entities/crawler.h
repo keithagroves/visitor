@@ -77,6 +77,7 @@ public:
     bool  bitten = false;       // this pounce has already bitten
     int   swingHit = -1;        // the last sword swing that hit it (one hit per swing)
     unsigned int seed = 1;
+    int   netId = 0;            // which of its owner's it is, online (main.cpp, Net: foes)
 
 private:
     void physics(const Planet& p, float timeScale, bool friction);

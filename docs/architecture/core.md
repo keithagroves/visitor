@@ -187,7 +187,19 @@ flowchart TD
   `netPeerCommit`'s hue). Fields nobody draws are sent as 0 (the
   astronaut while aboard, idle animation counters), and the page skips a
   state that has not changed except once a second, so a player standing
-  still costs one message a second. **World changes** go to everyone in the
+  still costs one message a second. **Creatures** (crawlers, bats,
+  serpents) belong to the player whose game brought them out: that game
+  moves them, has each hunt the nearest player it can (`gatherQuarry`:
+  on foot / underground / in the water, from `d[26]`, `d[27]`), and while
+  anyone else is at the world sends them with its state (`e`, `Net::FOE`
+  numbers each). The others keep copies (`Net::foes`, `takeFoes` /
+  `updateFoes`, drawn in `drawEnemies`); a cut of mine on one shows at once,
+  pays me, and goes to its owner with my next state (`h`, `netHit`); a bite
+  of one lands on me when what I see of it reaches me. Theirs count against
+  my crawler cap, a roost has one bat (the lower id's), and no serpent of
+  mine comes while one of theirs is about. Neither server logs them. The
+  state also carries the blade (`d[28..35]`), and each swing of theirs is
+  played out in full here. **World changes** go to everyone in the
   system and into the server's ordered log, which a joiner replays
   (`netOp`): every bite dug (`Planet::digHook`, so even a mined clump's
   pocket goes), a plant cut, a cave formation mined (queued until that
@@ -303,6 +315,28 @@ flowchart TD
   star and the other worlds at their true directions, rising and setting
   behind the terrain), and the screen-anchored **foreground band**
   (`drawForeground`).
+- **Rain and snow** — `fallAt(planet, angle)` says how hard it is coming
+  down at a place (three waves round the world added up and cut at a
+  level, `frontLevel`, that leaves the world's share of it under a front:
+  `worldWet`), and `snowsAt` what falls there (snow on an ice world and
+  wherever the ground is in the snow-cap band). Both are pure functions of
+  the world, the place and the clock (`worldFrames`), so nothing is sent
+  online. Nothing is stored either: `drawWeather` rules the ground into
+  lanes (`WX_LANE`), gives each a train of drops one behind the other, and
+  works out where each drop is from the clock, so the rain is already
+  there wherever the camera goes. It runs twice a frame, for the lanes
+  behind the walking line (before the ship is drawn) and those in front
+  (after the wind). `updateWeather` eases `App::wxFall` / `wxSnow` (what
+  the sky is doing where the view is), which `drawWeatherVeil` (a grey
+  wash over the sky before the bodies are drawn, a lighter one over the
+  whole frame at the end) and `drawCloudsPass` (`u_storm`: the deck over
+  you closes over) follow.
+- **Fish** — `drawFish` (straight after `drawEnemies`) gathers what is in
+  the water with them (me swimming, the ship afloat, other players
+  swimming, sea serpents), hands it to `Fish::draw`
+  ([entities](entities.md)), and turns the surface crossings it reports
+  into spray and rings (`splashDown`, `spawnRipple`). Nothing about them
+  is stored or sent: where each one is follows from `worldFrames`.
 - **Water** — the **water shader** (`kWaterFrag`, `drawWaterPass`) runs up
   to three times a frame. Mode 0, before the body pass: every wet world's
   water as a disc at its sea radius, *behind the crust* — the body pass
@@ -438,8 +472,27 @@ flowchart TD
   it), altitude, velocity, time warp, the hold;
   **land** (in the ship, on the ground) — the same without the flight
   numbers; **foot** — the suit, the jetpack, the pack and the hand tool
-  instead of the ship's readouts, and no system / chart lines. Credits, the
-  world, the trader pointer and the objective always show. The status word
+  instead of the ship's readouts, and no system / chart lines. Within a
+  mode the HUD keeps quiet (2026-12-02): only the suit (on foot) and the
+  fuel (aboard) always show. The rest are `.peek` rows that
+  `window.hudPeek` raises (`peek(id, ms)`: for a while; `hold(id, on,
+  linger, why)`: while a reason holds them) and lets go again. They come
+  up as follows:
+    - the jetpack while it burns or fills;
+    - the pack and the hold when they change or are 80% full;
+    - credits when they change and while you stand at a post;
+    - the trader within 1500 of a post;
+    - altitude and velocity below 2500 or while warping;
+    - the carbon aboard only when there is some;
+    - the world, type, system and chart for 6 s on arriving, on landing and
+      when one is charted;
+    - who is online when that changes;
+    - the key list for your first five minutes of play
+      (`visitor:keys-seen`), then by H.
+  The objective says itself in full for 15 s, then sits back to two dim
+  lines (and speaks up again on landing). Your nearest module is no HUD row
+  but a tag at the screen edge it is past (`#home-edge`), only while it is
+  off the screen (`setHomeHint`'s fourth argument). The status word
   (FLYING / LANDED / WALKING...) is still written to `#hud-status` for the
   capture rig and tests, but its row is hidden: the message in the middle
   of the screen says it.
@@ -462,7 +515,17 @@ flowchart TD
   returns the angle of the nearest shore to the player (`into` world units
   on into the water, negative = back onto the land; -1000 on a dry world)
   and `Module._debugParkAt(angle)` sets the ship down parked there — on the
-  ground, or afloat. `GAME_DUMP` has `sea`, `seaAlt` (the player's height
+  ground, or afloat. `Module._debugFall(angle)` is how hard rain or snow is coming
+  down at an angle round the world you are at (0..1, + 2 where it is
+  snow), and `GAME_DUMP.weather` is `[fall, snow, drops drawn]` where the
+  view is. `Module._debugFindFish(big)` is the angle where the nearest
+  school of fish lives (1 = the nearest big one; -1000 if the world has
+  none), and `GAME_DUMP.fish` is `[fish drawn, how many of them in the
+  air, how near the nearest is to the first thing they keep clear of (me
+  swimming, else the ship afloat, else another swimmer or a serpent; -1
+  with none)]`. `GAME_DUMP.sway` is `[the plants' clock, how fast it is
+  running]` (radians, radians a second: `updateSway`, which a gust runs
+  on faster; what grass and plants move by, instead of the frame clock). `GAME_DUMP` has `sea`, `seaAlt` (the player's height
   above the water level), `wet` (how deep in water they are) and
   `overWater`. `Module._debugUpgrade(level)` sets every upgrade to that
   level (9 = the whole ladder, star drive included) and

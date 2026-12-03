@@ -278,9 +278,10 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
             bool plant = h.kind == Planet::Harvestable::Grass;
             float grown = smooth(0.0f, 1.0f, h.grow);
             float S = h.size * grown * (1.0f - 0.25f * heat);
-            // (Grass leans downwind and shivers in a gust, as the plants do.)
+            // (Grass leans downwind and shivers in a gust, as the plants do:
+            // on the plants' clock, never the frame clock times the wind.)
             float blow = fabsf(f.wind);
-            float sway = plant ? sinf(f.time * (0.6f + 1.3f * blow) + h.phase) * (1.0f + 1.2f * blow) + f.wind * 2.4f : 0.0f;
+            float sway = plant ? sinf(f.sway + h.phase) * (1.0f + 1.2f * blow) + f.wind * 2.4f : 0.0f;
             // Under the beam it shudders.
             float shake = heat > 0.0f ? sinf(f.time * 9.0f + h.phase * 3.0f) * heat * 1.2f : 0.0f;
 
@@ -312,7 +313,7 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
                 PlantCanvas canvas(r, f.strength);
                 for (int t = 0; t < Flora::TONES; t++) canvas.tones[t] = tone(rgb(speciesTones[h.species][t]));
                 Flora::Part part = s->tall && h.depth >= 0.0f ? (front ? Flora::Stem : Flora::Crown) : Flora::Whole;
-                Flora::draw(*s, S, h.phase, f.time, f.px / scale(h.depth), canvas, part, f.wind);
+                Flora::draw(*s, S, h.phase, f.sway, f.px / scale(h.depth), canvas, part, f.wind);
                 break;
             }
             case Planet::Harvestable::Crystal: {

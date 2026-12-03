@@ -174,7 +174,9 @@ not how well you fly.
 
 **14. An objective line, not a quest system.** One line on the HUD that
 always says the next rung ("Sell something at the trading post", "Bring
-back moon crystal"). No dialogue trees, no quest log, no story.
+back moon crystal"). No dialogue trees, no quest log, no story. (Since
+2026-12-02 it shows in full when it changes and on landing, then dims to a
+smaller line: the HUD keeps to the suit and what the moment needs.)
 
 **15. No building in the first version; combat is two creatures and one
 weapon.** You place nothing in the world. (*Revised 2026-11-30:* you can now
@@ -299,14 +301,82 @@ seconds, went 409,000 units, 4 degrees off its heading, and came out at 40
   volcanic, temperate, and a jungle least; an exotic world anything; a
   moon none. You see it as thin pale strokes in the air near the ground,
   each drawing itself downwind, some curling once round into a loop, and
-  in the grass and the plants, which lean with it and shiver in a gust.
-  It is off the shared clock: online, everyone sees the same gust. It
-  moves nothing else yet (not the ship, not smoke).
+  in the grass and the plants, which lean with it and move further and
+  faster in a gust: grass and low plants once every 3.5 s in still air,
+  down to once every 1.6 s in the hardest gust on the windiest world; a
+  tree at about half that pace, so it sways where the grass shivers.
+  (The user, 2026-12-02: "some of the trees shake a little too fast in
+  the wind." They did, and worse the longer a game had run: the speed of
+  the movement was the frame clock times the wind's strength, so every
+  change in the wind jumped every plant. They move by a clock of their
+  own now, which a gust runs on faster.)
+  It is off the shared clock: online, everyone sees the same gust. Rain
+  slants with it and snow is carried by it (below); it moves nothing
+  else yet (not the ship, not smoke).
 - **Stand still and the camera eases back.** On foot, after four seconds
   without moving, firing or cutting, it pulls out slowly to 0.6 of the
   usual zoom (most of it over the next ten seconds) to show more of the
   place, and comes back in under a second when you move. Not while
   trading or on the map. (`idleAfter`, `idleZoom`.)
+
+## Rain and snow
+
+(The user, 2026-12-02: "Let's add rain and snow".)
+
+- **A world with air has weather.** Rain or snow comes in fronts: bands
+  some 22,000 units from one to the next that travel downwind round the
+  world at about 55 units a second. At any one place that is a couple of
+  minutes of it, then a break of about five (now and then a far longer
+  one), and no two spells alike: some only spit, most pour. How much of a
+  world is under a front at a time goes with the kind of world: a jungle
+  about half, an ice world a third, a temperate one a quarter, a desert
+  one part in twenty-five; an exotic world anything up to half, and one
+  in three of them never; a volcanic world and a moon never.
+- **Snow falls where the ground is snow.** On an ice world that is
+  everywhere. On any other world whose peaks are capped with snow it is
+  up in the cap: climb a mountain in the rain and it turns to snow at the
+  snow line. Everywhere else it is rain.
+- **It is something to see, and nothing more yet.** Drops and flakes fall
+  behind you and in front of you and land on the ground you stand on;
+  rain splashes there and rings the water; the wind slants the rain and
+  carries the snow; the sky and the far ranges go grey and the light goes
+  dull. Nothing gets wet, cold or slippery: the suit, the ship, what
+  grows and what comes out at night are all as they were. None of it
+  falls underground, or inside a module you are standing in.
+- **It is off the shared clock**, like the wind: online, everyone at a
+  place is under the same sky, down to the same drop.
+- (`weather`: how much of each world is under it. `weatherNow` and
+  `weatherKind` pin it where you are, for looking at it.)
+
+## Fish
+
+(The user, 2026-12-02: "Let's add fish in that water bodies." The rest of
+this section is my call.)
+
+- **Water has fish in it.** Any pond, lake or sea 24 units deep or more
+  can have a school: three to eight small ones (a hand long, 8 to 18
+  units) that swim back and forth along their stretch of water one behind
+  the other, rising and sinking as they go, turning back where it shoals.
+  About six stretches in ten (of 260 units each) have one. Water 70 deep
+  or more has the odd big one as well (about three times the length, a
+  darker back), alone and lower down, about one stretch in five.
+- **Every world has its own kind.** Its length, how deep its body is, its
+  tail (forked or not), its back fin, a band behind the head or none, and
+  its colour all come from the world's seed; the colour is taken from the
+  far side of the wheel from that world's water, so it shows.
+- **They keep clear** of a swimmer, of a ship afloat and of a sea
+  serpent: in deep water a gap opens round you as you swim through them.
+  In water too shallow to go over or under you, they hang back, and one
+  whose way takes it past darts by.
+- **Now and then one leaps**: a small one swims up, clears the surface in
+  an arc once or twice its own length high, and drops back in, with a
+  splash and a ring each way. About one fish in twelve every eleven seconds, and only
+  where there is water to come down in.
+- **They are scenery.** Nothing eats them, nothing catches them, and they
+  are worth nothing, yet. They are off the shared clock like the rain:
+  online, everyone at a pond sees the same fish in the same places, and
+  nothing is sent.
+- (`fish`: how many schools, 0 for none. src/entities/fish.h.)
 
 ## Night (and the caves)
 
@@ -673,7 +743,8 @@ credits gone); one store a world, not one a module; the sixty pounces and the
 mending; that only your own crawlers, while you are in it, damage your
 module (so a stranger sheltering there cannot get it torn down, and it is
 safe while you are away); that the ship does not land on or collide with
-modules; a "Your module" readout on the HUD.
+modules; a "Your module" readout on the HUD (since 2026-12-02 a tag at the
+edge of the screen, only while the module is off it).
 
 Known limits of this first version: that only the owner may take a module
 down is each player's game's rule, not the server's (as with digging,

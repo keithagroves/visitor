@@ -28,6 +28,7 @@
 #include "../entities/crawler.h"
 #include "../entities/bat.h"
 #include "../entities/serpent.h"
+#include "../entities/fish.h"
 #include "../input/input.h"
 #include "debug.h"
 #include "../graphics/shader.h"
@@ -325,6 +326,9 @@ uniform sampler2D u_terrainTex; // terrain radius per angle (one row per planet)
 uniform float u_cover[MAX_PLANETS];
 uniform vec3 u_cloudLit[MAX_PLANETS];
 uniform vec3 u_cloudDark[MAX_PLANETS];
+// Rain or snow over the viewer (0 = none): the deck there closes over, whatever
+// the weather field below says.
+uniform float u_storm[MAX_PLANETS];
 out vec4 fragColor;
 )" LIGHT_GLSL R"(
 
@@ -418,7 +422,7 @@ void main() {
     // the average; the weather term pushes local coverage above/below it.
     float weather = fbm(local * 0.00011 + vec2(u_time * CLOUD_DRIFT * 0.18, 7.3));
     weather = smoothstep(0.30, 0.72, weather);
-    float localCoverage = clamp(u_coverage * u_cover[i] * (0.25 + 1.6 * weather), 0.0, 1.0);
+    float localCoverage = clamp(u_coverage * (u_cover[i] * (0.25 + 1.6 * weather) + u_storm[i]), 0.0, 1.0);
     // Coverage peaks in the mid cloud band and thins toward BOTH the surface and
     // the top of the band, so clouds don't pile up on the ground or up high.
     // u_falloff sets how strongly the two edges thin out.
@@ -1456,8 +1460,9 @@ struct App {
     // Night crawlers (the hostile creatures that come out after dark), the
     // cave bats (in the natural caves, day or night) and the blade you
     // fight them with. They belong to one world (crawlerPlanet) and are
-    // dropped when you leave it. They are this player's own: other players do
-    // not see them (not shared online).
+    // dropped when you leave it. These are the ones this player's game
+    // brought out; online they are sent to the others at the world, who see
+    // them, can cut them and can be bitten by them (Net: foes).
     std::vector<Crawler> crawlers;
     std::vector<Bat> bats;
     // Sea serpents (serpent.h): one comes for whoever swims in deep water.
@@ -1485,6 +1490,15 @@ struct App {
     static constexpr int MAX_WIND = 28;
     WindStroke wind[MAX_WIND];
     float windOwed = 0.0f;          // strokes due (a fraction builds up)
+    double swayClock = 0.0;         // where the plants' movement in the air has got to (radians; see updateSway)
+    float swayRate = 0.0f;          // ...and how fast it is running now (radians a second)
+    // Rain and snow where the view is (updateWeather): how hard it is coming
+    // down there and how much of it is snow, both eased, for the sky's sake.
+    float wxFall = 0.0f, wxSnow = 0.0f;
+    int wxPlanet = -1;              // the world those are for
+    int wxDrawn = 0;                // drops and flakes drawn this frame (debugDump)
+    int fishSeen = 0, fishAir = 0;  // fish drawn this frame, and how many of them were out of the water (debugDump)
+    float fishNear = -1.0f;         // ...and how near the nearest is to the first thing they keep clear of (-1: none)
     float idleFor = 0.0f;           // seconds stood still on foot (the camera eases back: updateView)
     float idleZoom = 1.0f;          // ...and how far back it has eased (x the usual zoom)
     bool beyondSystem = false;      // the ship is out past the last world (said once each time it goes: updateBeyond)
@@ -1731,6 +1745,60 @@ static void closeTrade();   // defined with the trading code
 namespace Net {
 void op(int kind, double a, double b = 0, double c = 0, double d = 0, double e = 0);
 void ops(const double* v, int n);       // ...one with more to say: kind first, then the rest
+
+// A player's state, as floats (see sendState for the layout).
+constexpr int STATE = 36;
+// The other players (filled from what the page hands over: netPeerCommit).
+struct Peer {
+    int id = -1;
+    int planet = -1;
+    float d[STATE] = {0};
+    double seen = 0;          // when the last state came (seconds)
+    Vec2 ship, astro;         // shown, planet-local (eased toward the state)
+    bool placed = false;
+    Lander lander;
+    Astronaut walker;
+    int swingSeen = 0;        // the last of their swings (d[29]) begun here
+};
+std::vector<Peer> peers;
+
+// FOES: the crawlers, bats and serpents of the others. Each creature
+// belongs to the player whose game brought it out (its OWNER): that game
+// moves it, has it hunt whoever of the players there is nearest, and sends
+// it with its state (sendState, `e`). Here a copy is drawn where it was said
+// to be; a cut of mine on it goes back to its owner (`h`, netHit) and is
+// shown here at once; a bite of its lands on me when what I see of it
+// reaches me. Sent per creature (FOE numbers): kind + 4 x its netId, state,
+// seconds in it, x, y, vx, vy (planet-local), facing, one more (a crawler's
+// size, a bat's roost, a serpent's turn), flash, hits left, seed.
+constexpr int FOE = 12;
+constexpr int MAX_FOES = 24;              // most sent at once
+enum FoeKind { CRAWLER = 0, BAT = 1, SERPENT = 2 };
+struct Foe {
+    int owner = -1, key = 0, kind = 0, planet = -1;
+    Crawler c;                // the one of its kind is used
+    Bat b;
+    Serpent s;
+    Vec2 at, vel;             // as last sent
+    double seen = 0;          // when (seconds)
+    bool placed = false;
+    bool fresh = false;       // in its owner's latest list
+    bool orphan = false;      // gone from its owner's list: shown leaving, then dropped
+    float hold = 0.0f;        // seconds my own cut of it stands over what is sent
+    bool bitMe = false;       // its attack under way has bitten me
+    int swingHit = -1;        // the last swing of mine that hit it
+    int state() const { return kind == CRAWLER ? (int)c.state : kind == BAT ? (int)b.state : (int)s.state; }
+    Vec2 pos() const { return kind == CRAWLER ? c.local : kind == BAT ? b.local : s.local; }
+};
+std::vector<Foe> foes;
+float foeIn[MAX_FOES * FOE];
+struct Hit { int owner, key; Vec2 push; };
+std::vector<Hit> hitsOut;                 // my cuts on theirs, to go with the next state
+int foeSerial = 0;                        // numbers mine (netId)
+float sendTimer = 0.0f;
+double nowSec() { return emscripten_get_now() / 1000.0; }
+// A player of the others, on foot at the world I am at, and where (planet-local).
+bool hereOnFoot(const Peer& q) { return q.planet == app.dominantIdx && q.placed && q.d[7] > 0.5f; }
 }
 static void tearRoom(Planet& p, int idx, Vec2 at);       // defined with the rooms
 static void climbLadder(float timeScale);
@@ -2305,8 +2373,9 @@ static Vec2 worldToScreen(Vec2 w) {
 // Wind. A world with air has one: it blows one way round the world (which
 // way, and how hard, go with the world) and comes in gusts some hundreds of
 // units long that travel downwind. Grass and plants lean with it
-// (NearField::Frame::wind), and it is drawn: see drawWind. It moves nothing
-// else, yet: not the ship, not smoke. (The user's note, 2026-11-30: "add
+// (NearField::Frame::wind), rain slants with it and snow is carried by it
+// (drawWeather), and it is drawn: see drawWind. It moves nothing else, yet:
+// not the ship, not smoke. (The user's note, 2026-11-30: "add
 // wind and swirls of wind.")
 // ============================================================================
 struct Wind { float strength; float dir; };     // how windy the world is, 0..1; +1 = the way angles grow, -1 = the other
@@ -2334,6 +2403,106 @@ static float gustAt(const Planet& p, float angleDeg) {
     return w.strength * (0.2f + 0.8f * g * g);
 }
 
+// ============================================================================
+// Rain and snow. A world with air and weather has fronts of it: long bands
+// that travel downwind round the world, so at any one place it comes and
+// goes, a couple of minutes of it and then a longer break. How much of a
+// world is under one at a time goes with the kind of world: a jungle most,
+// then ice and temperate, a desert hardly ever, a volcanic world and a moon
+// never. It falls as snow on an ice world, and anywhere the ground it lands
+// on is snow (the caps of the mountains, on a world whose caps are snow); as
+// rain everywhere else. Off the shared clock, like the wind: online,
+// everyone is under the same sky. It is drawn (drawWeather, and the sky
+// closes in: drawWeatherVeil, drawCloudsPass) and does nothing else, yet:
+// nothing gets wet, cold or slippery. (The user, 2026-12-02: "Let's add rain
+// and snow".)
+// ============================================================================
+// The share of a world that is under rain or snow at any moment (0: never).
+static float worldWet(const Planet& p) {
+    if (p.isSun || !p.atmosphere) return 0.0f;
+    //                             temperate desert ice    volcanic jungle exotic barren
+    static const float byKind[7] = {0.24f,   0.04f, 0.34f, 0.0f,    0.48f, 0.0f,  0.0f};
+    int a = p.archetype < 0 || p.archetype > 6 ? 0 : p.archetype;
+    float k = byKind[a];
+    if (a == 5) {                                           // an exotic world: anything, a third of them none
+        float h = (float)(((p.seed * 2246822519u) >> 9) & 0xffffu) / 65535.0f;
+        k = h < 0.33f ? 0.0f : 0.08f + 0.42f * (h - 0.33f) / 0.67f;
+    }
+    k *= gDebug.weather;
+    return k < 0.0f ? 0.0f : (k > 0.9f ? 0.9f : k);
+}
+// Whether anything can fall here at all (the debug panel can pin it on, on
+// any world with air).
+static bool hasWeather(const Planet& p) {
+    if (p.isSun || !p.atmosphere) return false;
+    return gDebug.weatherNow >= 0.0f ? gDebug.weatherNow > 0.0f : worldWet(p) > 0.0f;
+}
+// The fronts are three waves added up (frontWave, -0.62 .. 0.62); it rains
+// where the sum is over a level. This is the level that leaves a given share
+// of a world under it: worked out once, by trying every pairing of the three.
+static float frontLevel(float share) {
+    static std::vector<float> sorted;
+    if (sorted.empty()) {
+        const int n = 30;
+        sorted.reserve(n * n * n);
+        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) for (int k = 0; k < n; k++)
+            sorted.push_back(0.30f * sinf(6.2831853f * (i + 0.5f) / n) + 0.20f * sinf(6.2831853f * (j + 0.5f) / n) +
+                             0.12f * sinf(6.2831853f * (k + 0.5f) / n));
+        std::sort(sorted.begin(), sorted.end());
+    }
+    float at = (1.0f - share) * (float)(sorted.size() - 1);
+    int i = (int)at;
+    if (i < 0) return sorted.front();
+    if (i >= (int)sorted.size() - 1) return sorted.back();
+    return sorted[i] + (sorted[i + 1] - sorted[i]) * (at - (float)i);
+}
+// How hard it is coming down at a place on a world right now, 0..1.
+static float fallAt(const Planet& p, float angleDeg) {
+    if (p.isSun || !p.atmosphere) return 0.0f;
+    if (gDebug.weatherNow >= 0.0f) return gDebug.weatherNow > 1.0f ? 1.0f : gDebug.weatherNow;
+    float wet = worldWet(p);
+    if (wet <= 0.0f) return 0.0f;
+    // Fronts some 22,000 units from one to the next (a whole number of them
+    // round the world, so there is no seam), travelling downwind at ~55
+    // units a second: one is overhead for a couple of minutes. A shorter
+    // wave going slower and a long one going the other way keep any two
+    // from being alike.
+    double R = std::max(1.0f, p.baseRadius), t = app.worldFrames / 60.0;
+    double n1 = std::max(2.0, std::round(R / 3500.0)), n2 = std::round(n1 * 1.7) + 1.0, n3 = std::max(1.0, std::round(n1 * 0.45));
+    double a = (double)angleDeg * DEG2RAD, drift = (double)worldWind(p).dir * t * 55.0 / R;
+    double own = (double)((p.seed * 2654435761u) >> 12 & 0xfffu) * (6.283185307179586 / 4096.0);   // each world its own
+    auto wave = [](double x) { return sinf((float)std::fmod(x, 6.283185307179586)); };
+    float f = 0.30f * wave(n1 * (a - drift) + own) + 0.20f * wave(n2 * (a - drift * 0.55) + own * 2.0 + 2.1) +
+              0.12f * wave(n3 * (a + drift * 0.3) + own * 3.0 + 4.0);
+    float level = frontLevel(wet);
+    return smoothstepf(level, level + 0.20f, f);
+}
+// What comes down at a place: snow where it lands on snow, rain elsewhere.
+// (`ground`: the surface radius there, if the caller has it; < 0 to look it up.)
+static bool snowsAt(const Planet& p, float angleDeg, float ground = -1.0f) {
+    if (gDebug.weatherKind >= 0.0f) return gDebug.weatherKind > 0.5f;
+    if (p.archetype == 2) return true;                      // an ice world: all of it
+    if (!p.look.snowCaps) return false;
+    if (ground < 0.0f) ground = p.surfaceRadius(angleDeg);
+    return p.groundBand(p.center + Vec2(cosd(angleDeg), sind(angleDeg)) * ground) == 4;
+}
+
+// The plants' clock. Grass and plants move in the air all the time and
+// faster in a gust: this clock is what they move by, and it is the gust that
+// runs it on faster. (It was the frame clock times the wind's strength once,
+// which makes every change in the wind a jump in where a plant is, and a
+// bigger one the longer the game has run: ten minutes in, the trees shook.
+// The user, 2026-12-02: "some of the trees shake a little too fast in the
+// wind.") A turn every 3.5 s in still air, down to one every 1.6 s in the
+// hardest gust on the windiest world; a tree goes at about half that
+// (Flora::draw).
+static void updateSway(float dt) {
+    const Planet& p = dominantPlanet();
+    float viewAngle = atan2d(app.view.focusY - p.center.y, app.view.focusX - p.center.x);
+    app.swayRate = 1.8f + 2.1f * gustAt(p, viewAngle);
+    app.swayClock = std::fmod(app.swayClock + (double)app.swayRate * (double)dt, (double)Flora::SWAY_WRAP);
+}
+
 // The slice of the near field that is on screen right now.
 static NearField::Frame nearFrame(float time) {
     const Planet& p = dominantPlanet();
@@ -2342,6 +2511,7 @@ static NearField::Frame nearFrame(float time) {
     float halfDiag = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height);
     f.halfSpanDeg = halfDiag / app.view.scale / (p.baseRadius > 1.0f ? p.baseRadius : 1.0f) * RAD2DEG * 1.15f;
     f.time = time;
+    f.sway = (float)app.swayClock;
     f.toSun = (app.planets[app.sunIdx].center - p.center).normalize();
     f.strength = surfaceDressing();
     f.px = 1.0f / app.view.scale;
@@ -3707,6 +3877,41 @@ static void updateSword(float dt, bool live) {
         struck(q.joint[where], push, killed, SERPENT_CARBON, 1.6f);
         landed = true;
     }
+    // The others' (online): cut here as if they were mine — the hit shows
+    // at once and what it leaves is mine — and the cut goes to the owner's
+    // game, which has the creature itself take it.
+    for (Net::Foe& f : Net::foes) {
+        if (f.planet != app.dominantIdx || f.orphan || !f.placed || f.swingHit == app.swingId) continue;
+        Vec2 push, center;
+        bool killed = false;
+        if (f.kind == Net::CRAWLER) {
+            if (!f.c.hittable() || !reaches(f.c.bodyCenter(), f.c.radius(), push)) continue;
+            center = f.c.bodyCenter();
+            killed = f.c.hit(push);
+            struck(center, push, killed, CRAWLER_CARBON, 1.0f);
+        } else if (f.kind == Net::BAT) {
+            if (!f.b.hittable() || !reaches(f.b.local, f.b.radius(), push)) continue;
+            center = f.b.local;
+            killed = f.b.hit(push);
+            if (killed) app.batGone[app.dominantIdx * 1000000 + f.b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
+            struck(center, push, killed, BAT_CARBON, 0.6f);
+        } else {
+            if (!f.s.hittable()) continue;
+            int where = -1;
+            for (int j : {0, 3, 6})
+                if (where < 0 && reaches(f.s.joint[j], j == 0 ? f.s.radius() : 7.0f, push)) where = j;
+            if (where < 0) continue;
+            center = f.s.joint[where];
+            killed = f.s.hit(push);
+            if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
+            struck(center, push, killed, SERPENT_CARBON, 1.6f);
+        }
+        f.swingHit = app.swingId;
+        f.hold = 0.5f;
+        Net::hitsOut.push_back({f.owner, f.key, push});
+        Net::sendTimer = 0.0f;          // (now, not at the next tenth of a second)
+        landed = true;
+    }
     if (!landed) return;
     // The feel of a hit: the fight stops dead for an instant, and you are
     // pushed back off what you hit — unless you cut down onto it from the
@@ -3744,6 +3949,40 @@ static void takeBite(Vec2 from, float share) {
     }
 }
 
+// Who the creatures of mine may go after, at the world I am at: me (always
+// first), and online the others there on foot. Feet and chest are
+// planet-local (theirs as shown here); `under` = down in a hole or a cave,
+// `swim` = in the water.
+struct Quarry { Vec2 feet, chest; bool onFoot, under, swim; };
+static std::vector<Quarry> gQuarry;
+static void gatherQuarry(const Planet& p, bool underground, bool swimming) {
+    gQuarry.clear();
+    Vec2 me = app.astronaut.pos - p.center;
+    gQuarry.push_back({me, me + me.normalize() * Astronaut::BODY_UP, app.spacewalking, underground, swimming});
+    if (!app.online) return;
+    for (const Net::Peer& q : Net::peers) {
+        if (!Net::hereOnFoot(q)) continue;
+        gQuarry.push_back({q.astro, q.astro + q.astro.normalize() * Astronaut::BODY_UP, true, q.d[26] > 0.5f,
+                           p.sea && q.d[27] > 0.4f});
+    }
+}
+// The nearest to `from` of those `ok` lets it hunt; -1 if there are none.
+template <class Ok> static int nearestQuarry(Vec2 from, Ok ok) {
+    int best = -1;
+    float bestD = 0.0f;
+    for (int i = 0; i < (int)gQuarry.size(); i++) {
+        if (!ok(gQuarry[i])) continue;
+        float d = (gQuarry[i].chest - from).length();
+        if (best < 0 || d < bestD) { best = i; bestD = d; }
+    }
+    return best;
+}
+// The others' creatures (Net::foes) here at the world I am at, still theirs.
+template <class Fn> static void eachFoeHere(Fn fn) {
+    for (Net::Foe& f : Net::foes)
+        if (f.planet == app.dominantIdx && !f.orphan) fn(f);
+}
+
 static float roostHash(unsigned int n) {
     n = (n ^ 61u) ^ (n >> 16);
     n *= 9u;
@@ -3767,6 +4006,18 @@ static void roostBats(const Planet& p, Vec2 me) {
             i++;
         }
     }
+    // Two players down in one cave: a roost has one bat, the lower id's.
+    // Mine goes if theirs is there (at once if it still hangs there).
+    eachFoeHere([&](Net::Foe& f) {
+        if (f.kind != Net::BAT || f.owner > app.netId) return;
+        for (size_t i = 0; i < app.bats.size(); i++) {
+            Bat& b = app.bats[i];
+            if (b.roostId != f.b.roostId) continue;
+            if (b.state == Bat::State::Roosting) { app.bats[i] = app.bats.back(); app.bats.pop_back(); }
+            else b.leave();
+            break;
+        }
+    });
     if (app.bats.size() >= 6) return;
     float share = std::min(1.0f, 0.34f * gDebug.bats);
     for (int i = 0; i < (int)p.caveProps.size() && app.bats.size() < 6; i++) {
@@ -3777,6 +4028,7 @@ static void roostBats(const Planet& p, Vec2 me) {
         if (roostHash(h) >= share) continue;
         bool there = false;
         for (const Bat& b : app.bats) there = there || b.roostId == i;
+        eachFoeHere([&](Net::Foe& f) { there = there || (f.kind == Net::BAT && f.b.roostId == i); });
         if (there) continue;
         auto gone = app.batGone.find(app.dominantIdx * 1000000 + i);
         if (gone != app.batGone.end() && gone->second > now) continue;
@@ -3828,8 +4080,12 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if (sun < NIGHT_SPAWN && !nearPost) {
             float dark = smoothstepf(NIGHT_SPAWN, -0.6f, sun);
             int cap = (int)lroundf(gDebug.crawlers * (2.0f + 2.0f * dark));
+            // (Theirs near me count too: two players together meet as many as one.)
             int alive = 0;
             for (const Crawler& c : app.crawlers) alive += c.alive() ? 1 : 0;
+            eachFoeHere([&](Net::Foe& f) {
+                if (f.kind == Net::CRAWLER && f.c.alive() && (f.c.local - me).length() < 1200.0f) alive++;
+            });
             app.crawlerSpawnIn -= dt;
             if (app.crawlerSpawnIn <= 0.0f && alive < cap) {
                 if (spawnCrawler(p, me) && !app.crawlersMet) {
@@ -3852,7 +4108,12 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     // (In the water: in past the waist. Not "chest under": treading water
     // at the surface, the chest is right at it.)
     bool swimming = app.spacewalking && p.sea && a.wet > 0.4f;
-    if (swimming && gDebug.serpents > 0.0f && app.serpents.empty() && app.worldFrames / 60.0 >= app.serpentBackAt) {
+    bool theirSerpent = false;
+    eachFoeHere([&](Net::Foe& f) {
+        if (f.kind == Net::SERPENT && f.s.alive() && (f.s.local - me).length() < 1500.0f) theirSerpent = true;
+    });
+    if (swimming && gDebug.serpents > 0.0f && app.serpents.empty() && !theirSerpent &&
+        app.worldFrames / 60.0 >= app.serpentBackAt) {
         app.serpentIn -= dt;
         if (app.serpentIn <= 0.0f) {
             if (spawnSerpent(p, me) && !app.serpentsMet) {
@@ -3868,9 +4129,10 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     }
 
     bool engaged = false;           // something is coming for you
+    // Each goes after the nearest player it can (online, that may be another
+    // one: their own game takes the bite, so here it only knows it bit).
+    gatherQuarry(p, underground, swimming);
     Crawler::Senses s;
-    s.player = me;
-    s.hunting = app.spacewalking;
     s.toSun = (sunWorldPos() - p.center).normalize();
     s.speed = gDebug.walkSpeed * 0.85f;          // a little slower than you run
     // In a room nothing can bite you, and the crawlers cannot get in (to
@@ -3881,7 +4143,10 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     Planet::roomsShut = true;
     for (Crawler& c : app.crawlers) {
         Crawler::State before = c.state;
-        if (sheltered && c.state == Crawler::State::Prowling && c.grounded &&
+        int who = nearestQuarry(c.bodyCenter(), [](const Quarry& q) { return q.onFoot; });
+        s.hunting = who >= 0;
+        s.player = who >= 0 ? gQuarry[who].feet : me;
+        if (who <= 0 && sheltered && c.state == Crawler::State::Prowling && c.grounded &&
             p.rooms[app.inRoom].holds(c.bodyCenter(), c.radius() + 9.0f)) {
             c.state = Crawler::State::Crouching;
             c.t = 0.0f;
@@ -3898,6 +4163,10 @@ static void updateEnemies(float dt, float timeScale, bool live) {
             }
         }
         if (c.alive() && c.state != Crawler::State::Burrowing && (c.local - me).length() < 380.0f) engaged = true;
+        if (who > 0) {
+            if (pouncing && (gQuarry[who].chest - c.bodyCenter()).length() <= c.radius() + 11.0f) c.bit();
+            continue;
+        }
         if (sheltered) {
             if (pouncing && p.rooms[app.inRoom].holds(c.bodyCenter(), c.radius() + 5.0f)) {
                 c.bit();
@@ -3913,11 +4182,17 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     }
     Planet::roomsShut = false;
     Bat::Senses bs;
-    bs.player = chest;
-    bs.hunting = underground;
     for (Bat& b : app.bats) {
         Bat::State before = b.state;
+        int who = nearestQuarry(b.local, [](const Quarry& q) { return q.under; });
+        bs.hunting = who >= 0;
+        bs.player = who >= 0 ? gQuarry[who].chest : chest;
         bool diving = b.update(p, bs, dt, timeScale);
+        if (who > 0) {
+            if (b.awake() && (b.local - chest).length() < 380.0f) engaged = true;
+            if (diving && (gQuarry[who].chest - b.local).length() <= b.radius() + 11.0f) b.bit();
+            continue;
+        }
         if (before == Bat::State::Roosting && b.state == Bat::State::Waking && !app.batsMet) {
             app.batsMet = true;
             showEvent("Something stirs on the ceiling",
@@ -3931,10 +4206,16 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         takeBite(b.local, gDebug.bite * BAT_BITE);
     }
     Serpent::Senses ss;
-    ss.player = chest;
-    ss.hunting = swimming;
     for (Serpent& q : app.serpents) {
+        int who = nearestQuarry(q.local, [](const Quarry& w) { return w.swim; });
+        ss.hunting = who >= 0;
+        ss.player = who >= 0 ? gQuarry[who].chest : chest;
         bool lunging = q.update(p, ss, dt, timeScale);
+        if (who > 0) {
+            if (q.alive() && swimming && (q.local - chest).length() < 380.0f) engaged = true;
+            if (lunging && (gQuarry[who].chest - q.local).length() <= q.radius() + 12.0f) q.bit();
+            continue;
+        }
         if (q.alive() && swimming && (q.local - chest).length() < 380.0f) engaged = true;
         if (!lunging || !app.spacewalking || app.biteCooldown > 0.0f || sheltered) continue;
         if ((chest - q.local).length() > q.radius() + 12.0f) continue;
@@ -3949,6 +4230,39 @@ static void updateEnemies(float dt, float timeScale, bool live) {
                        app.crawlers.end());
     app.bats.erase(std::remove_if(app.bats.begin(), app.bats.end(), [](const Bat& b) { return b.gone(); }),
                    app.bats.end());
+
+    // Theirs: one in the middle of its attack bites me when what I see of it
+    // reaches me (once an attack). Its owner's game knows it bit someone
+    // only from where it shows me; the bite is mine to take.
+    eachFoeHere([&](Net::Foe& f) {
+        bool attack = false, alive = false;
+        Vec2 at;
+        float reach = 0.0f, share = gDebug.bite;
+        if (f.kind == Net::CRAWLER) {
+            attack = f.c.state == Crawler::State::Leaping;
+            alive = f.c.alive() && f.c.state != Crawler::State::Burrowing;
+            at = f.c.bodyCenter();
+            reach = f.c.radius() + 11.0f;
+        } else if (f.kind == Net::BAT) {
+            attack = f.b.state == Bat::State::Diving;
+            alive = f.b.awake();
+            at = f.b.local;
+            reach = f.b.radius() + 11.0f;
+            share *= BAT_BITE;
+        } else {
+            attack = f.s.state == Serpent::State::Lunging;
+            alive = f.s.alive() && swimming;
+            at = f.s.local;
+            reach = f.s.radius() + 12.0f;
+            share *= SERPENT_BITE;
+        }
+        if (alive && (at - me).length() < 380.0f) engaged = true;
+        if (!attack) { f.bitMe = false; return; }
+        if (f.bitMe || !app.spacewalking || app.biteCooldown > 0.0f || sheltered) return;
+        if ((chest - at).length() > reach) return;
+        f.bitMe = true;
+        takeBite(at, share);
+    });
 
     // The sword is not out and something is coming: say how to draw it.
     if (engaged && app.spacewalking && app.toolMode != TOOL_SWORD && app.equipHintIn <= 0.0f) {
@@ -3969,6 +4283,71 @@ static void drawEnemies(float time) {
     float back[3], dark[3];
     serpentTones(p, back, dark);
     for (const Serpent& q : app.serpents) q.draw(app.renderer, p, back, dark, time);
+    // The others' (their owners move them: Net::updateFoes eases these copies).
+    for (const Net::Foe& f : Net::foes) {
+        if (f.planet != app.dominantIdx || !f.placed) continue;
+        if (f.kind == Net::CRAWLER) f.c.draw(app.renderer, p, body, shade, time);
+        else if (f.kind == Net::BAT) f.b.draw(app.renderer, p, body, shade, time, app.inHole);
+        else f.s.draw(app.renderer, p, back, dark, time);
+    }
+}
+
+// Fish (entities/fish.h): drawn on the walking line, where a swimmer is, so
+// the water's tint falls on them alike. They keep clear of anyone in the
+// water, a ship afloat on it and the serpents; where one breaks the surface
+// there is a splash. (Nothing of them is kept: where they are follows from
+// the shared clock, so nothing is sent online either.)
+static void drawFish(float time, float dt) {
+    app.fishSeen = app.fishAir = 0;
+    app.fishNear = -1.0f;
+    const Planet& p = dominantPlanet();
+    float show = surfaceDressing();
+    if (!p.sea || gDebug.fish <= 0.0f || app.titleOpen || show <= 0.05f) return;
+    Fish::View v;
+    v.focus = Vec2(app.view.focusX, app.view.focusY);
+    v.reach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale;
+    NearField::Frame nf = nearFrame(time);
+    v.px = nf.px;
+    for (int i = 0; i < 3; i++) v.light[i] = nf.light[i];
+    v.clock = app.worldFrames / 60.0;
+    v.dt = dt;
+    v.amount = gDebug.fish;
+    v.alpha = show;
+
+    Fish::Threat fear[24];
+    int fears = 0;
+    auto keepClearOf = [&](Vec2 local, float reach, Vec2 vel = Vec2(0, 0)) {
+        if (fears < 24) fear[fears++] = Fish::Threat{local, reach, vel};
+    };
+    // (How fast I and the ship are going over the ground, units a second:
+    // from where each was a frame ago, whatever is moving it.)
+    Vec2 me = app.astronaut.pos - p.center, ship = app.lander.pos - p.center;
+    static Vec2 meWas, shipWas;
+    static int wasOn = -1;
+    auto speedFrom = [&](Vec2 now, Vec2 was) {
+        Vec2 vel = wasOn == app.dominantIdx && dt > 1e-4f ? (now - was) * (1.0f / dt) : Vec2(0, 0);
+        return vel.length() < 600.0f ? vel : Vec2(0, 0);       // (not a jump from one place to another)
+    };
+    Vec2 meVel = speedFrom(me, meWas), shipVel = speedFrom(ship, shipWas);
+    meWas = me; shipWas = ship; wasOn = app.dominantIdx;
+    if (app.spacewalking && app.astronaut.wet > 0.05f)
+        keepClearOf(me + me.normalize() * Astronaut::BODY_UP, 62.0f, meVel);
+    if (p.overWater(atan2d(ship.y, ship.x)) && ship.length() < p.seaRadius() + 60.0f) keepClearOf(ship, 90.0f, shipVel);
+    for (const Net::Peer& q : Net::peers)
+        if (Net::hereOnFoot(q) && q.d[27] > 0.05f) keepClearOf(q.astro + q.astro.normalize() * Astronaut::BODY_UP, 62.0f);
+    for (const Serpent& s : app.serpents)
+        if (!s.gone()) keepClearOf(s.local, 110.0f);
+    for (const Net::Foe& f : Net::foes)
+        if (f.planet == app.dominantIdx && f.placed && f.kind == Net::SERPENT) keepClearOf(f.s.local, 110.0f);
+
+    static std::vector<Fish::Splash> splashes;
+    splashes.clear();
+    app.fishSeen = Fish::draw(app.renderer, p, v, fear, fears, &splashes, &app.fishAir, &app.fishNear);
+    for (const Fish::Splash& s : splashes) {
+        Vec2 at = p.center + s.local, up = s.local.normalize();
+        splashDown(p, at, up * 0.5f, s.size * 0.5f);
+        spawnRipple(p, at, s.size * 1.3f);
+    }
 }
 
 // Red at the screen's edges for a moment after a bite.
@@ -4571,27 +4950,12 @@ static void updateHerd(float dt) {
 // ============================================================================
 namespace Net {
 
-// A player's state, as floats (see sendState for the layout).
-constexpr int STATE = 26;
 // (ROOM and ROOM_GONE carry more than the others: see sendRoom / netRoom.)
 enum Op { DIG = 1, HARVEST = 2, CAVE = 3, ORE_GONE = 4, STOCK = 5, ROOM = 6, ROOM_GONE = 7 };
 
-struct Peer {
-    int id = -1;
-    int planet = -1;
-    float d[STATE] = {0};
-    double seen = 0;          // when the last state came (seconds)
-    Vec2 ship, astro;         // shown, planet-local (eased toward the state)
-    bool placed = false;
-    Lander lander;
-    Astronaut walker;
-};
-std::vector<Peer> peers;
 float incoming[STATE];
-float sendTimer = 0.0f;
 struct PendingCave { int planet, idx; float age; double at; };
 std::vector<PendingCave> pendingCave;     // cave formations mined before that world's caves were built here
-double nowSec() { return emscripten_get_now() / 1000.0; }
 
 void op(int kind, double a, double b, double c, double d, double e) {
     if (!app.online) return;
@@ -4635,6 +4999,10 @@ void sendState(float dt) {
         (float)a.facing, a.walkAnim, a.stride, a.air, a.aim, aim.x, aim.y,      // 12-18 the pose
         (float)(a.jetting ? 1 : 0), a.swimPose, a.swimAnim, a.swimGo,          // 19-22
         (float)(app.laserOn ? (app.laserCutting ? 2 : 1) : 0), le.x, le.y,     // 23-25 the hand tool
+        app.inHole, a.wet,                                                     // 26-27 underground, in the water
+        (float)(a.swordOut ? 1 : 0), (float)(app.swingId % 1000), a.swing,     // 28-30 the blade: out, which swing, how far
+        (float)a.swingDir, a.swingAng, a.swordAng, a.swordPoint,               // 31-34
+        (float)(a.faceAim ? 1 : 0),                                            // 35
     };
     // What the others do not use is sent as 0, so a player standing still
     // sends the same state (and the page can skip it): the parked ship's
@@ -4643,6 +5011,8 @@ void sendState(float dt) {
     if (v[0] >= 1.0f) v[3] = v[4] = 0.0f;
     if (v[7] < 0.5f) for (int i = 8; i <= 22; i++) v[i] = 0.0f;
     if (v[23] < 0.5f) v[24] = v[25] = 0.0f;
+    if (v[7] < 0.5f) { v[26] = v[27] = 0.0f; v[28] = 0.0f; }
+    if (v[28] < 0.5f) { v[30] = -1.0f; v[31] = v[32] = v[33] = v[34] = v[35] = 0.0f; }
     // ...and the counters that tick on while they stand still: the run cycle
     // (only drawn with some stride), the swim cycle (only in the water), the
     // aim point (only when aiming).
@@ -4650,17 +5020,185 @@ void sendState(float dt) {
     if (v[20] <= 0.001f) v[21] = 0.0f;
     if (v[16] <= 0.001f) v[17] = v[18] = 0.0f;
     for (int i = 0; i < STATE; i++) s[i] = v[i];
+    // My creatures here, if anyone else is at this world to see them (FOE
+    // numbers each, see Foe), and my cuts on theirs.
+    static float e[MAX_FOES * FOE];
+    static float h[4 * 16];
+    int ne = 0, nh = 0;
+    bool watched = false;
+    for (const Peer& q : peers) watched = watched || q.planet == app.dominantIdx;
+    if (watched && app.crawlerPlanet == app.dominantIdx) {
+        auto put = [&](int kind, int& id, int state, float t, Vec2 at, Vec2 vel, int facing, float more, float flash,
+                       int hp, unsigned int seed) {
+            if (ne + FOE > MAX_FOES * FOE) return;
+            if (id <= 0) id = ++foeSerial;
+            float r[FOE] = {(float)(id * 4 + kind), (float)state, t, at.x, at.y, vel.x, vel.y, (float)facing, more,
+                            flash, (float)hp, (float)(seed % 1000000u)};
+            for (int i = 0; i < FOE; i++) e[ne++] = r[i];
+        };
+        for (Crawler& c : app.crawlers)
+            put(CRAWLER, c.netId, (int)c.state, c.t, c.local, c.vel, c.facing, c.scale, c.flash, c.hp, c.seed);
+        for (Bat& b : app.bats)
+            put(BAT, b.netId, (int)b.state, b.t, b.local, b.vel, b.facing, (float)b.roostId, b.flash, b.hp, b.seed);
+        for (Serpent& q : app.serpents)
+            put(SERPENT, q.netId, (int)q.state, q.t, q.local, q.vel, 1, q.turn, q.flash, q.hp, q.seed);
+    }
+    for (const Hit& x : hitsOut) {
+        if (nh + 4 > 4 * 16) break;
+        h[nh++] = (float)x.owner; h[nh++] = (float)x.key; h[nh++] = x.push.x; h[nh++] = x.push.y;
+    }
+    hitsOut.clear();
     EM_ASM({
         if (!window.net) return;
         var a = new Array($2);
+        var e = new Array($4);
+        var h = new Array($6);
         for (var i = 0; i < $2; i++) a[i] = HEAPF32[($1 >> 2) + i];
-        window.net.sendState($0, a);
-    }, app.dominantIdx, s, STATE);
+        for (var j = 0; j < $4; j++) e[j] = HEAPF32[($3 >> 2) + j];
+        for (var k = 0; k < $6; k++) h[k] = HEAPF32[($5 >> 2) + k];
+        window.net.sendState($0, a, e, h);
+    }, app.dominantIdx, s, STATE, e, ne, h, nh);
+}
+
+// A creature of another player's, as their game last told it: its numbers
+// (FOE of them, see Foe) into the copy shown here. While a cut of mine on it
+// is fresh (`hold`), what I made of the cut stands over what they say: their
+// game has not had it yet.
+void foeRecord(Foe& f, const float* r) {
+    Vec2 at(r[3], r[4]), vel(r[5], r[6]);
+    int state = (int)r[1];
+    float t = r[2];
+    int facing = r[7] < 0.0f ? -1 : 1;
+    unsigned int seed = (unsigned int)std::max(1.0f, r[11]);
+    bool fresh = !f.placed;
+    if (f.kind == CRAWLER) {
+        if (fresh) f.c.spawn(at, seed, r[8]);
+        if (f.hold <= 0.0f || fresh) {
+            f.c.state = (Crawler::State)std::clamp(state, 0, (int)Crawler::State::Gone);
+            f.c.t = t; f.c.flash = r[9]; f.c.hp = (int)r[10];
+        }
+        f.c.facing = facing; f.c.scale = r[8]; f.c.seed = seed;
+    } else if (f.kind == BAT) {
+        if (fresh) f.b.spawn(at, seed, (int)r[8]);
+        int before = (int)f.b.state;
+        if (f.hold <= 0.0f || fresh) {
+            f.b.state = (Bat::State)std::clamp(state, 0, (int)Bat::State::Gone);
+            f.b.t = t; f.b.flash = r[9]; f.b.hp = (int)r[10];
+        }
+        // Killed (by them, or another): its roost stays empty here too.
+        if (f.b.state == Bat::State::Dying && before != (int)Bat::State::Dying && !fresh)
+            app.batGone[f.planet * 1000000 + (int)r[8]] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
+        f.b.facing = facing; f.b.roostId = (int)r[8]; f.b.seed = seed;
+    } else {
+        if (fresh) f.s.spawn(at, seed);
+        int before = (int)f.s.state;
+        if (f.hold <= 0.0f || fresh) {
+            f.s.state = (Serpent::State)std::clamp(state, 0, (int)Serpent::State::Gone);
+            f.s.t = t; f.s.flash = r[9]; f.s.hp = (int)r[10];
+        }
+        // ...and a serpent killed near me keeps the next one away from me too.
+        if (f.s.state == Serpent::State::Dying && before != (int)Serpent::State::Dying && !fresh &&
+            f.planet == app.dominantIdx && (at - (app.astronaut.pos - dominantPlanet().center)).length() < 1500.0f)
+            app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
+        f.s.turn = r[8]; f.s.seed = seed;
+    }
+    f.at = at;
+    f.vel = vel;
+    f.seen = nowSec();
+}
+
+// What a player's state brought of their creatures (n numbers, in foeIn):
+// update the copies, start new ones, and those no longer in the list are
+// shown going (into the ground, off into the dark or the deep) and dropped.
+void takeFoes(int owner, int planet, int n) {
+    for (Foe& f : foes) if (f.owner == owner) f.fresh = false;
+    for (int i = 0; i + FOE <= n && i < MAX_FOES * FOE; i += FOE) {
+        const float* r = foeIn + i;
+        int key = (int)r[0], kind = key & 3;
+        if (kind > SERPENT) continue;
+        Foe* f = nullptr;
+        for (Foe& g : foes) if (g.owner == owner && g.key == key && g.planet == planet && !g.orphan) f = &g;
+        if (!f) {
+            foes.push_back(Foe());
+            f = &foes.back();
+            f->owner = owner;
+            f->key = key;
+            f->kind = kind;
+            f->planet = planet;
+        }
+        foeRecord(*f, r);
+        f->placed = true;
+        f->fresh = true;
+    }
+    for (Foe& f : foes) {
+        if (f.owner != owner || f.fresh || f.orphan) continue;
+        f.orphan = true;
+        if (f.kind == CRAWLER && f.c.state != Crawler::State::Dying && f.c.state != Crawler::State::Burrowing) f.c.retreat();
+        if (f.kind == BAT) f.b.leave();
+        if (f.kind == SERPENT) f.s.leave();
+    }
+}
+
+// Every frame, the copies of their creatures: eased toward where their
+// owners said they were, carried on by their velocity since (with a step
+// left over from a jump of more than that: snapped), clocks and gaits run on
+// here between the states; those that have gone, dropped.
+void updateFoes(float dt, float timeScale) {
+    double now = nowSec();
+    for (size_t i = 0; i < foes.size();) {
+        Foe& f = foes[i];
+        // (Its owner gone from here: as if it left their list.)
+        bool ownerHere = false;
+        for (const Peer& q : peers) ownerHere = ownerHere || (q.id == f.owner && q.planet == f.planet);
+        if (!ownerHere && !f.orphan) {
+            f.orphan = true;
+            if (f.kind == CRAWLER) f.c.retreat();
+            if (f.kind == BAT) f.b.leave();
+            if (f.kind == SERPENT) f.s.leave();
+        }
+        float t = f.kind == CRAWLER ? f.c.t : f.kind == BAT ? f.b.t : f.s.t;
+        int st = f.state();
+        bool gone = f.kind == CRAWLER ? st == (int)Crawler::State::Gone
+                  : f.kind == BAT ? st == (int)Bat::State::Gone : st == (int)Serpent::State::Gone;
+        if (gone || (f.orphan && t > 1.6f) || f.planet != app.dominantIdx) { foes.erase(foes.begin() + i); continue; }
+        i++;
+        f.hold = std::max(0.0f, f.hold - dt);
+        float age = std::min(0.3f, (float)(now - f.seen)) * 60.0f;
+        Vec2 to = f.orphan ? f.pos() : f.at + f.vel * age;
+        Vec2 pos = f.pos();
+        float k = std::min(1.0f, 0.35f * std::max(timeScale, 0.1f));
+        Vec2 shown = (pos - to).length() > 150.0f ? to : pos + (to - pos) * k;
+        Vec2 up = shown.normalize(), tangent(-up.y, up.x);
+        if (f.kind == CRAWLER) {
+            Crawler& c = f.c;
+            c.local = shown;
+            c.vel = f.vel;
+            c.t += dt;
+            c.flash = std::max(0.0f, c.flash - dt);
+            c.anim += (fabsf(f.vel.dot(tangent)) * 0.11f + 0.02f) * timeScale;
+            c.grounded = c.state != Crawler::State::Leaping && c.state != Crawler::State::Staggered &&
+                         c.state != Crawler::State::Dying;
+        } else if (f.kind == BAT) {
+            Bat& b = f.b;
+            b.local = shown;
+            b.vel = f.vel;
+            b.t += dt;
+            b.flash = std::max(0.0f, b.flash - dt);
+            if (b.state != Bat::State::Roosting && b.state != Bat::State::Diving) b.flap += 0.45f * timeScale;
+        } else {
+            Serpent& q = f.s;
+            q.local = shown;
+            q.vel = f.vel;
+            q.t += dt;
+            q.flash = std::max(0.0f, q.flash - dt / 0.25f);
+            q.trail();
+        }
+    }
 }
 
 // Move the others along: ease what is shown toward where they said they
 // were, carried on by their velocity since.
-void update(float timeScale) {
+void update(float timeScale, float dt) {
     double now = nowSec();
     for (size_t i = 0; i < peers.size();) {
         if (now - peers[i].seen > 5.0) { peers.erase(peers.begin() + i); continue; }
@@ -4670,13 +5208,33 @@ void update(float timeScale) {
         Vec2 ship(q.d[1] + q.d[3] * age, q.d[2] + q.d[4] * age);
         if (q.d[0] >= 1.0f) ship = Vec2(q.d[1], q.d[2]);              // parked or wrecked: it stays put
         Vec2 astro(q.d[8] + q.d[10] * age, q.d[9] + q.d[11] * age);
+        if (!q.placed) q.swingSeen = (int)q.d[29];      // (a swing made before I saw them is not played)
         float k = std::min(1.0f, 0.3f * std::max(timeScale, 0.1f));
         if (!q.placed || (q.ship - ship).length() > 400.0f) q.ship = ship; else q.ship += (ship - q.ship) * k;
         if (!q.placed || (q.astro - astro).length() > 200.0f) q.astro = astro; else q.astro += (astro - q.astro) * k;
         q.placed = true;
         q.lander.anim += timeScale;
         q.walker.idleAnim += timeScale * 0.08f;
+        // Their blade: lit out of the hilt as it is drawn, and each swing of
+        // theirs (d[29] counts them) played out here in full — a cut is over
+        // too quickly to be seen a tenth of a second at a time.
+        Astronaut& w = q.walker;
+        bool out = q.d[7] > 0.5f && q.d[28] > 0.5f;
+        w.blade = out ? std::min(1.0f, w.blade + dt / Astronaut::SWORD_IGNITE)
+                      : std::max(0.0f, w.blade - dt / Astronaut::SWORD_RETRACT);
+        int swing = (int)q.d[29];
+        if (out && swing != q.swingSeen) {
+            w.swing = std::max(0.0f, q.d[30]);
+            w.swingDir = q.d[31] < 0.0f ? -1 : 1;
+            w.swingAng = q.d[32];
+        } else if (w.swing >= 0.0f) {
+            w.swing += dt / SWORD_CUT;
+            if (w.swing > 1.0f + Astronaut::SWORD_BACK) w.swing = -1.0f;
+        }
+        if (!out) w.swing = -1.0f;
+        q.swingSeen = swing;
     }
+    updateFoes(dt, timeScale);
 }
 
 // The other ships at the world you are at with their engines lit: where each
@@ -4721,6 +5279,12 @@ void draw(Renderer2D& r) {
         a.swimPose = q.d[20];
         a.swimAnim = q.d[21];
         a.swimGo = q.d[22];
+        a.swordOut = q.d[28] > 0.5f;
+        if (a.swordOut) {
+            a.swordAng = q.d[33];
+            a.swordPoint = q.d[34];
+            a.faceAim = q.d[35] > 0.5f;
+        }
         a.draw(r, p);
         if (q.d[23] > 0.5f) {
             // Their hand tool: a thin beam in its color.
@@ -5672,9 +6236,11 @@ static void updateRooms(float dt) {
         EM_ASM({ if (window.setRoomLabels) window.setRoomLabels(UTF8ToString($0)); }, tags.c_str());
     }
 
-    // The HUD: how far along the ground to the nearest room of mine here.
+    // The HUD: how far along the ground to the nearest room of mine here,
+    // and whether it is on the screen (the page tags the edge it is past
+    // only when it is not).
     float along = 0.0f;
-    bool show = false;
+    bool show = false, seen = false;
     if (!p.isSun && !app.mapMode && (app.spacewalking || app.state != PLAYING || app.lander.altitude < 6000.0f)) {
         Vec2 at = playerPos() - p.center;
         float here = atan2d(at.y, at.x), bestD = 1e12f;
@@ -5683,15 +6249,19 @@ static void updateRooms(float dt) {
             float da = atan2d(r.local.y, r.local.x) - here;
             da -= 360.0f * roundf(da / 360.0f);
             float d = da * DEG2RAD * p.baseRadius;
-            if (fabsf(d) < bestD) { bestD = fabsf(d); along = d; show = true; }
+            if (fabsf(d) < bestD) {
+                bestD = fabsf(d); along = d; show = true;
+                Vec2 sc = worldToScreen(p.center + r.local);
+                seen = fabsf(sc.x - app.width * 0.5f) < app.width * 0.5f - 20.0f && fabsf(sc.y - app.height * 0.5f) < app.height * 0.5f;
+            }
         }
     }
     float ad = fabsf(along);
     int bucket = ad < 1000.0f ? (int)(ad / 10.0f) : 100 + (int)(ad / 100.0f);
-    int key = show ? ((app.dominantIdx * 8192 + bucket) * 2 + (along > 0.0f ? 1 : 0)) * 2 + (app.inRoom >= 0 ? 1 : 0) : -1;
+    int key = show ? (((app.dominantIdx * 8192 + bucket) * 2 + (along > 0.0f ? 1 : 0)) * 2 + (app.inRoom >= 0 ? 1 : 0)) * 2 + (seen ? 1 : 0) : -1;
     if (key != app.homeHudKey) {
         app.homeHudKey = key;
-        EM_ASM({ if (window.setHomeHint) window.setHomeHint($0, $1, $2); }, along, show ? 1 : 0, myRoomHere() >= 0 ? 1 : 0);
+        EM_ASM({ if (window.setHomeHint) window.setHomeHint($0, $1, $2, $3); }, along, show ? 1 : 0, myRoomHere() >= 0 ? 1 : 0, seen ? 1 : 0);
     }
 }
 
@@ -6025,12 +6595,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE void netWelcome(int id, double clockMs) {
     for (int k = 0; k < 2; k++)
         for (Planet& p : app.planets) p.advanceTo(app.planets, app.worldFrames);
     Net::peers.clear();
+    Net::foes.clear();
 }
 
 // Lost the server: carry on alone, the world as it is.
 extern "C" EMSCRIPTEN_KEEPALIVE void netLost() {
     app.online = false;
     Net::peers.clear();
+    Net::foes.clear();
     Net::pushLabels();
 }
 
@@ -6040,7 +6612,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void netPeerSet(int i, float v) {
 }
 // My colour, for the ship and the suit together.
 extern "C" EMSCRIPTEN_KEEPALIVE void netMyHue(int hue) { setMyHue(hue); }
-extern "C" EMSCRIPTEN_KEEPALIVE void netPeerCommit(int id, int planet, int hue) {
+extern "C" EMSCRIPTEN_KEEPALIVE void netPeerCommit(int id, int planet, int hue, int foes) {
     if (id == app.netId || planet < 0 || planet >= (int)app.planets.size()) return;
     Net::Peer* q = nullptr;
     for (Net::Peer& p : Net::peers) if (p.id == id) q = &p;
@@ -6057,8 +6629,40 @@ extern "C" EMSCRIPTEN_KEEPALIVE void netPeerCommit(int id, int planet, int hue) 
         q->lander.livery.set((float)hue);
         q->walker.livery = q->lander.livery;
     }
-    for (int i = 0; i < Net::STATE; i++) q->d[i] = Net::incoming[i];
+    // (An older game sends fewer numbers: the rest are 0.)
+    for (int i = 0; i < Net::STATE; i++) { q->d[i] = Net::incoming[i]; Net::incoming[i] = 0.0f; }
     q->seen = Net::nowSec();
+    Net::takeFoes(id, planet, foes);
+}
+// Their creatures, a number at a time (Net::FOE each), before the commit.
+extern "C" EMSCRIPTEN_KEEPALIVE void netFoeSet(int i, float v) {
+    if (i >= 0 && i < Net::MAX_FOES * Net::FOE) Net::foeIn[i] = v;
+}
+// A cut by another player (`from`) on a creature of mine (`key`: netId * 4 +
+// kind), pushing it along (px, py): the creature takes it as from my own
+// blade, but what it leaves is theirs.
+extern "C" EMSCRIPTEN_KEEPALIVE void netHit(int from, int key, float px, float py) {
+    (void)from;
+    if (app.crawlerPlanet != app.dominantIdx) return;
+    int id = key >> 2, kind = key & 3;
+    Vec2 push(px, py);
+    if (push.length() > 1e-3f) push = push.normalize();
+    if (kind == Net::CRAWLER) {
+        for (Crawler& c : app.crawlers) if (c.netId == id && c.hittable()) { c.hit(push); return; }
+    } else if (kind == Net::BAT) {
+        for (Bat& b : app.bats)
+            if (b.netId == id && b.hittable()) {
+                if (b.hit(push))
+                    app.batGone[app.dominantIdx * 1000000 + b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
+                return;
+            }
+    } else if (kind == Net::SERPENT) {
+        for (Serpent& q : app.serpents)
+            if (q.netId == id && q.hittable()) {
+                if (q.hit(push)) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
+                return;
+            }
+    }
 }
 extern "C" EMSCRIPTEN_KEEPALIVE void netBye(int id) {
     for (size_t i = 0; i < Net::peers.size(); i++)
@@ -7114,7 +7718,7 @@ static void drawLaserFx(float time) {
 
 static void drawCloudsPass(float t) {
     const int N = SHADER_MAX_PLANETS;
-    float pos[N * 2] = {0}, outerR[N] = {0}, cover[N] = {0};
+    float pos[N * 2] = {0}, outerR[N] = {0}, cover[N] = {0}, storm[N] = {0};
     float lit[N * 3] = {0}, dark[N * 3] = {0};
     int count = (int)app.planets.size();
     if (count > N) count = N;
@@ -7125,6 +7729,9 @@ static void drawCloudsPass(float t) {
         float mountainTop = p.maxSurfaceRadius();
         outerR[i] = mountainTop + (p.atmosphereOuterRadius() - mountainTop) * gDebug.cloudHeight;
         cover[i] = p.look.cloudCover;
+        // Under rain or snow the deck over you closes over (only while you
+        // are down in it: from space a world's clouds stay as they are).
+        if (i == app.dominantIdx) storm[i] = 0.45f * app.wxFall * surfaceDressing();
         for (int k = 0; k < 3; k++) {
             lit[i * 3 + k] = p.look.cloudLit[k];
             dark[i * 3 + k] = p.look.cloudDark[k];
@@ -7139,6 +7746,7 @@ static void drawCloudsPass(float t) {
     glUniform2fv(glGetUniformLocation(pr, "u_planetPos"), N, pos);
     glUniform1fv(glGetUniformLocation(pr, "u_planetOuterR"), N, outerR);
     glUniform1fv(glGetUniformLocation(pr, "u_cover"), N, cover);
+    glUniform1fv(glGetUniformLocation(pr, "u_storm"), N, storm);
     glUniform3fv(glGetUniformLocation(pr, "u_cloudLit"), N, lit);
     glUniform3fv(glGetUniformLocation(pr, "u_cloudDark"), N, dark);
     setLightUniforms(pr);
@@ -9060,6 +9668,282 @@ static void drawWind(const Mat3& viewMat, float time) {
     r.end();
 }
 
+// ============================================================================
+// Rain and snow you can see (the fronts themselves: fallAt, above). Nothing
+// is kept from frame to frame. The ground is ruled into lanes a few units
+// wide, each lane has a train of drops falling down it one behind the other,
+// and where each drop is follows from the clock: so it rains the same in
+// every game looking at this place, and wherever the camera goes the rain
+// is already there. A lane is far off (small, slow, pale, lost behind the
+// ground's edge), or its drops land on the strip of ground the walker
+// stands on (NearField's depth): behind the walking line, drawn behind the
+// ship and the walker, or in front of it, drawn over them. Rain leaves a
+// small splash, or a ring on water; a flake just lands. Both lean with the
+// wind, snow far more. Not under the ground, and not in a module that is
+// open to the eye.
+// ============================================================================
+static constexpr float WX_CEIL = 1400.0f;       // it comes into being this far up (out of sight from the ground)
+static constexpr float WX_LANE = 6.0f;          // lanes about this wide, along the ground
+static constexpr float WX_BACK = -22.0f;        // the furthest behind the walking line a drop lands in sight
+
+static unsigned int wxHash(unsigned int a, unsigned int b) {
+    unsigned int h = a * 0x9e3779b1u ^ (b + 0x7f4a7c15u + (a << 6) + (a >> 2));
+    h ^= h >> 15; h *= 0x2c1b3c6du;
+    h ^= h >> 12; h *= 0x297a2d39u;
+    h ^= h >> 15;
+    return h;
+}
+
+// What the sky is doing where the view is, eased (the overcast and the
+// thicker cloud follow these, not the drops).
+static void updateWeather(float dt) {
+    const Planet& p = dominantPlanet();
+    float fall = 0.0f, snow = app.wxSnow;
+    if (!app.titleOpen && hasWeather(p)) {
+        float a = atan2d(app.view.focusY - p.center.y, app.view.focusX - p.center.x);
+        fall = fallAt(p, a);
+        snow = snowsAt(p, a) ? 1.0f : 0.0f;
+    }
+    if (app.wxPlanet != app.dominantIdx) {
+        app.wxPlanet = app.dominantIdx;
+        app.wxFall = fall;
+        app.wxSnow = snow;
+        return;
+    }
+    app.wxFall += (fall - app.wxFall) * std::min(1.0f, dt * 1.2f);
+    app.wxSnow += (snow - app.wxSnow) * std::min(1.0f, dt * 0.8f);
+}
+
+// One of the two layers: what falls behind the ship and the walker
+// (`front` false), or what falls in front of them.
+static void drawWeather(const Mat3& viewMat, float time, bool front) {
+    if (!front) app.wxDrawn = 0;
+    const Planet& p = dominantPlanet();
+    float show = surfaceDressing();
+    if (app.titleOpen || show <= 0.05f || !hasWeather(p)) return;
+
+    Vec2 focus(app.view.focusX, app.view.focusY);
+    Vec2 rel = focus - p.center;
+    float viewAngle = atan2d(rel.y, rel.x), viewR = rel.length();
+    float perDeg = std::max(1.0f, p.baseRadius) * DEG2RAD;
+    float reach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale;
+    float rLo = viewR - reach, rHi = viewR + reach;
+
+    // The wind: it slants the rain a little and carries the snow.
+    Wind w = worldWind(p);
+    float gust = gustAt(p, viewAngle);
+    float rainPush = w.dir * (30.0f + 190.0f * gust), snowPush = w.dir * (12.0f + 70.0f * gust);
+
+    // The lanes in sight: those under the view, and downwind of it, whose
+    // drops are still crossing it higher up.
+    int N = std::max(8, (int)roundf(360.0f * perDeg / WX_LANE));
+    float laneDeg = 360.0f / (float)N, laneArc = laneDeg * perDeg;
+    bool canSnow = gDebug.weatherKind >= 0.0f ? gDebug.weatherKind > 0.5f : (p.archetype == 2 || p.look.snowCaps);
+    float slant = (canSnow ? std::fabs(snowPush) / 58.0f : std::fabs(rainPush) / 560.0f) * 2.0f * reach;   // the most a drop in sight is off its landing place
+    float lo = viewAngle - (reach + 40.0f + (w.dir < 0.0f ? slant : 0.0f)) / perDeg;
+    float hi = viewAngle + (reach + 40.0f + (w.dir > 0.0f ? slant : 0.0f)) / perDeg;
+    int c0 = (int)floorf(lo / laneDeg), c1 = (int)ceilf(hi / laneDeg);
+
+    // How hard it is coming down across that stretch (it changes over
+    // thousands of units: three readings, and a straight line between).
+    float fallLo = fallAt(p, lo), fallMid = fallAt(p, viewAngle), fallHi = fallAt(p, hi);
+    float most = std::max(fallLo, std::max(fallMid, fallHi));
+    if (most <= 0.003f) return;
+
+    // Pulled back, there is more world in view and each drop is no smaller
+    // on screen: thin them, and never draw more than a screenful can take.
+    float zoomK = app.view.scale / (gDebug.cameraGroundZoom > 1e-4f ? gDebug.cameraGroundZoom : 1e-4f);
+    float keep = std::min(1.0f, (zoomK / 0.5f) * (zoomK / 0.5f));
+    {
+        float flakes = app.wxSnow > 0.5f || p.archetype == 2 ? 1.0f : 0.0f;
+        float each = 2.0f * reach / (flakes > 0.0f ? 110.0f : 200.0f) * (flakes > 0.0f ? 0.6f : 0.92f);
+        float expect = (float)(c1 - c0 + 1) * 0.5f * each * most * keep;
+        if (expect > 900.0f) keep *= 900.0f / expect;
+    }
+
+    // Their colours: rain is the horizon's pale colour, paler still; snow is
+    // the snow on the ground. Both in the hour's light, and never quite dark.
+    NearField::Frame nf = nearFrame(time);
+    float rainCol[3], snowCol[3];
+    for (int k = 0; k < 3; k++) {
+        float light = std::max(0.34f, std::min(1.1f, nf.light[k]));
+        rainCol[k] = std::min(1.0f, (p.look.haze[k] * 0.40f + 0.60f) * light);
+        float white = p.look.snowCaps ? p.look.tones[4][k] : 0.96f;
+        snowCol[k] = std::min(1.0f, white * std::max(0.38f, std::min(1.05f, nf.light[k])));
+    }
+    float px = nf.px;
+    float under = 1.0f - app.inHole;                // down a hole, the strip in front of the walker is not shown
+
+    // Modules open to the eye: nothing falls through their insides.
+    const Planet::Room* open[8];
+    int opens = 0;
+    if (front)
+        for (const Planet::Room& room : p.rooms)
+            if (room.open > 0.02f && opens < 8 && (p.center + room.local - focus).length() < reach + Planet::Room::REACH)
+                open[opens++] = &room;
+
+    double t = app.worldFrames / 60.0;
+    Renderer2D& r = app.renderer;
+    r.begin(viewMat, app.width, app.height);
+    int drawn = 0;
+    for (int c = c0; c <= c1; c++) {
+        unsigned int lh = wxHash((unsigned int)(((c % N) + N) % N), p.seed);
+        // Which layer the lane is: far off, just behind the walking line, or in front of it.
+        float lz = (float)(lh & 0xffu) / 255.0f;
+        bool far = lz < 0.34f;
+        if ((lz >= 0.5f) != front) continue;
+
+        float ang = ((float)c + 0.5f) * laneDeg;
+        float u01 = (ang - lo) / std::max(1e-6f, hi - lo);
+        float fall = u01 < 0.5f ? fallLo + (fallMid - fallLo) * u01 * 2.0f : fallMid + (fallHi - fallMid) * (u01 - 0.5f) * 2.0f;
+        if (fall <= 0.003f) continue;
+
+        Vec2 up(cosd(ang), sind(ang)), along(-up.y, up.x);
+        float ground = p.surfaceRadius(ang);
+        bool water = p.sea && p.seaRadius() > ground;
+        float base = water ? p.seaRadius() : ground;
+        bool snow = snowsAt(p, ang, ground);
+
+        float h1 = (float)((lh >> 8) & 0xfffu) / 4095.0f, h2 = (float)((lh >> 20) & 0xfffu) / 4095.0f;
+        float size = far ? 0.55f + 0.25f * h2 : (front ? 1.0f : 0.85f);         // far things are smaller...
+        float v = (snow ? 58.0f + 26.0f * h1 : 560.0f + 140.0f * h1) * (far ? 0.72f : 1.0f);   // ...and slower across the screen
+        float P = snow ? 90.0f + 40.0f * h2 : 170.0f + 60.0f * h2;              // from one drop to the next behind it
+        float lean = (snow ? snowPush : rainPush) / v * (far ? 0.72f : 1.0f);    // sideways for each unit fallen
+        float dens = (snow ? 0.60f : 0.92f) * fall * keep;
+        float layerA = (far ? 0.50f : (front ? 1.0f : 0.72f)) * show;
+        float splashT = snow || far ? 0.0f : (water ? 0.55f : 0.18f);
+
+        double u = t * (double)v / (double)P + (double)h1 * 9.0;
+        double whole = std::floor(u);
+        float frac = (float)(u - whole);
+        unsigned int serial = (unsigned int)(long long)whole;
+
+        // The drops of the train that are in sight, top down.
+        float sTop = base + WX_CEIL - rHi - 40.0f;
+        int m = sTop > 0.0f ? std::max(0, (int)floorf(sTop / P - frac)) : 0;
+        for (;; m++) {
+            float s = (frac + (float)m) * P;                    // how far this one has fallen
+            if (s > WX_CEIL + 60.0f + v * splashT) break;
+            unsigned int dh = wxHash(lh ^ 0x51ed270bu, serial - (unsigned int)m);
+            float e = dens - (float)(dh & 0xfffu) / 4095.0f;
+            if (e <= 0.0f) continue;
+            float alpha = std::min(1.0f, e / 0.05f) * layerA;
+            float d1 = (float)((dh >> 12) & 0x3ffu) / 1023.0f, d2 = (float)((dh >> 22) & 0x3ffu) / 1023.0f;
+            // Where it lands: on the ground's far edge (far lanes: behind
+            // it, in truth), or somewhere on the strip.
+            float depth = far ? 0.0f : (front ? NearField::FRONT_DEPTH * d1 * under : WX_BACK * d1);
+            float drop = far ? 0.0f : std::max(0.0f, NearField::groundDrop(depth));
+            float sLand = WX_CEIL + drop;
+            float side = (d2 - 0.5f) * laneArc * 1.7f;
+            Vec2 land = p.center + up * (base - drop) + along * side;
+
+            if (s >= sLand) {
+                // Landed: rain only. A sliver that widens and fades, with two
+                // drops hopping out of it; on water, a ring.
+                float age = (s - sLand) / v;
+                if (age >= splashT) break;
+                float k = age / splashT;
+                if (rLo > base - drop + 30.0f || (land - focus).length() > reach + 20.0f) continue;
+                if (((dh >> 7) & 1u) == 0u) continue;           // every other one: the ground is not a drum
+                if (water) {
+                    float col[3];
+                    sprayColor(p, land, col);
+                    float rx = (2.0f + 9.0f * k) * size, ry = rx * 0.40f;
+                    r.fill(col[0], col[1], col[2], 0.50f * (1.0f - k) * alpha);
+                    Vec2 prev = land + along * rx;
+                    for (int i = 1; i <= 10; i++) {
+                        float a = (float)i / 10.0f * 6.2831853f;
+                        Vec2 next = land + along * (cosf(a) * rx) + up * (sinf(a) * ry);
+                        r.line(prev.x, prev.y, next.x, next.y, 1.0f * px + 0.25f);
+                        prev = next;
+                    }
+                } else {
+                    float rx = (1.2f + 4.0f * k) * size, ry = rx * 0.34f;
+                    r.fill(rainCol[0], rainCol[1], rainCol[2], 0.55f * (1.0f - k) * alpha);
+                    Vec2 a = land - along * rx, b = land + up * ry, cc = land + along * rx, d = land - up * ry;
+                    r.quad(a.x, a.y, b.x, b.y, cc.x, cc.y, d.x, d.y);
+                    float hop = sinf(3.14159265f * k) * 5.0f * size, out = (1.5f + 4.5f * k) * size;
+                    float dot = std::max(0.6f * px, 0.55f * size);
+                    r.fill(rainCol[0], rainCol[1], rainCol[2], 0.70f * (1.0f - k * k) * alpha);
+                    Vec2 l = land - along * out + up * hop, rt = land + along * out + up * (hop * 0.8f);
+                    r.quad(l.x - dot, l.y, l.x, l.y - dot, l.x + dot, l.y, l.x, l.y + dot);
+                    r.quad(rt.x - dot, rt.y, rt.x, rt.y - dot, rt.x + dot, rt.y, rt.x, rt.y + dot);
+                }
+                drawn++;
+                continue;
+            }
+
+            // Still falling: `high` over where it will land, and upwind of it by its lean.
+            float high = sLand - s;
+            if (base - drop + high < rLo - 40.0f) continue;
+            float sway = snow ? sinf(s / (18.0f + 14.0f * d1) + d2 * 6.2831853f) * (3.0f + 5.0f * d2) : 0.0f;
+            Vec2 at = land + up * high + along * (sway - lean * high);
+            if ((at - focus).length() > reach + 40.0f) continue;
+            alpha *= smoothstepf(0.0f, 200.0f, s);              // it comes out of the cloud, it does not pop
+            if (opens) {
+                Vec2 local = at - p.center;
+                for (int i = 0; i < opens; i++)
+                    if (open[i]->holds(local)) alpha *= 1.0f - open[i]->open;
+            }
+            if (alpha <= 0.01f) continue;
+            if (snow) {
+                // A flake: a round speck, a little bigger near the eye, with
+                // a faint streak behind it the way it is going (so that a
+                // still frame of it, at night above all, reads as something
+                // falling and not as stars).
+                float rad = std::max(0.75f * px, (1.2f + 1.5f * d1) * size);
+                float a = 0.92f * alpha * std::min(1.0f, high / 5.0f);
+                float swing = cosf(s / (18.0f + 14.0f * d1) + d2 * 6.2831853f) * (3.0f + 5.0f * d2) / (18.0f + 14.0f * d1);
+                Vec2 dir = (along * (lean + swing) - up).normalize(), n(-dir.y, dir.x);
+                Vec2 tail = at - dir * (rad * 3.4f);
+                r.fill(snowCol[0], snowCol[1], snowCol[2], 0.30f * a);
+                r.triangle(tail.x, tail.y, at.x - n.x * rad * 0.8f, at.y - n.y * rad * 0.8f, at.x + n.x * rad * 0.8f, at.y + n.y * rad * 0.8f);
+                r.fill(snowCol[0], snowCol[1], snowCol[2], a);
+                r.circle(at.x, at.y, rad, far ? 5 : 7);
+            } else {
+                // A drop: a thin streak along its fall, pointed at the tail.
+                Vec2 dir = (along * lean - up).normalize(), n(-dir.y, dir.x);
+                float len = std::min(high + 4.0f, (15.0f + 12.0f * d1) * size);
+                float half = std::max(0.55f * px, 0.42f * size);
+                Vec2 tail = at - dir * len;
+                r.fill(rainCol[0], rainCol[1], rainCol[2], 0.50f * alpha);
+                r.triangle(tail.x, tail.y, at.x - n.x * half, at.y - n.y * half, at.x + n.x * half, at.y + n.y * half);
+            }
+            drawn++;
+        }
+    }
+    r.end();
+    app.wxDrawn += drawn;
+}
+
+// Under rain or snow the sky closes in. Two flat washes in the clouds'
+// shadow colour (paler for snow): a heavy one over the sky and all that is
+// far off (`sky`: laid before the ground is drawn, so the sun, the other
+// worlds and the ranges go grey and dim behind it, and the ground stands
+// out in front), and a light one over the whole view, for the dull light.
+// (The cloud deck thickens too: drawCloudsPass.) Not down a hole.
+static void drawWeatherVeil(float time, bool sky) {
+    float k = app.wxFall * surfaceDressing() * (1.0f - 0.85f * app.inHole);
+    if (k <= 0.01f) return;
+    const Planet& p = dominantPlanet();
+    NearField::Frame nf = nearFrame(time);
+    float rainA = sky ? 0.62f : 0.15f, snowA = sky ? 0.55f : 0.12f;
+    Renderer2D::Color c{0, 0, 0, k * (rainA + (snowA - rainA) * app.wxSnow)};
+    float* rgb[3] = {&c.r, &c.g, &c.b};
+    for (int i = 0; i < 3; i++) {
+        float rain = p.look.cloudDark[i] * 0.70f + p.look.haze[i] * 0.30f;
+        float snow = p.look.haze[i] * 0.55f + 0.45f;
+        *rgb[i] = (rain + (snow - rain) * app.wxSnow) * std::min(1.0f, nf.light[i]);
+    }
+    Renderer2D& r = app.renderer;
+    r.begin(Mat3(), app.width, app.height);
+    r.beginScreenSpace();
+    r.triangleV(Vec2(-1, -1), c, Vec2(1, -1), c, Vec2(1, 1), c);
+    r.triangleV(Vec2(-1, -1), c, Vec2(1, 1), c, Vec2(-1, 1), c);
+    r.endScreenSpace();
+    r.end();
+}
+
 static void updateShootingStar(float dt) {
     static unsigned int s = 1234567u;
     auto frand = [&]() { s = s * 1664525u + 1013904223u; return (s >> 8) * (1.0f / 16777216.0f); };
@@ -9247,6 +10131,10 @@ static void syncDebugFromJS() {
     gDebug.batBack          = EM_ASM_DOUBLE({ return window.DBG.batBack !== undefined ? window.DBG.batBack : $0; }, gDebug.batBack);
     gDebug.idleAfter        = EM_ASM_DOUBLE({ return window.DBG.idleAfter !== undefined ? window.DBG.idleAfter : $0; }, gDebug.idleAfter);
     gDebug.idleZoom         = EM_ASM_DOUBLE({ return window.DBG.idleZoom !== undefined ? window.DBG.idleZoom : $0; }, gDebug.idleZoom);
+    gDebug.fish             = EM_ASM_DOUBLE({ return window.DBG.fish !== undefined ? window.DBG.fish : $0; }, gDebug.fish);
+    gDebug.weather          = EM_ASM_DOUBLE({ return window.DBG.weather !== undefined ? window.DBG.weather : $0; }, gDebug.weather);
+    gDebug.weatherNow       = EM_ASM_DOUBLE({ return window.DBG.weatherNow !== undefined ? window.DBG.weatherNow : $0; }, gDebug.weatherNow);
+    gDebug.weatherKind      = EM_ASM_DOUBLE({ return window.DBG.weatherKind !== undefined ? window.DBG.weatherKind : $0; }, gDebug.weatherKind);
     gDebug.caveJetLight     = EM_ASM_DOUBLE({ return window.DBG.caveJetLight !== undefined ? window.DBG.caveJetLight : $0; }, gDebug.caveJetLight);
     gDebug.flameBlue        = EM_ASM_DOUBLE({ return window.DBG.flameBlue !== undefined ? window.DBG.flameBlue : $0; }, gDebug.flameBlue);
     gDebug.liftDelay        = EM_ASM_DOUBLE({ return window.DBG.liftDelay !== undefined ? window.DBG.liftDelay : $0; }, gDebug.liftDelay);
@@ -9538,6 +10426,22 @@ extern "C" EMSCRIPTEN_KEEPALIVE int debugSpawnCrawler(float along) {
 
 // Dev hook: a sea serpent now, near the astronaut (who should be in deep
 // water). Returns how many there are, 0 if the water here will not hold one.
+// Module._debugFall(angleDeg): how hard rain or snow is coming down at that
+// angle round the world you are at, 0..1; + 2 where what falls is snow.
+extern "C" EMSCRIPTEN_KEEPALIVE float debugFall(float angleDeg) {
+    const Planet& p = dominantPlanet();
+    return fallAt(p, angleDeg) + (snowsAt(p, angleDeg) ? 2.0f : 0.0f);
+}
+
+// Module._debugFindFish(big): the angle round the world you are at where the
+// nearest school of fish to the player lives (degrees; -1000 if it has none).
+// `big` = 1: where the nearest of the big ones lives instead.
+extern "C" EMSCRIPTEN_KEEPALIVE float debugFindFish(int big) {
+    const Planet& p = dominantPlanet();
+    Vec2 me = playerPos() - p.center;
+    return Fish::nearest(p, atan2d(me.y, me.x), gDebug.fish, big != 0);
+}
+
 // Module._debugSpawnSerpent()
 extern "C" EMSCRIPTEN_KEEPALIVE int debugSpawnSerpent() {
     if (!app.spacewalking) return -1;
@@ -9769,8 +10673,36 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
             first = false;
         }
     }
-    items += "],\"inWater\":" + std::to_string(app.astronaut.wet) + ",\"inHole\":" + std::to_string(app.inHole) +
-             ",\"hitStop\":" + std::to_string(app.hitStop);
+    // The others' creatures (Net::foes) at this world: on screen as drawn,
+    // kind (Net::FoeKind), state, hits left, owner, gone from their list.
+    items += "],\"foes\":[";
+    {
+        const Planet& p = dominantPlanet();
+        Mat3 vm = app.view.matrix(app.width, app.height);
+        bool first = true;
+        for (const Net::Foe& f : Net::foes) {
+            if (f.planet != app.dominantIdx) continue;
+            Vec2 c = f.kind == Net::CRAWLER ? f.c.bodyCenter() : f.pos();
+            Vec2 clip = vm.transform(p.center + c - c.normalize() * NearField::WALK_DROP);
+            int hp = f.kind == Net::CRAWLER ? f.c.hp : f.kind == Net::BAT ? f.b.hp : f.s.hp;
+            char buf[192];
+            Vec2 me = app.astronaut.pos - p.center;
+            float d = (me + me.normalize() * Astronaut::BODY_UP - c).length();
+            snprintf(buf, sizeof(buf), "%s{\"x\":%.0f,\"y\":%.0f,\"kind\":%d,\"state\":%d,\"hp\":%d,\"owner\":%d,\"orphan\":%d,\"d\":%.1f}",
+                     first ? "" : ",", (clip.x * 0.5f + 0.5f) * app.width, (1.0f - (clip.y * 0.5f + 0.5f)) * app.height,
+                     f.kind, f.state(), hp, f.owner, f.orphan ? 1 : 0, d);
+            items += buf;
+            first = false;
+        }
+    }
+    items += "],\"peers\":" + std::to_string((int)Net::peers.size());
+    items += ",\"inWater\":" + std::to_string(app.astronaut.wet) + ",\"inHole\":" + std::to_string(app.inHole) +
+             ",\"hitStop\":" + std::to_string(app.hitStop) +
+             ",\"sway\":[" + std::to_string(app.swayClock) + "," + std::to_string(app.swayRate) + "]" +
+             ",\"weather\":[" + std::to_string(app.wxFall) + "," + std::to_string(app.wxSnow) + "," +
+             std::to_string(app.wxDrawn) + "]" +
+             ",\"fish\":[" + std::to_string(app.fishSeen) + "," + std::to_string(app.fishAir) + "," +
+             std::to_string(app.fishNear) + "]";
     items += ",\"sunHere\":" + std::to_string(sunHeight(dominantPlanet(), playerPos() - dominantPlanet().center)) +
              ",\"sword\":" + std::to_string(app.swordT) +
              ",\"swordAng\":" + std::to_string(app.astronaut.swordAng) +
@@ -10270,7 +11202,7 @@ static void mainLoop() {
     // The other players: move them along, and catch up on cave formations
     // they mined before this world's caves were built here. (Telling them
     // where I am waits for the laser, below.)
-    Net::update(timeScale);
+    Net::update(timeScale, dt);
     if (app.online) Net::applyPending();
 
     // The suit, the scanner's clock, the herd, the jump.
@@ -10300,6 +11232,8 @@ static void mainLoop() {
     updateView(timeScale);
     updateShootingStar(dt);
     updateWind(dt);
+    updateSway(dt);
+    updateWeather(dt);
 
     // Collector, regrowth of what it cut, and the bits it throws off. After
     // the camera: the cursor is turned into a world point through the view,
@@ -10411,6 +11345,9 @@ static void mainLoop() {
     //     their lower ends so they read as landing on the ground.
     drawLightShafts(viewMat, shaderTime);
 
+    // 1f) Under rain or snow, the sky and all of that goes grey.
+    drawWeatherVeil(shaderTime, true);
+
     // 2) Planet bodies: SDF fill + material + slope lighting + crosshatch +
     //    day/night terminator, one fullscreen pass over every body (near
     //    planet from the live density field, far ones from silhouette rows).
@@ -10460,6 +11397,10 @@ static void mainLoop() {
         endInCave();
     }
 
+    // 2d) Rain and snow, the part that falls behind the ship and the walker
+    //     (the rest: 3c1b).
+    drawWeather(viewMat, shaderTime, false);
+
     // 3) Face fill (atmosphere mode 1): from space, the sky sphere tints the
     //    planet face; near the surface it's gated to zero so the ground stays
     //    clear.
@@ -10499,6 +11440,8 @@ static void mainLoop() {
     drawFlares(shaderTime);
     // Night crawlers and cave bats, on the walking line: behind the astronaut.
     drawEnemies(shaderTime);
+    // The fish, in the water with whoever is in it.
+    drawFish(shaderTime, dt);
     // The astronaut after the ship: stepping out (and walking past it) they
     // are in front of it, never hidden behind the hull.
     if (app.spacewalking) app.astronaut.draw(app.renderer, dominantPlanet());
@@ -10563,6 +11506,8 @@ static void mainLoop() {
 
     // 3c1a) The wind, over what stands on the ground.
     drawWind(viewMat, shaderTime);
+    // 3c1b) Rain and snow in front of them.
+    drawWeather(viewMat, shaderTime, true);
 
     // 3c2) Underground it is dark: everything below the ground line, but
     //      what the lights around the player reach (drawCaveDark).
@@ -10585,6 +11530,7 @@ static void mainLoop() {
 
     // 5) Drifting dust motes (atmospheric volume), then the framing vignette —
     //    the topmost screen-space layers.
+    drawWeatherVeil(shaderTime, false);      // the dull light under rain or snow
     drawMotes(shaderTime);
     drawWarpStreaks(viewMat, shaderTime);
     drawVignette();

@@ -50,6 +50,7 @@ SOURCES="
     $SRC_DIR/entities/crawler.cpp
     $SRC_DIR/entities/bat.cpp
     $SRC_DIR/entities/serpent.cpp
+    $SRC_DIR/entities/fish.cpp
     $SRC_DIR/input/input.cpp
 "
 

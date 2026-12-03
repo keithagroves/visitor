@@ -237,6 +237,30 @@ computed sky.**
      faster, in a gust; a handful on a windy world, one or two on a calm
      one, none where there is no air. If they read as scratches on the
      screen there are too many.
+   - **Rain is thin pale streaks; snow is round flakes.** A drop is one
+     flat streak a pixel or so wide, pointed at the tail, in the horizon's
+     pale colour and the hour's light. A flake is a small round speck the
+     colour of the snow on the ground, with a faint streak behind it the
+     way it is going: a still frame of snow at night has to read as
+     something falling, never as stars. Three depths, told apart by size,
+     speed and strength: far off (lost behind the ground's edge), just
+     behind the walking line, and in front of it, over the ship and the
+     walker. What lands on the strip of ground leaves a sliver that
+     widens and fades, with two drops hopping out of it; on water, a ring
+     (an outline, like the other rings); a flake just lands. Both lean
+     with the wind, snow far more. Under either the sky closes in: one
+     flat grey wash over the sky and the far ranges, laid behind the
+     ground so the ground stands out, and a lighter one over everything
+     for the dull light. No glow, no lightning, nothing under the ground.
+   - **A fish is three flat tones.** A lens of a body in one bright
+     colour, a paler belly, darker fins and tail (the tail wags; that is
+     all that moves), a dot of an eye when it is big enough on screen to
+     have one, and on some worlds one band behind the head. No outline, no
+     scales, no shine. The colour is the far side of the wheel from that
+     world's water, so a school reads at a glance against it; the big ones
+     are the same fish with a darker back. One coming about is drawn
+     thinner as it turns, then facing the other way. Like the serpent they are
+     drawn where the swimmer is, so the water's tint falls on all alike.
    - **A sea serpent is a dark shape in the water with a paler back.** Two
      flat tones from the deep water's own colour, a row of small fins, a
      wedge of a head. Its eye is pale until the tell, then ember with one
@@ -339,6 +363,12 @@ computed sky.**
   crust, in front of the walker, over the bed in front); colors in
   `PlanetLook::water` / `waterDeep`; spray, bubbles and rings are particle
   modes 4–6 (`updateWaterFx`, `drawLaserFx`).
+- Fish: `Fish::kind` (a world's own build and colours) and `drawOne` in
+  src/entities/fish.cpp; `fish` knob.
+- Rain and snow: `fallAt` / `snowsAt` (where and what), `drawWeather` (the
+  drops, two passes: behind the walker and in front), `drawWeatherVeil`
+  (the grey washes) in main.cpp; `weather`, `weatherNow`, `weatherKind`
+  knobs.
 - Ridge layers: the `specs[]` table in [planet.cpp](../src/world/planet.cpp)
   (alpha/skyMix per layer; tints from the look) + `drawRidges` in main.cpp
   (dusk/night grading, the black star mask, and the stencil that makes the

@@ -87,7 +87,12 @@ void Serpent::swim(const Planet& p, Vec2 want, float speed, float timeScale) {
         vel = vel * -0.6f;
         turn = -turn;
     }
+    trail();
+}
+
+void Serpent::trail() {
     // Its body follows, each point drawn after the one ahead.
+    Vec2 up = unit(local, Vec2(0, -1)), along(-up.y, up.x);
     joint[0] = local;
     for (int i = 1; i < JOINTS; i++) {
         Vec2 d = joint[i] - joint[i - 1];

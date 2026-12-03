@@ -9,7 +9,8 @@ tags: [entities, lander, cow, astronaut, crawler, bat, combat, physics]
 The five gameplay actors. All live in planet world-space, read gravity and the
 surface silhouette from the [Planet](world.md), and draw themselves through the
 [Renderer2D](graphics.md). They are forward-simulated by the
-[core loop](core.md) each frame.
+[core loop](core.md) each frame. (The fish are the exception: scenery worked
+out from the clock each frame, with nothing stored.)
 
 ```mermaid
 flowchart TD
@@ -18,6 +19,7 @@ flowchart TD
     Astronaut["Astronaut<br/>spacewalk, jetpack, hand tool, light sword"]
     Crawler["Crawler<br/>night creature, stalk / pounce"]
     Bat["Bat<br/>cave flyer, hover / dive"]
+    Fish["Fish<br/>schools in the water, off the clock"]
     Planet["Planet<br/>gravity · surface · rockAt() · dig()"]
     Renderer["Renderer2D"]
 
@@ -32,6 +34,9 @@ flowchart TD
     Bat -->|bounce off rock| Planet
     Bat --> Renderer
     Bat -. bites .-> Astronaut
+    Fish -->|bed, sea level| Planet
+    Fish --> Renderer
+    Fish -. keep clear of .-> Astronaut
     Lander -. beam catches .-> Cow
     Crawler -. bites .-> Astronaut
     Astronaut -. sword cuts .-> Crawler
@@ -41,6 +46,7 @@ flowchart TD
     click Astronaut call navigate("../../src/entities/astronaut.cpp")
     click Crawler call navigate("../../src/entities/crawler.cpp")
     click Bat call navigate("../../src/entities/bat.cpp")
+    click Fish call navigate("../../src/entities/fish.cpp")
     click Planet call navigate("world.md")
     click Renderer call navigate("graphics.md")
 ```
@@ -187,6 +193,24 @@ flowchart TD
   front: dark body, scalloped wings that beat, ears, and a pale mask with
   dark eye holes (the Hollow Knight look the user asked for); faded by how
   far the player is down a hole, so it never shows through the ground.
+- **Fish** — not actors like the others: nothing is stored and nothing is
+  simulated. `Fish::draw` rules the world's water into stretches (`CELL`),
+  asks a hash of the stretch and the world's seed whether a school lives
+  there (`schoolAt`: only where the water is deep enough, roaming as far
+  either way as it stays so), and works out where each fish is from the
+  shared clock (`pathAt`: back and forth along the stretch on two waves
+  that never repeat together, each fish a little behind the one ahead), so
+  every player sees the same fish and nothing goes over the net. A leap is
+  a slot of the same clock that a fish takes now and then (run-up, a
+  ballistic arc, the dive, easing back into its place); the frame it
+  crosses the surface it hands back a `Splash`, and the core loop makes
+  the spray and the ring. Keeping clear is worked out afresh each frame
+  too: the core loop passes what is in the water (`Threat`: me, the ship
+  afloat, other players swimming, sea serpents) and each fish in reach is
+  pushed straight away from it; where the bed or the surface stops that
+  short, the rest of the way sideways, which is what makes one dart past
+  in shallow water. `Fish::kind(planet)` is the world's own build and
+  colours. Drawn on the walking line, as a swimmer is.
 
 ## Source
 
@@ -206,6 +230,11 @@ flowchart TD
 - [src/entities/bat.h](../../src/entities/bat.h) ·
   [bat.cpp](../../src/entities/bat.cpp) — the cave bat's state machine,
   flight and drawing.
+- [src/entities/fish.h](../../src/entities/fish.h) ·
+  [fish.cpp](../../src/entities/fish.cpp) — where the schools are, how each
+  fish swims and leaps, keeping clear, and the drawing. What they keep
+  clear of and the splashes are in [main.cpp](../../src/core/main.cpp)
+  (`drawFish`).
 
 ## Related
 

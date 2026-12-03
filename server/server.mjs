@@ -18,8 +18,13 @@
 //   client -> server
 //     {t:'join', seed, name, hue}            enter a system's room (hue: the
 //                                            colour I would like)
-//     {t:'s', p, d:[...], o?:[[kind, ...]]}  my state (p = the world I am at),
-//                                            with any changes I made since
+//     {t:'s', p, d:[...], o?:[[kind, ...]], e?:[...], h?:[...]}
+//                                            my state (p = the world I am at),
+//                                            with any changes I made since; e:
+//                                            my creatures there (12 numbers
+//                                            each, main.cpp Net::Foe), h: my
+//                                            cuts on others' ([owner id, key,
+//                                            push x, push y] each)
 //     {t:'ops', o:[[kind, ...], ...]}        changes to the world
 //     {t:'op', o:[kind, ...]}                one change (older clients)
 //     {t:'ping', c}                          clock sync
@@ -28,7 +33,10 @@
 //                                            (hue: my colour, this session)
 //     {t:'log', ops:[...]}                   more of the world log: \`logs\` of
 //                                            these follow the welcome
-//     {t:'s', id, p, d}                      a nearby player's state
+//     {t:'s', id, p, d, e?, h?}              a nearby player's state (and
+//                                            creatures, and cuts: the one
+//                                            whose id is first in a cut is the
+//                                            creature's owner)
 //     {t:'op', o:[time, kind, ...], id}      someone changed the world
 //     {t:'bye', id}                          a player left your vicinity
 //     {t:'roster', players:[{id, name, p, hue}]}  who is in the system
@@ -104,6 +112,22 @@ function roster(r) {
         t: 'roster',
         players: [...r.players.values()].map((u) => ({ id: u.id, name: u.name, p: u.planet, hue: u.hue })),
     });
+}
+
+// A player's state as it goes on to the others at their world: with their
+// creatures (e) and their cuts on others' (h), numbers only, if they sent any.
+// Not logged: they matter only now.
+const MAX_FOE_NUMBERS = 24 * 12;
+const MAX_HIT_NUMBERS = 16 * 4;
+function numbers(a, most) {
+    return Array.isArray(a) && a.length && a.length <= most ? a.map((x) => (Number.isFinite(+x) ? +x : 0)) : null;
+}
+function stateOut(id, p, m) {
+    const out = { t: 's', id, p, d: m.d };
+    const e = numbers(m.e, MAX_FOE_NUMBERS), h = numbers(m.h, MAX_HIT_NUMBERS);
+    if (e) out.e = e;
+    if (h) out.h = h;
+    return out;
 }
 
 // Changes to the world: stamped with the room clock, logged, and sent to
@@ -210,7 +234,7 @@ app.ws('/*', {
                     app.publish(roomTopic(r), roster(r));
                 }
                 if (Array.isArray(m.d) && m.d.length <= 64)
-                    ws.publish(planetTopic(r, p), JSON.stringify({ t: 's', id: u.id, p, d: m.d }));
+                    ws.publish(planetTopic(r, p), JSON.stringify(stateOut(u.id, p, m)));
                 if (Array.isArray(m.o)) changes(ws, u, r, m.o);
                 break;
             }

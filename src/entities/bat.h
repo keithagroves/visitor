@@ -66,6 +66,7 @@ public:
     int   swingHit = -1;        // the last sword swing that hit it
     int   roostId = -1;         // which roost it came from (the caller's bookkeeping)
     unsigned int seed = 1;
+    int   netId = 0;            // which of its owner's it is, online (main.cpp, Net: foes)
 
 private:
     void fly(const Planet& p, float timeScale);   // move, bounce off the rock, stay underground

@@ -29,6 +29,7 @@ set(SOURCES
     src/entities/crawler.cpp
     src/entities/bat.cpp
     src/entities/serpent.cpp
+    src/entities/fish.cpp
     src/input/input.cpp
 )
 

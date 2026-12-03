@@ -65,7 +65,7 @@ struct Grow {
     const Species& s;
     Canvas& out;
     unsigned int seed;
-    float H, time, phase, px;
+    float H, clock, phase, px;
     Part part = Whole;          // which of it is wanted
     float wind = 0.0f;          // how hard it blows across it, -1 .. 1
     float first = 0.0f;         // (Canopy: the length of the limbs off the trunk)
@@ -75,12 +75,15 @@ struct Grow {
     // is not drawn: detail left out for being too small moves nothing else.
     float rnd(unsigned int node, unsigned int salt) const { return hash01(seed + node * 0x632BE5ABu, salt + s.id); }
     float rr(unsigned int node, unsigned int salt, float a, float b) const { return a + (b - a) * rnd(node, salt); }
+    float pace = 1.0f;          // how fast it moves in the air beside a small plant (see draw)
     // Degrees of movement in the air, for something `gain` far out on the plant.
-    // In a wind it leans downwind and moves faster and further.
+    // In a wind it leans downwind and moves further; and faster, but that
+    // is the clock's doing (it runs on faster in a gust: the wind's strength
+    // must never multiply a clock here, or every change in the wind is a
+    // jump in where the plant is, bigger the longer the game has run).
     float sway(float gain, unsigned int node) const {
         float blow = fabsf(wind);
-        return (sinf(time * (0.6f + 1.3f * blow) + phase + (float)(node % 89u) * 0.47f) * (1.0f + 1.4f * blow) +
-                wind * 2.2f) * s.sway * gain;
+        return (sinf(clock * pace + phase + (float)(node % 89u) * 0.47f) * (1.0f + 1.4f * blow) + wind * 2.2f) * s.sway * gain;
     }
 
     // (Every shape goes out through here, which knows which part is wanted.)
@@ -928,10 +931,14 @@ void tones(const Species& s, const float flora[3], const float mineral[3], float
     }
 }
 
-void draw(const Species& s, float size, float phase, float time, float px, Canvas& out, Part part, float wind) {
+void draw(const Species& s, float size, float phase, float clock, float px, Canvas& out, Part part, float wind) {
     if (size <= 0.0f) return;
     unsigned int seed = (unsigned int)(fabsf(phase) * 10000.0f) * 2654435761u + s.id;
-    Grow g{s, out, seed, size, time, phase, px > 1e-4f ? px : 1e-4f, part, clampf(wind, -1.0f, 1.0f)};
+    Grow g{s, out, seed, size, clock, phase, px > 1e-4f ? px : 1e-4f, part, clampf(wind, -1.0f, 1.0f)};
+    // The bigger the plant, the slower it moves: a tree at half the pace of
+    // something knee high. By the species, not the plant (one growing must
+    // not change pace), and in eighths, so the clock can wrap (SWAY_WRAP).
+    g.pace = roundf(8.0f * clampf(sqrtf(60.0f / std::max(1.0f, 0.5f * (s.sizeMin + s.sizeMax))), 0.5f, 1.0f)) / 8.0f;
     switch (s.family) {
     case Stalk:  g.stalk(); break;
     case Fern:   g.fern(); break;

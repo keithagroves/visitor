@@ -85,6 +85,22 @@ function pickHue(want, taken) {
     return best;
 }
 
+// A player's state as it goes on to the others at their world, with their
+// creatures (e) and their cuts on others' (h), numbers only (see
+// server/server.mjs). Not logged.
+const MAX_FOE_NUMBERS = 24 * 12;
+const MAX_HIT_NUMBERS = 16 * 4;
+function numbers(a, most) {
+    return Array.isArray(a) && a.length && a.length <= most ? a.map((x) => (Number.isFinite(+x) ? +x : 0)) : null;
+}
+function stateOut(id, p, m) {
+    const out = { t: 's', id, p, d: m.d };
+    const e = numbers(m.e, MAX_FOE_NUMBERS), h = numbers(m.h, MAX_HIT_NUMBERS);
+    if (e) out.e = e;
+    if (h) out.h = h;
+    return out;
+}
+
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
                'Access-Control-Allow-Headers': 'Content-Type' };
 function json(body, status = 200, extra = {}) {
@@ -216,7 +232,7 @@ export class Room extends DurableObject {
                     for (const q of list) Room.send(q.ws, r);
                 }
                 if (Array.isArray(m.d) && m.d.length <= 64) {
-                    const text = JSON.stringify({ t: 's', id: u.id, p, d: m.d });
+                    const text = JSON.stringify(stateOut(u.id, p, m));
                     for (const q of list || this.players()) if (q.u.id !== u.id && q.u.planet === p) Room.send(q.ws, text);
                 }
                 // Changes to the world ride along with the state.

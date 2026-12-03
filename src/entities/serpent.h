@@ -46,6 +46,10 @@ public:
     bool hit(Vec2 dir);
     // Swim off and fade (nobody left in the water).
     void leave();
+    // Lay the body after the head (each point drawn after the one ahead):
+    // swimming does it; a copy shown for another player (main.cpp) does it
+    // itself.
+    void trail();
 
     bool alive() const { return state != State::Gone && state != State::Dying && state != State::Leaving; }
     bool gone() const { return state == State::Gone; }
@@ -68,6 +72,7 @@ public:
     bool  bitten = false;
     int   swingHit = -1;        // the last swing that hit it
     unsigned int seed = 1;
+    int   netId = 0;            // which of its owner's it is, online (main.cpp, Net: foes)
 
 private:
     void swim(const Planet& p, Vec2 want, float speed, float timeScale);

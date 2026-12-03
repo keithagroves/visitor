@@ -158,6 +158,18 @@ struct Debug {
     // after this many seconds, to this share of the usual zoom (1 = never).
     float idleAfter = 4.0f;
     float idleZoom = 0.6f;
+    // Fish (entities/fish.h): how many of a world's stretches of water have a
+    // school (1 = as tuned, 0 = no fish).
+    float fish = 1.0f;
+    // Rain and snow (main.cpp: fallAt, drawWeather). `weather` scales how much
+    // of each world is under it at a time (1 = as tuned, 0 = never).
+    // `weatherNow` pins how hard it is coming down where you are, on any
+    // world with air (-1 = the fronts decide; 0..1), and `weatherKind` what
+    // comes down (-1 = snow where it lands on snow; 0 = rain, 1 = snow): for
+    // tuning the look.
+    float weather = 1.0f;
+    float weatherNow = -1.0f;
+    float weatherKind = -1.0f;
     // How far the jetpack's flame lights the cave while it fires (0 = none).
     float caveJetLight = 130.0f;
     // Lift-off like a rocket's: hold W on the pad and the engine burns this

@@ -61,6 +61,7 @@ struct Frame {
     float viewAngle = 0;     // angle of the camera focus around the planet, degrees
     float halfSpanDeg = 10;  // how far either side of that is on screen
     float time = 0;          // animation clock
+    float sway = 0;          // where the plants' movement in the air has got to (radians; runs on faster in a gust)
     Vec2 toSun;              // unit vector, planet -> star
     float strength = 1;      // surface-dressing fade (0 = don't draw)
     float px = 1;            // world units to a screen pixel (plants leave out what is too small to see)
