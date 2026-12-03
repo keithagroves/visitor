@@ -178,6 +178,10 @@ visual rules are in [docs/art-style.md](docs/art-style.md).
 
 ## License
 
-[AGPL-3.0](LICENSE). You're free to use, modify and share this code, but
-anything you build on it, including a modified version you host online, must
-be released under the same license with its full source.
+[PolyForm Noncommercial 1.0.0](LICENSE). You're free to read, use, modify and
+share this code for anything that doesn't make money: playing, learning,
+teaching, hobby projects.
+
+If you want to use it in something that does make money (selling it, running
+it with ads, building it into a paid product), ask first by
+[opening an issue](https://github.com/keithagroves/visitor/issues).
