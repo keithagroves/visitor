@@ -61,8 +61,10 @@ public:
 
     // Drawn on the walking line (NearField::WALK_DROP below where it
     // physically is), like the astronaut. `body` / `shade` are the world's
-    // tones for it, `eye` the glow of its eyes.
-    void draw(Renderer2D& r, const Planet& p, const float body[3], const float shade[3], float time) const;
+    // tones for it, `eye` the glow of its eyes. `eyesOnly`: nothing but the
+    // eyes (main.cpp draws them again over night's dark: they are light).
+    void draw(Renderer2D& r, const Planet& p, const float body[3], const float shade[3], float time,
+              bool eyesOnly = false) const;
 
     Vec2  local, vel;
     State state = State::Gone;

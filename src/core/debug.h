@@ -146,6 +146,10 @@ struct Debug {
     // Underground it is dark but for the lights you bring (drawCaveDark):
     // 1 = as dark as it gets, 0 = off (caves lit as on the surface).
     float caveDark = 1.0f;
+    // ...and so is the land by night (main.cpp, "Dark nights"): how dark the
+    // ground and what stands on it are where the sun is down, the sky left
+    // as it is (1 = as dark as the caves, 0 = off: night as it was, dim).
+    float nightDark = 1.0f;
     // The suit lamp underground: how far its pool of light reaches (world
     // units, 0 = no lamp) and how bright it is at your feet (0..1).
     float caveLamp = 115.0f;

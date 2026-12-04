@@ -1381,7 +1381,7 @@
                 nightDarkness: 0.16, nightSoftness: 0.30,
                 cameraGroundZoom: 1.8, cameraFraming: 0.4, cameraHorizon: 0.14, cameraSpeedLook: 2.2,
                 walkSpeed: 2.4, jumpSpeed: 3.0, jetpackThrust: 0.115, slideGrip: 0.99,
-                crawlers: 1.0, bats: 1.0, bite: 0.12, fallSafe: 5.0, fallHurt: 1.0, plume: 1.0, flameBlue: 0, caveDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
+                crawlers: 1.0, bats: 1.0, bite: 0.12, fallSafe: 5.0, fallHurt: 1.0, plume: 1.0, flameBlue: 0, caveDark: 1.0, nightDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
                 horizonHaze: 0.7, foreground: 1.0, vignette: 0.35, motes: 0, frontVeil: 0.45,
                 holeFloor: 0.34, holeDepth: 150, oreRichness: 1.0, oreBurn: 3.0,
                 waterLevel: 0, waterTint: 0.42,
@@ -1426,6 +1426,7 @@
                 { key: 'fallHurt',         label: 'Fall damage (0 = none)', min: 0.0, max: 3.0, step: 0.05 },
                 { key: 'plume',            label: 'Exhaust as a fluid (0 = old flame cone)', min: 0.0, max: 2.0, step: 0.05 },
                 { key: 'caveDark',         label: 'Caves: darkness underground (0 = off)', min: 0.0, max: 1.0, step: 0.05 },
+                { key: 'nightDark',        label: 'Night: darkness on the land (0 = off)', min: 0.0, max: 1.0, step: 0.05 },
                 { key: 'caveLamp',         label: 'Caves: your lamp reach (0 = no lamp)', min: 0, max: 600, step: 5 },
                 { key: 'caveLampBright',   label: 'Caves: your lamp brightness', min: 0.0, max: 1.0, step: 0.05 },
                 { key: 'caveSwordBright',  label: 'Caves: blade brightness', min: 0.0, max: 1.0, step: 0.05 },
@@ -2291,7 +2292,7 @@
             // both are only good for the layout they were made under: the
             // chests below are dropped when it changes, and the server starts
             // a system's log afresh (worker/src/index.js: Room).
-            window.WORLD_GEN = 2;
+            window.WORLD_GEN = 3;     // 3: crystals and glowcaps only as finds, deep down (2026-12-04)
             var CAVE_GEN = window.WORLD_GEN;
             window.charmStore = {
                 read: function () {
@@ -2397,7 +2398,7 @@
             // Where each material comes from, for one you have never held.
             var WHERE = {
                 0: 'plants and trees, gathered with the collector', 1: 'rocks on the ground, and ore just under it',
-                9: 'the formations in natural caves (under mesas)', 10: 'natural caves: glowing mushrooms',
+                9: 'the formations in natural caves (under mesas)', 10: 'deep in natural caves: a patch of glowing mushrooms',
                 11: 'deep underground and in deep caves; needs Collector II'
             };
             // A cow from the hold, as a thing to sell (Trade::COW).

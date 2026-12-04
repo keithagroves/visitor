@@ -20,8 +20,8 @@
 //              well in the hall's floor — to
 //   cavern     a big room well below ground level, sometimes entered from a
 //              ledge partway up its wall
-//   grotto     a small crystal-lined room off the cavern, through a low crawl
-//   geode      a second, deeper room, lined with crystal
+//   grotto     a small room off the cavern, through a low crawl
+//   geode      a second, deeper room, lined with crystal (see What glows)
 //
 // THE NETWORK UNDER IT (most caves; see Net, below): rooms of every size on
 // down to a vault as much as 1,900 units under the ground, joined by ramps
@@ -214,7 +214,7 @@ struct Builder {
 //            cannot (you cut yourself a foothold on the way: the user,
 //            "They'll have to carve into the wall to make another launch
 //            spot")
-//   spur     a low crawl to a small crystal-lined dead end
+//   spur     a low crawl to a small dead end
 //
 // The piece is cut, boxed, and kept only if its boxes are clear of every
 // other piece (bar the room it leaves from), inside the territory and well
@@ -917,78 +917,147 @@ void Planet::buildCaves() {
             }
             return 1.0e9f;      // nothing within reach
         };
-        // What grows where: chances per site, by zone.
-        struct Mix { float tite, mite, column, glowcap, crystal, gold; float crystalSize; };
+        // What is there at a site: the floor and ceiling over it (in the
+        // frame b.deep says), whether that ceiling is rock, and how far under
+        // the surface it lies. ok = false where it is not open after all, or
+        // too near the open air to be inside.
+        struct Spot { bool ok; float a, hFloor, hCeil, gap, under; bool roof; Vec2 floorPt, ceilPt; };
+        auto spotAt = [&](float s, float hGuess) {
+            Spot sp{};
+            sp.a = b.angleAt(s);
+            if (sdf(s, b.at(s, hGuess + 14.0f)) > -5.0f) return sp;        // not open here after all
+            // Inside enough to be hidden from the surface (the mouth's own
+            // rim is furnished separately, below).
+            sp.under = surfaceRadius(sp.a) - (b.base(s) + hGuess);
+            if (sp.under < 36.0f) return sp;
+            sp.hCeil = edgeH(s, hGuess + 14.0f, 3.0f, 340.0f);
+            sp.hFloor = edgeH(s, hGuess + 14.0f, -3.0f, 60.0f);
+            if (sp.hCeil > 1.0e8f || sp.hFloor > 1.0e8f) return sp;
+            sp.gap = sp.hCeil - sp.hFloor;
+            // A "ceiling" that is open air (a skylight, a mouth) grows nothing.
+            Vec2 above = b.at(s, sp.hCeil + 4.0f);
+            sp.roof = terrainAt(Vec2(center.x + above.x, center.y + above.y)) > 0.0f;
+            sp.floorPt = b.at(s, sp.hFloor);
+            sp.ceilPt = b.at(s, sp.hCeil);
+            sp.ok = true;
+            return sp;
+        };
+        // Set a crystal or a gold vein in the rock round a site: on the floor
+        // (`floorShare` of the time), on the ceiling, or out of a wall.
+        auto setIn = [&](Rng& r, float s, const Spot& sp, Kind kind, float size, float floorShare) {
+            float where = r.next01();
+            if (where < floorShare) {
+                addProp(sp.floorPt, sp.a + r.range(-14.0f, 14.0f), size, kind, true, 0.2f);
+            } else if (where < 0.75f && sp.roof) {
+                addProp(sp.ceilPt, sp.a + 180.0f + r.range(-14.0f, 14.0f), size, kind, true, 0.15f);
+            } else {
+                // On a wall: out sideways from partway up, to where the rock starts.
+                float side = r.chance(0.5f) ? -1.0f : 1.0f;
+                float h = sp.hFloor + r.range(12.0f, std::max(14.0f, std::min(sp.gap, 160.0f) * 0.6f));
+                float lo = 0.0f, hit = -1.0f;
+                for (float t = 4.0f; t <= 260.0f; t += 4.0f) {
+                    if (sdf(s + side * t, b.at(s + side * t, h)) >= 0.0f) { hit = t; break; }
+                    lo = t;
+                }
+                if (hit < 0.0f) return;
+                for (int it = 0; it < 6; it++) {
+                    float mid = 0.5f * (lo + hit);
+                    if (sdf(s + side * mid, b.at(s + side * mid, h)) >= 0.0f) hit = mid; else lo = mid;
+                }
+                float sw = s + side * hit;
+                // It grows back out of the wall, tipped a little upward.
+                addProp(b.at(sw, h), b.angleAt(sw) - side * r.range(55.0f, 95.0f), size, kind, true, 0.15f);
+            }
+        };
+
+        // What grows where: chances per site, by zone. (What glows is not
+        // here: it is a find, placed room by room below.)
+        struct Mix { float tite, mite, column, gold; };
         static const Mix mixes[] = {
-            /* Gallery */ {0.30f, 0.20f, 0.04f, 0.05f, 0.04f, 0.00f, 18.0f},
-            /* Hall    */ {0.40f, 0.24f, 0.06f, 0.08f, 0.06f, 0.00f, 22.0f},
-            /* Descent */ {0.30f, 0.18f, 0.03f, 0.10f, 0.07f, 0.03f, 20.0f},
-            /* Cavern  */ {0.42f, 0.26f, 0.07f, 0.12f, 0.09f, 0.04f, 26.0f},
-            /* Grotto  */ {0.20f, 0.10f, 0.00f, 0.14f, 0.34f, 0.06f, 28.0f},
-            /* Geode   */ {0.26f, 0.14f, 0.03f, 0.08f, 0.42f, 0.14f, 32.0f},
-            /* Tunnel  */ {0.30f, 0.18f, 0.03f, 0.09f, 0.07f, 0.04f, 20.0f},
-            /* Deep    */ {0.42f, 0.26f, 0.07f, 0.11f, 0.10f, 0.05f, 26.0f},
-            /* Vault   */ {0.24f, 0.12f, 0.03f, 0.08f, 0.46f, 0.18f, 34.0f},
+            /* Gallery */ {0.30f, 0.20f, 0.04f, 0.00f},
+            /* Hall    */ {0.40f, 0.24f, 0.06f, 0.00f},
+            /* Descent */ {0.30f, 0.18f, 0.03f, 0.03f},
+            /* Cavern  */ {0.42f, 0.26f, 0.07f, 0.04f},
+            /* Grotto  */ {0.20f, 0.10f, 0.00f, 0.06f},
+            /* Geode   */ {0.26f, 0.14f, 0.03f, 0.14f},
+            /* Tunnel  */ {0.30f, 0.18f, 0.03f, 0.04f},
+            /* Deep    */ {0.42f, 0.26f, 0.07f, 0.05f},
+            /* Vault   */ {0.24f, 0.12f, 0.03f, 0.18f},
         };
         for (const Site& site : b.sites) {
             b.deep = site.deep;
-            float s = site.s, a = b.angleAt(s);
+            float s = site.s;
             const Mix& mx = mixes[site.zone];
-            if (sdf(s, b.at(s, site.floor + 14.0f)) > -5.0f) continue;        // not open here after all
-            // Inside enough to be hidden from the surface (the mouth's own
-            // rim is furnished separately, below).
-            float under = surfaceRadius(a) - (b.base(s) + site.floor);
-            if (under < 36.0f) continue;
-            float hCeil = edgeH(s, site.floor + 14.0f, 3.0f, 340.0f);
-            float hFloor = edgeH(s, site.floor + 14.0f, -3.0f, 60.0f);
-            if (hCeil > 1.0e8f || hFloor > 1.0e8f) continue;
-            float gap = hCeil - hFloor;
-            // A "ceiling" that is open air (a skylight, a mouth) grows nothing.
-            Vec2 above = b.at(s, hCeil + 4.0f);
-            bool roof = terrainAt(Vec2(center.x + above.x, center.y + above.y)) > 0.0f;
-            Vec2 floorPt = b.at(s, hFloor), ceilPt = b.at(s, hCeil);
-            // The network's crystal and gold: more of both the further down.
-            float rich = site.deep ? 1.0f + 0.7f * clampf((under - 300.0f) / 1200.0f, 0.0f, 1.0f) : 1.0f;
+            Spot sp = spotAt(s, site.floor);
+            if (!sp.ok) continue;
+            // The network's gold: more of it the further down.
+            float rich = site.deep ? 1.0f + 0.7f * clampf((sp.under - 300.0f) / 1200.0f, 0.0f, 1.0f) : 1.0f;
 
-            if (roof && gap >= 46.0f && gap <= 105.0f && rng.chance(mx.column)) {
-                addProp(floorPt, a, gap, Kind::Column, true, 0.3f);
+            if (sp.roof && sp.gap >= 46.0f && sp.gap <= 105.0f && rng.chance(mx.column)) {
+                addProp(sp.floorPt, sp.a, sp.gap, Kind::Column, true, 0.3f);
                 continue;
             }
-            if (roof && rng.chance(mx.tite))
-                addProp(ceilPt, a + 180.0f, std::min(gap * 0.42f, rng.range(14.0f, 30.0f + std::min(gap, 200.0f) * 0.18f)),
+            if (sp.roof && rng.chance(mx.tite))
+                addProp(sp.ceilPt, sp.a + 180.0f, std::min(sp.gap * 0.42f, rng.range(14.0f, 30.0f + std::min(sp.gap, 200.0f) * 0.18f)),
                         Kind::Stalactite, true, 0.2f);
             if (rng.chance(mx.mite))
-                addProp(floorPt, a, std::min(gap * 0.33f, rng.range(10.0f, 24.0f + std::min(gap, 200.0f) * 0.10f)),
+                addProp(sp.floorPt, sp.a, std::min(sp.gap * 0.33f, rng.range(10.0f, 24.0f + std::min(sp.gap, 200.0f) * 0.10f)),
                         Kind::Stalagmite, true, 0.2f);
-            if (rng.chance(mx.glowcap))
-                addProp(floorPt, a, rng.range(9.0f, 15.0f), Kind::Glowcap, true, 0.3f);
-            bool crystal = rng.chance(mx.crystal * rich), gold = rng.chance(mx.gold * rich);
-            for (int pass = 0; pass < 2; pass++) {
-                if (pass == 0 ? !crystal : !gold) continue;
-                Kind kind = pass == 0 ? Kind::Crystal : Kind::GoldVein;
-                float size = pass == 0 ? mx.crystalSize * rng.range(0.7f, 1.2f) : rng.range(11.0f, 17.0f);
-                float where = rng.next01();
-                if (pass == 0 && where < 0.45f) {
-                    addProp(floorPt, a + rng.range(-14.0f, 14.0f), size, kind, true, 0.2f);
-                } else if (where < 0.75f && roof) {
-                    addProp(ceilPt, a + 180.0f + rng.range(-14.0f, 14.0f), size, kind, true, 0.15f);
-                } else {
-                    // On a wall: out sideways from partway up, to where the rock starts.
-                    float side = rng.chance(0.5f) ? -1.0f : 1.0f;
-                    float h = hFloor + rng.range(12.0f, std::max(14.0f, std::min(gap, 160.0f) * 0.6f));
-                    float lo = 0.0f, hit = -1.0f;
-                    for (float t = 4.0f; t <= 260.0f; t += 4.0f) {
-                        if (sdf(s + side * t, b.at(s + side * t, h)) >= 0.0f) { hit = t; break; }
-                        lo = t;
+            if (rng.chance(mx.gold * rich)) setIn(rng, s, sp, Kind::GoldVein, rng.range(11.0f, 17.0f), 0.0f);
+        }
+
+        // ---- What glows: finds, deep down ----------------------------------------
+        // Crystals and glowcaps are not scattered through the caves: nothing
+        // glows above GLOW_TOP, and below it they come all together, as a
+        // CRYSTAL ROOM (walls, floor and ceiling grown over with the world's
+        // crystal) or a PATCH of glowcaps on a stretch of a room's floor. Most
+        // rooms have neither. (The user, 2026-12-04: "Maybe you only see it at
+        // depths, come upon a patch of mushrooms or a room that's crystals.")
+        // Their own stream of numbers, like the chests'.
+        {
+            const float GLOW_TOP = 400.0f;      // units under the ground: nothing glows above
+            Rng grng(seed ^ (0x676c6f77u + (unsigned)mi * 7919u));
+            for (const Builder::RoomAt& rm : b.rooms) {
+                b.deep = rm.deep;
+                float under = surfaceRadius(b.angleAt(rm.sc)) - (b.base(rm.sc) + rm.hf);
+                float pCrystal = 0.0f, pPatch = 0.0f, crystalSize = 26.0f;
+                switch (rm.zone) {
+                    case Geode:  pCrystal = 1.0f;  crystalSize = 30.0f; break;   // a cave's crystal room
+                    case Vault:  pCrystal = 1.0f;  crystalSize = 34.0f; break;   // the bottom of a network
+                    case Grotto: pCrystal = 0.25f; pPatch = 0.15f; crystalSize = 26.0f; break;   // off the cavern; a spur's end
+                    case Cavern: pPatch = 0.25f; break;
+                    case Deep:   pCrystal = 0.015f; pPatch = 0.06f; crystalSize = 28.0f; break;   // the network's rooms
+                    default: break;                                                      // halls: too near the top
+                }
+                // (A cave's geode is its crystal room however deep it is:
+                // mostly 300 to 700 down, and its chest is a crystal room's.)
+                float top = rm.zone == Geode ? 0.0f : GLOW_TOP;
+                float roll = grng.next01();
+                if (under < top) continue;
+                if (roll < pCrystal) {
+                    // A crystal room: most of its floor sites, and the walls
+                    // and ceiling round them.
+                    for (size_t i = rm.site0; i < rm.site1; i++) {
+                        const Site& site = b.sites[i];
+                        if (!grng.chance(0.6f)) continue;
+                        Spot sp = spotAt(site.s, site.floor);
+                        if (!sp.ok || sp.under < top) continue;
+                        setIn(grng, site.s, sp, Kind::Crystal, crystalSize * grng.range(0.7f, 1.2f), 0.45f);
                     }
-                    if (hit < 0.0f) continue;
-                    for (int it = 0; it < 6; it++) {
-                        float mid = 0.5f * (lo + hit);
-                        if (sdf(s + side * mid, b.at(s + side * mid, h)) >= 0.0f) hit = mid; else lo = mid;
+                } else if (roll < pCrystal + pPatch) {
+                    // A patch of glowcaps: a stretch of floor 60 to 130 units
+                    // across, crowded, the biggest caps toward its middle.
+                    float k = b.kap(rm.sc, rm.hf);
+                    float half = grng.range(30.0f, 65.0f) / k;
+                    float mid = rm.sc + grng.range(-0.3f, 0.3f) * std::max(0.0f, rm.w - 2.0f * half);
+                    for (float s = mid - half; s <= mid + half; s += grng.range(5.0f, 9.0f) / k) {
+                        float e = 1.0f - fabsf(s - mid) / half;                   // 1 in the middle, 0 at the edges
+                        if (!grng.chance(0.55f + 0.4f * e)) continue;
+                        Spot sp = spotAt(s, rm.hf);
+                        if (!sp.ok || sp.under < GLOW_TOP) continue;
+                        addProp(sp.floorPt, sp.a + grng.range(-8.0f, 8.0f), grng.range(6.0f, 9.0f) + 7.0f * e * grng.next01(),
+                                Kind::Glowcap, true, 0.3f);
                     }
-                    float sw = s + side * hit;
-                    // It grows back out of the wall, tipped a little upward.
-                    addProp(b.at(sw, h), b.angleAt(sw) - side * rng.range(55.0f, 95.0f), size, kind, true, 0.15f);
                 }
             }
         }

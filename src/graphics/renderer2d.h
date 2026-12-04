@@ -33,6 +33,11 @@ public:
     // ---- state ----
     void fill(float r, float g, float b, float a = 1.0f);
     void setBlend(Blend mode);
+    // While the caller has the stencil set up to mark what is drawn (main.cpp,
+    // markWorld), this is the bit it marks: what is drawn additively is
+    // emitted light, not a thing, and is kept from marking. 0 = the stencil
+    // is none of this renderer's business.
+    GLuint stencilMark = 0;
 
     // Per-vertex RGBA color, for gradient primitives.
     struct Color { float r, g, b, a; };

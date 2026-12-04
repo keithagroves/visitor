@@ -259,7 +259,8 @@ bool Crawler::update(const Planet& p, const Senses& s, float dt, float timeScale
     return false;
 }
 
-void Crawler::draw(Renderer2D& r, const Planet& p, const float body[3], const float shade[3], float time) const {
+void Crawler::draw(Renderer2D& r, const Planet& p, const float body[3], const float shade[3], float time,
+                   bool eyesOnly) const {
     if (state == State::Gone) return;
     Vec2 world = p.center + local;
     float standAngle = atan2d(local.y, local.x) + 90.0f;
@@ -303,7 +304,7 @@ void Crawler::draw(Renderer2D& r, const Planet& p, const float body[3], const fl
     // Drawn on the walking line, NearField::WALK_DROP below where it stands.
     r.translate(0.0f, NearField::WALK_DROP);
     // Contact shadow (on the ground, so before it grows or tilts).
-    if (grounded || state == State::Emerging || state == State::Burrowing) {
+    if (!eyesOnly && (grounded || state == State::Emerging || state == State::Burrowing)) {
         r.fill(0.02f, 0.03f, 0.05f, 0.25f * alpha * grow);
         r.ellipse(0.0f, 0.5f, 13.0f * scale, 3.6f * scale, 16);
     }
@@ -314,6 +315,7 @@ void Crawler::draw(Renderer2D& r, const Planet& p, const float body[3], const fl
     r.scale(1.0f + 0.15f * stretch, 1.0f - 0.12f * stretch - 0.15f * crouch);
     r.translate(0.0f, 2.5f * crouch);
 
+    if (!eyesOnly) {
     // ---- Legs: far pair in shade, near pair over the body ------------------
     // Two pairs, front and back, stepping in turn; tucked back in a pounce.
     auto leg = [&](float hipX, float phase, bool near) {
@@ -371,6 +373,8 @@ void Crawler::draw(Renderer2D& r, const Planet& p, const float body[3], const fl
         r.ellipse(-1.0f, -8.0f, 13.0f, 6.0f, 22);
         r.ellipse(11.0f, -8.5f, 6.0f, 4.6f, 18);
     }
+
+    }   // (!eyesOnly)
 
     // Eyes: the one accent, emitted light — a small hot core and one smooth
     // halo, so in the dark that is what you see first.

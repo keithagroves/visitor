@@ -884,6 +884,7 @@ void main() {
     accumA += alpha * (1.0 - accumA);
   }
   if (u_veilPass == 2) discard;         // the mask marks open cave space only
+  if (accumA <= 0.0) discard;           // (nothing here: leave the pixel alone altogether)
   fragColor = vec4(accumCol, accumA);   // premultiplied "over"
 }
 )";
@@ -1011,7 +1012,8 @@ void main() {
 }
 )";
 
-// The dark under the ground (see "Dark caves, and flares", with drawCaveDark).
+// The dark: under the ground, and over the land by night (see "Dark caves,
+// and flares" and "Dark nights", with drawDark).
 static const char* kCaveDarkFrag = R"(#version 300 es
 precision highp float;
 uniform vec2 u_resolution;
@@ -1025,7 +1027,22 @@ uniform float u_span;           // ...and the half-span the samples cover
 const int SAMPLES = 64;
 uniform float u_surf[SAMPLES];  // the ground line's radius across that span
 uniform float u_dark;           // 0 (on the surface) .. 1 (down a hole)
-const int MAX_LIGHTS = 24;
+uniform float u_night;          // how dark night is in this pass (0 = it lays none)
+uniform vec2 u_toSun;           // from the world's center toward its star (unit)
+uniform vec2 u_nightEdge;       // the sun's height where the dark is full, and where it begins
+// Night falls on the land: on what the caller's stencil marks as standing on
+// it (u_land = 0: all of the pass is that), and on the ground itself, which
+// is measured here as the body pass draws it (u_land = 1), so its edge
+// against the sky is as smooth as the ground's own.
+uniform float u_land;
+uniform sampler2D u_terrainTex; // terrain radius per angle (one row per planet)
+uniform int u_row;              // ...this world's row of it
+uniform sampler2D u_fieldTex;   // the live density grid (the body pass's)
+uniform float u_fieldOn;        // 1 = that grid is this world's
+uniform vec2 u_fieldOrigin;
+uniform float u_fieldCell;
+uniform vec2 u_fieldSize;
+const int MAX_LIGHTS = 32;
 uniform vec4 u_light[MAX_LIGHTS];   // xy, radius, strength
 uniform vec3 u_lightCol[MAX_LIGHTS];
 uniform vec2 u_lightAim[MAX_LIGHTS];  // which way it throws its light, times how much (0 = all round)
@@ -1051,6 +1068,34 @@ void main() {
   // The first stretch under the ground line is the ground in front of the
   // walker and the mouth of the hole: it darkens from there down.
   float dark = u_dark * smoothstep(14.0, 120.0, depth);
+  // Night: over all of it, the ground and what stands on it (the caller's
+  // stencil keeps this pass off the sky), where the sun is under the
+  // horizon: coming on through dusk.
+  if (u_night > 0.0) {
+    vec2 outward = d / max(r, 1.0);
+    float night = u_night * (1.0 - smoothstep(u_nightEdge.x, u_nightEdge.y, dot(outward, u_toSun)));
+    if (u_land > 0.5 && night > 0.0) {
+      // How much of this pixel is the ground (kBodyFrag's own coverage: the
+      // rock across its anti-aliased edge, and anything under the outline).
+      float a360 = ang < 0.0 ? ang + 360.0 : ang;
+      int n = textureSize(u_terrainTex, 0).x;
+      float fidx = a360 / 360.0 * float(n);
+      int t0 = int(fidx) % n;
+      int t1 = (t0 + 1) % n;
+      float surfaceR = mix(texelFetch(u_terrainTex, ivec2(t0, u_row), 0).r,
+                           texelFetch(u_terrainTex, ivec2(t1, u_row), 0).r, fract(fidx));
+      float aaw = max(1.5 / u_viewScale, 0.0001);
+      float terrain = surfaceR - r;
+      if (u_fieldOn > 0.5)
+        terrain = texture(u_fieldTex, ((world - u_fieldOrigin) / u_fieldCell + 0.5) / u_fieldSize).r;
+      float rock = clamp(terrain / aaw + 0.5, 0.0, 1.0);
+      // (From a little under the outline, not at it: the outline has fine
+      // bumps the grid has not, and they showed as teeth along the horizon.)
+      float below = 1.0 - smoothstep(surfaceR - u_fieldCell - 3.0, surfaceR - 3.0, r);
+      night *= clamp(rock + below * (1.0 - rock), 0.0, 1.0);
+    }
+    dark = max(dark, night);
+  }
   if (dark <= 0.002) discard;
 
   // How much light gets here, and what colour it is.
@@ -1268,6 +1313,7 @@ void main() {
       accumA += a * (1.0 - accumA);
     }
   }
+  if (accumA <= 0.0) discard;           // (no water here: leave the pixel alone altogether)
   fragColor = vec4(accumCol, accumA);   // premultiplied "over"
 }
 )";
@@ -1673,7 +1719,7 @@ struct App {
     bool plumeGround = false;       // some of its cells are marked as ground
     int plumeMaskAge = 0;           // frames since the ground under it was last looked at
 
-    // Dark caves and flares (updateFlares / drawCaveDark). The flares you
+    // Dark caves and flares (updateFlares / drawDark). The flares you
     // carry are an item (pack[Items::FLARE]; traders make them, the item bar
     // throws one). `thrown`: the ones burning, planet-relative, on the world
     // they were thrown on.
@@ -1681,6 +1727,8 @@ struct App {
     std::vector<Flare> thrown;
     bool prevFlareKey = false;
     bool darkHinted = false;        // said once a session: it's dark, flares help
+    bool nightHinted = false;       // ...and the same for the first night out on foot
+    float nightShown = 0.0f;        // how dark night is where the player is, as last drawn (0..1)
     // Rooms (see "Rooms", below). The rooms themselves are the worlds'
     // (Planet::rooms), like the tunnels.
     bool placing = false;           // a room is in hand: the pointer shows where it would go, and a click puts it up
@@ -4609,7 +4657,7 @@ static constexpr float CHEST_SHOW = 2.6f;       // ...and what was in it hangs o
 static constexpr float CHARM_CHESTS = 0.4f;     // the share of chests that hold a charm (a vault's or a crystal room's always does)
 static constexpr float RARE_DEPTH = 600.0f;     // ...and from this far down one of those can hold a rare one
 static constexpr float LEGEND_DEPTH = 1300.0f;  // a vault's chest this far down can hold a legendary one: a gold chest
-static const float CHEST_GLOW[3] = {0.78f, 0.68f, 1.00f};   // their light: pale violet, like nothing else down there
+static const float CHEST_GLOW[3] = {0.78f, 0.68f, 1.00f};   // the light out of one opened: pale violet, like nothing else down there
 static const float CHEST_GOLD[3] = {1.00f, 0.80f, 0.42f};   // ...but for the ones that can hold a legendary stone: gold
 
 static unsigned int chestHash(unsigned int n) {
@@ -4893,8 +4941,10 @@ static void updateChests(float dt, bool live) {
 }
 
 // The chests' light near the view, as lights for the dark and for the cave
-// walls (physical positions): one still shut glows, the one being opened
-// flares and then dies down, an opened one is dark.
+// walls (physical positions): the one being opened flares and then dies
+// down. One still shut gives no light: you come on it with your lamp or a
+// flare (the user, 2026-12-04: "I don't think chests should glow. It's a
+// little too obvious.").
 struct ChestLight { Vec2 pos; float radius, strength; const float* col; };
 static int chestLights(ChestLight* out, int maxCount) {
     if (app.dominantIdx != app.activeFieldIdx) return 0;
@@ -4907,15 +4957,11 @@ static int chestLights(ChestLight* out, int maxCount) {
         const Planet::Chest& c = p.chests[i];
         Vec2 at = p.center + c.local + Vec2(cosd(c.dir), sind(c.dir)) * 10.0f;
         if ((at - focus).length() > reach) continue;
-        float radius = 96.0f + 7.0f * sinf(time * 1.7f + (float)i), strength = 0.62f;
-        if (chestBusy(app.dominantIdx, i)) {
-            float u = std::min(1.0f, app.chestFx.t / CHEST_OPEN);
-            float left = app.chestFx.given ? std::max(0.0f, 1.0f - (app.chestFx.t - CHEST_OPEN) / CHEST_SHOW) : 1.0f;
-            radius = (96.0f + 150.0f * u) * (0.25f + 0.75f * left);
-            strength = (0.62f + 0.38f * u) * left;
-        } else if (chestOpened(app.dominantIdx, i)) {
-            continue;
-        }
+        if (!chestBusy(app.dominantIdx, i)) continue;
+        float u = std::min(1.0f, app.chestFx.t / CHEST_OPEN);
+        float left = app.chestFx.given ? std::max(0.0f, 1.0f - (app.chestFx.t - CHEST_OPEN) / CHEST_SHOW) : 1.0f;
+        float radius = (96.0f + 150.0f * u) * (0.25f + 0.75f * left) + 7.0f * sinf(time * 1.7f + (float)i);
+        float strength = (0.62f + 0.38f * u) * left;
         out[n++] = ChestLight{at, radius, strength, chestGlow(app.dominantIdx, i)};
     }
     return n;
@@ -4961,7 +5007,7 @@ static void drawChests(float time, bool front) {
         float lid = busy ? 1.0f - (1.0f - u) * (1.0f - u) : opened ? 1.0f : 0.0f;
         float since = busy && fx.given ? fx.t - CHEST_OPEN : 0.0f;                  // seconds since the lid came up
         float left = busy && fx.given ? std::max(0.0f, 1.0f - since / CHEST_SHOW) : 1.0f;
-        float lit = opened ? 0.0f : busy ? left : 1.0f;                            // how much of its light is left in it
+        float lit = busy ? left : 0.0f;              // how much light is in it: only while it is being opened
         float pulse = 0.86f + 0.14f * sinf(time * 0.55f + (float)i * 1.9f);
 
         r.pushMatrix();
@@ -5019,7 +5065,7 @@ static void drawChests(float time, bool front) {
             continue;
         }
 
-        // One smooth halo round a box with its light still in it.
+        // One smooth halo round a box with light in it.
         if (lit > 0.01f) {
             r.setBlend(Renderer2D::Blend::Additive);
             halo(0.0f, -10.0f, 44.0f + 30.0f * u, (0.13f + 0.20f * u) * pulse * lit * alpha, G);
@@ -5042,7 +5088,7 @@ static void drawChests(float time, bool front) {
         tone(strap);
         r.quad(-W, TOP, -W + 3.2f, TOP, -W + 4.0f, -2.0f, -W + 1.0f, -2.0f);
         r.quad(W - 3.2f, TOP, W, TOP, W - 1.0f, -2.0f, W - 4.0f, -2.0f);
-        // Its seam and its lock, lit while the light is in it.
+        // Its seam and its lock: a touch of its colour, lit while the light is in it.
         {
             float k = 0.30f + 0.70f * lit * pulse;
             r.fill(G[0] * k + (1.0f - k) * strap[0], G[1] * k + (1.0f - k) * strap[1], G[2] * k + (1.0f - k) * strap[2], alpha);
@@ -7117,6 +7163,15 @@ static void updateFlares(float dt, float timeScale) {
                : Input::sticksUsed() ? "It is dark down here: Flare, on the bar, throws one"
                                      : "It is dark down here: 4 throws a flare");
     }
+    // Out on foot in the full dark of night, the first time: the blade is a
+    // light. (Not with it drawn already, nor in a module or down a hole,
+    // where the lamp or the line above has it.)
+    if (app.spacewalking && app.nightShown > 0.8f && !app.nightHinted && app.inHole < 0.5f && app.inRoom < 0) {
+        app.nightHinted = true;
+        if (!app.astronaut.swordOut)
+            notice(Input::sticksUsed() ? "It is dark out here. Your blade is a light: Blade, on the bar"
+                                       : "It is dark out here. Your blade is a light: 3 draws it");
+    }
     for (size_t i = 0; i < app.thrown.size();) {
         App::Flare& f = app.thrown[i];
         f.life -= dt;
@@ -7192,9 +7247,121 @@ static void drawFlares(float time) {
     }
 }
 
-static void drawCaveDark() {
-    float strength = std::clamp(gDebug.caveDark, 0.0f, 1.0f) * app.inHole;
-    if (strength <= 0.01f || !app.spacewalking || !app.caveDarkProgram) return;
+// ============================================================================
+// Dark nights.
+//
+// (The user, 2026-12-04: "We should make it dark at night like it is in the
+// caves.") Where the sun is down, the land is as the caves are: the ground
+// and everything standing on it goes dark, all but black, except what a
+// light reaches. The sky does not: it keeps its night colour and its stars,
+// so the land and its trees stand against it as shapes, and you find your
+// way by them and by what is lit: your own lamp and blade, flares, your
+// ship, a trading post's lanterns, a module's lamp. A crawler out of your
+// light is its two eyes (drawNightEyes).
+//
+// It is the cave's pass (drawDark, kCaveDarkFrag) with a second term: by the
+// sun's height at each pixel, coming on through dusk. What keeps it off the
+// sky: the ground it measures for itself, as the body pass draws it (so the
+// land's edge against the sky is as smooth as the ground's own), and what
+// stands and walks on the ground is drawn between markWorld(true) and
+// markWorld(false), which marks the pixels it covers in the stencil; night
+// goes on those pixels whole. Emitted light drawn additively (halos,
+// flames) leaves no mark (Renderer2D::stencilMark), so a glow is not a dark
+// disc on the sky. Open water is not marked either: a sea keeps the sky's
+// light on it, and shows where the shore is.
+//
+// Only near the ground: it fades off as the camera pulls back and on the
+// climb out of the sky, where the night side is the dim half of a disc, as
+// it was.
+// ============================================================================
+static const GLuint WORLD_STENCIL_BIT = 0x40;
+static bool gWorldMarking = false;      // this frame marks the world (there is night in view)
+static bool gWorldMarkOn = false;       // ...and is marking now
+
+// The sun's height (the dot of "up" with the way to the star) at which the
+// dark is full, and at which it begins. Air keeps a dusk; without it the
+// dark comes at once.
+static void nightEdge(const Planet& p, float edge[2]) {
+    bool air = p.atmosphere && !p.isSun;
+    edge[0] = air ? -0.38f : -0.14f;
+    edge[1] = air ? -0.04f : -0.01f;
+}
+
+// How dark night is in this view, at its darkest (0 = none of it this
+// frame: the knob is off, the camera is far back, or we are out of the sky).
+static float nightStrength() {
+    float k = std::clamp(gDebug.nightDark, 0.0f, 1.0f);
+    if (k <= 0.0f) return 0.0f;
+    float zoomK = app.view.scale / (gDebug.cameraGroundZoom > 1e-4f ? gDebug.cameraGroundZoom : 1e-4f);
+    return k * (1.0f - climbRamp()) * smoothstepf(0.22f, 0.45f, zoomK);
+}
+
+// How much of that there is where a point of the dominant world is (0 by
+// day .. 1 in the night).
+static float nightAt(Vec2 world) {
+    const Planet& p = dominantPlanet();
+    float edge[2];
+    nightEdge(p, edge);
+    return 1.0f - smoothstepf(edge[0], edge[1], sunHeight(p, world - p.center));
+}
+
+// Is any of the view in the night? (Decided once a frame, before the world
+// is drawn: whether to mark it.)
+static void beginWorldMarks() {
+    gWorldMarking = gWorldMarkOn = false;
+    app.renderer.stencilMark = 0;
+    if (nightStrength() <= 0.01f || !app.caveDarkProgram) return;
+    const Planet& p = dominantPlanet();
+    if (p.isSun) return;
+    float edge[2];
+    nightEdge(p, edge);
+    Vec2 focus(app.view.focusX, app.view.focusY);
+    // (The sun's height changes by at most this much from the middle of the
+    // view to its corners.)
+    float reach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale;
+    float margin = reach / std::max((focus - p.center).length(), 1.0f);
+    gWorldMarking = sunHeight(p, focus - p.center) - margin < edge[1];
+}
+
+// Bracket the drawing of what is of the world (not the sky, the weather or
+// loose light) with these. Not inside a Renderer2D batch: it draws when it
+// ends.
+static void markWorld(bool on) {
+    if (!gWorldMarking) return;
+    gWorldMarkOn = on;
+    app.renderer.stencilMark = on ? WORLD_STENCIL_BIT : 0;
+    if (on) {
+        glEnable(GL_STENCIL_TEST);
+        glStencilMask(WORLD_STENCIL_BIT);
+        glStencilFunc(GL_ALWAYS, WORLD_STENCIL_BIT, WORLD_STENCIL_BIT);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    } else {
+        glStencilMask(0xFF);
+        glDisable(GL_STENCIL_TEST);
+    }
+}
+
+// What the ship gives off at night: its cabin and the lamp under it (thrown
+// down past the tail, so a pilot sees the ground coming and a parked ship
+// stands in a pool of light), and the engine's flame.
+static constexpr float SHIP_LIGHT = 260.0f;         // how far the lamp reaches to the sides (world units)
+static constexpr float SHIP_LIGHT_AIM = 0.5f;       // ...that much further down, that much less far up
+static constexpr float SHIP_FLAME_LIGHT = 240.0f;   // the flame's, at full thrust
+// A trading post's: the lantern on its mast, and the stone lamp at each end
+// of the paving.
+static constexpr float POST_LIGHT = 330.0f;
+static constexpr float POST_EDGE_LIGHT = 120.0f;
+
+// The dark, under the ground and by night, laid over the frame with holes
+// where the lights are.
+static void drawDark() {
+    if (!app.caveDarkProgram) return;
+    float cave = app.spacewalking ? std::clamp(gDebug.caveDark, 0.0f, 1.0f) * app.inHole : 0.0f;
+    float night = gWorldMarking ? nightStrength() : 0.0f;
+    if (cave <= 0.01f) cave = 0.0f;
+    if (night <= 0.01f) night = 0.0f;
+    app.nightShown = night * nightAt(playerPos());
+    if (cave <= 0.0f && night <= 0.0f) return;
     const Planet& p = dominantPlanet();
     GLuint pr = app.caveDarkProgram;
     glUseProgram(pr);
@@ -7211,10 +7378,38 @@ static void drawCaveDark() {
     glUniform1f(glGetUniformLocation(pr, "u_angle0"), va);
     glUniform1f(glGetUniformLocation(pr, "u_span"), span);
     glUniform1fv(glGetUniformLocation(pr, "u_surf"), SAMPLES, surf);
-    glUniform1f(glGetUniformLocation(pr, "u_dark"), strength);
+    glUniform1f(glGetUniformLocation(pr, "u_dark"), cave);
+    {
+        Vec2 toSun = (sunWorldPos() - p.center).normalize();
+        float edge[2];
+        nightEdge(p, edge);
+        glUniform2f(glGetUniformLocation(pr, "u_toSun"), toSun.x, toSun.y);
+        glUniform2f(glGetUniformLocation(pr, "u_nightEdge"), edge[0], edge[1]);
+        // The ground, as the body pass has it (its textures, its grid).
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, app.terrainTex);
+        glUniform1i(glGetUniformLocation(pr, "u_terrainTex"), 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, app.fieldTex);
+        glUniform1i(glGetUniformLocation(pr, "u_fieldTex"), 1);
+        glActiveTexture(GL_TEXTURE0);
+        glUniform1i(glGetUniformLocation(pr, "u_row"), app.dominantIdx);
+        bool live = app.activeFieldIdx == app.dominantIdx;
+        glUniform1f(glGetUniformLocation(pr, "u_fieldOn"), live ? 1.0f : 0.0f);
+        if (live) {
+            const TerrainField& f = p.field;
+            glUniform2f(glGetUniformLocation(pr, "u_fieldOrigin"), f.originX(), f.originY());
+            glUniform1f(glGetUniformLocation(pr, "u_fieldCell"), f.cellSize());
+            glUniform2f(glGetUniformLocation(pr, "u_fieldSize"), (float)f.cornersX(), (float)f.cornersY());
+        } else {
+            glUniform2f(glGetUniformLocation(pr, "u_fieldOrigin"), 0.0f, 0.0f);
+            glUniform1f(glGetUniformLocation(pr, "u_fieldCell"), 250.0f);
+            glUniform2f(glGetUniformLocation(pr, "u_fieldSize"), 1.0f, 1.0f);
+        }
+    }
 
-    // The lights.
-    const int MAX_LIGHTS = 24;
+    // The lights. (There are only so many: what matters most first.)
+    const int MAX_LIGHTS = 32;
     float L[MAX_LIGHTS * 4] = {0}, C[MAX_LIGHTS * 3] = {0}, A[MAX_LIGHTS * 2] = {0};
     int n = 0;
     // (`aim`: which way it throws its light, times how much of it — under 1.)
@@ -7225,49 +7420,91 @@ static void drawCaveDark() {
         A[n * 2] = aim.x; A[n * 2 + 1] = aim.y;
         n++;
     };
-    const Astronaut& a = app.astronaut;
-    Vec2 up = (a.pos - p.center).normalize();
-    // The suit's lamp: just round you.
-    // (Charm::LANTERN: a light to see by, and more than twice as far.)
-    {
-        bool lantern = wears(Charm::LANTERN);
-        add(a.pos + up * 8.0f, gDebug.caveLamp * (lantern ? Charm::LANTERN_REACH : 1.0f),
-            std::clamp(lantern ? std::max(Charm::LANTERN_BRIGHT, gDebug.caveLampBright) : gDebug.caveLampBright, 0.0f, 1.0f),
-            1.0f, 0.93f, 0.80f);
-    }
-    // The blade, drawn: a wider pool in its colour, from the blade
-    // and thrown the way it points — further ahead, less far behind (the
-    // way it is held: a cut goes by too fast to swing the light with it) —
-    // and reaching a little further on a cut.
-    if (a.blade > 0.0f) {
-        const float* gl = a.livery.glow;
-        float reach = std::max(0.0f, gDebug.caveSwordReach);
-        float held = a.swordHeld();
-        Vec2 dir = Vec2(-up.y, up.x) * sind(held) - up * cosd(held);
-        add(a.pos + up * 4.0f + dir * 16.0f, (reach + SWORD_LIGHT_CUT * app.swordGlow) * a.blade,
-            std::clamp(gDebug.caveSwordBright, 0.0f, 1.0f), gl[0], gl[1], gl[2],
-            dir * std::clamp(gDebug.caveSwordAim, 0.0f, 0.9f));
-    }
     float time = (float)emscripten_get_now() * 0.001f;
-    // The jetpack's flame: a warm, flickering pool at the nozzle (behind and
-    // below the back), easing in and out with the burn rather than snapping.
+    // How far from the middle of the view a light can be and still matter.
+    Vec2 focus(app.view.focusX, app.view.focusY);
+    float viewReach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale;
+    // Someone on foot: the suit's lamp, the blade, the jetpack's flame.
+    // (`jetGlow`: 0..1, how far the flame's light is on.)
+    auto walker = [&](const Astronaut& a, float jetGlow, bool mine) {
+        Vec2 up = (a.pos - p.center).normalize();
+        // The suit's lamp: just round you.
+        // (Charm::LANTERN: a light to see by, and more than twice as far.)
+        {
+            bool lantern = mine && wears(Charm::LANTERN);
+            add(a.pos + up * 8.0f, gDebug.caveLamp * (lantern ? Charm::LANTERN_REACH : 1.0f),
+                std::clamp(lantern ? std::max(Charm::LANTERN_BRIGHT, gDebug.caveLampBright) : gDebug.caveLampBright, 0.0f, 1.0f),
+                1.0f, 0.93f, 0.80f);
+        }
+        // The blade, drawn: a wider pool in its colour, from the blade
+        // and thrown the way it points — further ahead, less far behind (the
+        // way it is held: a cut goes by too fast to swing the light with it) —
+        // and reaching a little further on a cut.
+        if (a.blade > 0.0f) {
+            const float* gl = a.livery.glow;
+            float reach = std::max(0.0f, gDebug.caveSwordReach);
+            float held = a.swordHeld();
+            Vec2 dir = Vec2(-up.y, up.x) * sind(held) - up * cosd(held);
+            add(a.pos + up * 4.0f + dir * 16.0f, (reach + (mine ? SWORD_LIGHT_CUT * app.swordGlow : 0.0f)) * a.blade,
+                std::clamp(gDebug.caveSwordBright, 0.0f, 1.0f), gl[0], gl[1], gl[2],
+                dir * std::clamp(gDebug.caveSwordAim, 0.0f, 0.9f));
+        }
+        // The jetpack's flame: a warm, flickering pool at the nozzle (behind
+        // and below the back).
+        if (jetGlow > 0.01f) {
+            Vec2 right(-up.y, up.x);
+            Vec2 nozzle = a.pos - right * (6.0f * (float)a.facing) - up * 12.0f;
+            float flick = 0.88f + 0.12f * sinf(time * 37.0f) * sinf(time * 23.0f + 1.3f);
+            add(nozzle, std::max(0.0f, gDebug.caveJetLight) * (0.6f + 0.4f * jetGlow) * flick,
+                0.9f * jetGlow, 1.0f, 0.62f, 0.28f);
+        }
+    };
+    // A ship: its lamp, and its engine while it burns. (A wreck is dark.)
+    auto ship = [&](const Lander& l) {
+        if (l.crashed || (l.pos - focus).length() > viewReach + SHIP_LIGHT * 2.0f) return;
+        Vec2 nose = l.noseDir();
+        const float* gl = l.livery.glow;
+        add(l.pos, SHIP_LIGHT, 0.85f, 0.55f + 0.45f * gl[0], 0.55f + 0.45f * gl[1], 0.50f + 0.45f * gl[2],
+            nose * -SHIP_LIGHT_AIM);
+        if (l.burning()) {
+            float fb = std::clamp(gDebug.flameBlue, 0.0f, 1.0f);
+            float flick = 0.90f + 0.10f * sinf(time * 31.0f) * sinf(time * 19.0f + 0.7f);
+            float burn = std::clamp(l.thrustLevel, 0.0f, 1.0f);
+            add(l.pos - nose * 30.0f, SHIP_FLAME_LIGHT * (0.5f + 0.5f * burn) * flick, std::min(1.0f, 0.4f + 0.6f * burn),
+                1.0f - 0.45f * fb, 0.58f + 0.22f * fb, 0.26f + 0.74f * fb);
+        }
+    };
+    const Astronaut& a = app.astronaut;
+    // The jetpack's light eases in and out with the burn rather than snapping.
     app.jetGlow += ((a.jetting ? 1.0f : 0.0f) - app.jetGlow) * (a.jetting ? 0.35f : 0.18f);
-    if (app.jetGlow > 0.01f) {
-        Vec2 right(-up.y, up.x);
-        Vec2 nozzle = a.pos - right * (6.0f * (float)a.facing) - up * 12.0f;
-        float flick = 0.88f + 0.12f * sinf(time * 37.0f) * sinf(time * 23.0f + 1.3f);
-        add(nozzle, std::max(0.0f, gDebug.caveJetLight) * (0.6f + 0.4f * app.jetGlow) * flick,
-            0.9f * app.jetGlow, 1.0f, 0.62f, 0.28f);
-    }
+    if (app.spacewalking) walker(a, app.jetGlow, true);
+    if (night > 0.0f) ship(app.lander);
     for (const App::Flare& f : app.thrown) {
         if (f.planet != app.dominantIdx) continue;
         float g = flareGlow(f, time);
         add(p.center + f.local, FLARE_LIGHT * (0.55f + 0.45f * g), std::min(1.0f, 1.2f * g), 1.0f, 0.32f, 0.20f);
     }
+    // The trading posts in view: the lantern, and the lamps at the ends of
+    // the paving (they stay lit through the night: a post is found by them).
+    if (night > 0.0f) {
+        const float perDeg = std::max(p.baseRadius, 1.0f) * DEG2RAD;
+        for (const Planet::Outpost& o : p.outposts) {
+            Vec2 g = Outposts::ground(p, o);
+            if ((g - focus).length() > viewReach + POST_LIGHT + Outposts::PAVED) continue;
+            Vec2 up = (g - p.center).normalize(), right(-up.y, up.x);
+            float pulse = 0.94f + 0.06f * sinf(time * 1.6f + o.angle);
+            add(g + right * 52.0f + up * 78.0f, POST_LIGHT * pulse, 0.92f, 1.0f, 0.84f, 0.56f);
+            for (int side = -1; side <= 1; side += 2) {
+                float ang = o.angle + side * (Outposts::PAVED - 19.0f) / perDeg;
+                float r = p.surfaceRadius(ang) + 14.0f;
+                add(p.center + Vec2(cosd(ang), sind(ang)) * r, POST_EDGE_LIGHT, 0.80f, 1.0f, 0.84f, 0.56f);
+            }
+        }
+    }
     // The lamps of the rooms near enough to matter (the nearest first: there
     // are only so many lights).
     {
-        Vec2 me = a.pos - p.center;
+        Vec2 me = playerPos() - p.center;
         int lit = 0;
         for (const Planet::Room& room : p.rooms) {
             if (lit >= 6 || (room.local - me).length() > 900.0f) continue;
@@ -7284,6 +7521,21 @@ static void drawCaveDark() {
         for (int k = 0; k < m; k++)
             add(cl[k].pos, cl[k].radius, cl[k].strength, cl[k].col[0], cl[k].col[1], cl[k].col[2]);
     }
+    // The other players here: each their own lamp and blade, and their ships.
+    {
+        int shown = 0;
+        for (const Net::Peer& q : Net::peers) {
+            if (shown >= 4 || q.planet != app.dominantIdx || !q.placed) continue;
+            bool onFoot = q.d[7] > 0.5f;
+            Vec2 at = p.center + (onFoot ? q.astro : q.ship);
+            if ((at - focus).length() > viewReach + SHIP_LIGHT * 2.0f) continue;
+            if (onFoot) walker(q.walker, q.walker.jetting ? 1.0f : 0.0f, false);
+            if (night > 0.0f) ship(q.lander);
+            shown++;
+        }
+    }
+    // The ship's beam, where it lands.
+    if (night > 0.0f && app.lander.beamOn) add(app.lander.beamEnd, 110.0f, 0.7f, 0.45f, 1.0f, 0.88f);
     // The collector where it lands, and rock the cutter has just heated.
     if (app.laserOn) add(app.laserEnd, 60.0f, 0.8f, 1.0f, 0.75f, 0.5f);
     for (const App::Burn& b : app.burns)
@@ -7301,7 +7553,53 @@ static void drawCaveDark() {
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glBindVertexArray(app.fsVao);
+    GLint landLoc = glGetUniformLocation(pr, "u_land");
+    glUniform1f(glGetUniformLocation(pr, "u_night"), night);
+    glUniform1f(landLoc, 1.0f);
+    if (night <= 0.0f) {
+        // By day: the caves alone, wherever they are.
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        return;
+    }
+    // Night (and the caves' dark with it): on what is marked as standing on
+    // the world, all of it...
+    glEnable(GL_STENCIL_TEST);
+    glStencilMask(0);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    glStencilFunc(GL_EQUAL, WORLD_STENCIL_BIT, WORLD_STENCIL_BIT);
+    glUniform1f(landLoc, 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+    // ...and everywhere else, on the ground: as much of each pixel as is ground.
+    glStencilFunc(GL_NOTEQUAL, WORLD_STENCIL_BIT, WORLD_STENCIL_BIT);
+    glUniform1f(landLoc, 1.0f);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glStencilMask(0xFF);
+    glDisable(GL_STENCIL_TEST);
+}
+
+// A crawler's eyes are light: drawn again over night's dark, they are what
+// you see of one that is out of your lights — two embers coming. (Not of one
+// down a hole you are not in: the ground in front hides it.)
+static void drawNightEyes(float time) {
+    if (!gWorldMarking || app.crawlerPlanet != app.dominantIdx) return;
+    float strength = nightStrength();
+    if (strength <= 0.01f) return;
+    const Planet& p = dominantPlanet();
+    float body[3], shade[3];
+    crawlerTones(p, body, shade);
+    bool any = false;
+    auto eyes = [&](const Crawler& c) {
+        if (c.state == Crawler::State::Gone) return;
+        if (strength * nightAt(p.center + c.local) < 0.35f) return;
+        float under = p.surfaceRadius(atan2d(c.local.y, c.local.x)) - c.local.length();
+        if (under > 6.0f && app.inHole < 0.5f) return;
+        if (!any) { app.renderer.begin(app.view.matrix(app.width, app.height), app.width, app.height); any = true; }
+        c.draw(app.renderer, p, body, shade, time, true);
+    };
+    for (const Crawler& c : app.crawlers) eyes(c);
+    for (const Net::Foe& f : Net::foes)
+        if (f.kind == Net::CRAWLER && f.planet == app.dominantIdx && f.placed) eyes(f.c);
+    if (any) app.renderer.end();
 }
 
 // ---- What the page calls (window.net) ----------------------------------------
@@ -8764,6 +9062,7 @@ static void drawCaveMask() {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glStencilMask(0xFF);
     glDisable(GL_STENCIL_TEST);
+    if (gWorldMarkOn) markWorld(true);     // (back to marking the world: see "Dark nights")
 }
 
 // Bracket drawing with these to clip it to the cave's open space. Without a
@@ -8774,7 +9073,10 @@ static void beginInCave() {
     glStencilFunc(GL_EQUAL, CAVE_STENCIL_BIT, CAVE_STENCIL_BIT);
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
 }
-static void endInCave() { glDisable(GL_STENCIL_TEST); }
+static void endInCave() {
+    glDisable(GL_STENCIL_TEST);
+    if (gWorldMarkOn) markWorld(true);     // (back to marking the world: see "Dark nights")
+}
 
 // One atmosphere disk (radius = atmosphere top), drawn twice per frame:
 // mode 0 = the scattering sky band above the terrain (before the ridges, so
@@ -10133,6 +10435,12 @@ static void drawForeground(float time) {
     Vec2 toSun = (sunWorldPos() - p.center).normalize();
     float light[3];
     groundLight(lightParams(p), up.dot(toSun), light);
+    // By night the land behind is black (see "Dark nights"): so are these,
+    // the nearest of it.
+    {
+        float keep = 1.0f - 0.92f * nightStrength() * nightAt(focus);
+        for (float& c : light) c *= keep;
+    }
 
     struct Layer { float depth, base, amp, feature, tone, propSpacing; unsigned int salt; };
     const Layer layers[2] = {
@@ -10984,6 +11292,7 @@ static void syncDebugFromJS() {
     gDebug.fallHurt         = EM_ASM_DOUBLE({ return window.DBG.fallHurt !== undefined ? window.DBG.fallHurt : $0; }, gDebug.fallHurt);
     gDebug.plume            = EM_ASM_DOUBLE({ return window.DBG.plume !== undefined ? window.DBG.plume : $0; }, gDebug.plume);
     gDebug.caveDark         = EM_ASM_DOUBLE({ return window.DBG.caveDark !== undefined ? window.DBG.caveDark : $0; }, gDebug.caveDark);
+    gDebug.nightDark        = EM_ASM_DOUBLE({ return window.DBG.nightDark !== undefined ? window.DBG.nightDark : $0; }, gDebug.nightDark);
     gDebug.caveLamp         = EM_ASM_DOUBLE({ return window.DBG.caveLamp !== undefined ? window.DBG.caveLamp : $0; }, gDebug.caveLamp);
     gDebug.caveLampBright   = EM_ASM_DOUBLE({ return window.DBG.caveLampBright !== undefined ? window.DBG.caveLampBright : $0; }, gDebug.caveLampBright);
     gDebug.caveSwordBright  = EM_ASM_DOUBLE({ return window.DBG.caveSwordBright !== undefined ? window.DBG.caveSwordBright : $0; }, gDebug.caveSwordBright);
@@ -11694,6 +12003,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              std::to_string(app.wxDrawn) + "]" +
              ",\"fish\":[" + std::to_string(app.fishSeen) + "," + std::to_string(app.fishAir) + "," +
              std::to_string(app.fishNear) + "]";
+    items += ",\"night\":" + std::to_string(app.nightShown);
     items += ",\"sunHere\":" + std::to_string(sunHeight(dominantPlanet(), playerPos() - dominantPlanet().center)) +
              ",\"sword\":" + std::to_string(app.swordT) +
              ",\"swordAng\":" + std::to_string(app.astronaut.swordAng) +
@@ -12321,6 +12631,9 @@ static void mainLoop() {
     glStencilMask(0xFF);
     glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     Mat3 viewMat = app.view.matrix(app.width, app.height);
+    // Is there night in view? Then what is of the world is marked as it is
+    // drawn (markWorld), for the dark that goes over it and not the sky.
+    beginWorldMarks();
 
     // 1) Deep background: starfield.
     app.renderer.begin(viewMat, app.width, app.height);
@@ -12373,6 +12686,10 @@ static void mainLoop() {
     // ...and mark the cave's open space in the stencil, for the formations
     // that grow out of its walls (beginInCave).
     drawCaveMask();
+    //    (From here on, what stands on the ground is marked for night's
+    //    dark: markWorld. The ground the dark measures for itself, and the
+    //    open water is left as the sky's own light on it.)
+    markWorld(true);
 
     // 2a) Long cast shadows from peaks, darkening the valleys behind them.
     drawTerrainShadows(viewMat);
@@ -12418,7 +12735,9 @@ static void mainLoop() {
     }
 
     // 2d) Rain and snow, the part that falls behind the ship and the walker
-    //     (the rest: 3c1b).
+    //     (the rest: 3c1b). (Not of the world, for night's dark: it is in
+    //     the air, like the sky fill, the map and the exhaust that follow.)
+    markWorld(false);
     drawWeather(viewMat, shaderTime, false);
 
     // 3) Face fill (atmosphere mode 1): from space, the sky sphere tints the
@@ -12438,6 +12757,7 @@ static void mainLoop() {
     }
 
     // 3c) Ship + astronaut + space aids stay crisp on top of the sky.
+    markWorld(true);
     app.renderer.begin(viewMat, app.width, app.height);
     if (spaceAids) drawTrajectory();
     // The rooms built here, behind whoever is in them.
@@ -12505,6 +12825,7 @@ static void mainLoop() {
     // 3c-) The water in front of the walking line: over the ship and the
     //      astronaut where they are in it, and standing in flooded holes.
     //      Before the veil, which is ground in front of that water.
+    markWorld(false);
     drawWaterPass(1, shaderTime);
 
     // 3c0) Front-ground veil: the strip of ground in front of the walking line,
@@ -12514,6 +12835,7 @@ static void mainLoop() {
     drawBodyPass(BodyPass::Veil);
     //      ...and the water standing over that strip, where it is lake bed.
     drawWaterPass(2, shaderTime);
+    markWorld(true);
 
     // 3c1) Harvestables IN FRONT of the walking line, over the ship and the
     //      astronaut — you walk behind the grass — then the collector, its
@@ -12525,15 +12847,18 @@ static void mainLoop() {
         drawLaserFx(shaderTime);
         app.renderer.end();
     }
+    markWorld(false);
 
     // 3c1a) The wind, over what stands on the ground.
     drawWind(viewMat, shaderTime);
     // 3c1b) Rain and snow in front of them.
     drawWeather(viewMat, shaderTime, true);
 
-    // 3c2) Underground it is dark: everything below the ground line, but
-    //      what the lights around the player reach (drawCaveDark).
-    drawCaveDark();
+    // 3c2) Underground it is dark, and so is the land by night: all of it
+    //      but what the lights reach (drawDark). The crawlers' eyes are
+    //      lights themselves: over it.
+    drawDark();
+    drawNightEyes(shaderTime);
 
     // 3d) Near framing planes: dark silhouette bands (plus their spires and
     //     fronds) along the bottom of the frame, drawn after the ship because

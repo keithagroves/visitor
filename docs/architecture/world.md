@@ -117,7 +117,7 @@ flowchart TD
   a flared mouth in a flank, a gallery in to a tall hall under the top
   (sometimes a skylight shaft out through it, sometimes a second gallery out
   the far flank), then a ramp — or a well in the hall's floor — down to a big
-  cavern well below ground, with crystal grottos through low crawls and
+  cavern well below ground, with grottos through low crawls and
   sometimes a deeper geode room. Under most of those is a **network**
   (`Net` in cave_gen.cpp): 6 to 32 more rooms down to a vault as much as
   1,900 units under the ground, grown a piece at a time from the cavern and
@@ -181,7 +181,8 @@ flowchart TD
 - **Cave field** ([cavefield.cpp](../../src/world/cavefield.cpp)) — what
   grows in the natural caves: stalactites, stalagmites, columns (calcite),
   glowing crystal clusters (the world's crystal), glowcap mushrooms (grow
-  back), gold veins in the deep rooms, and the rubble round each mouth
+  back) — those two only as finds below 400 units, a crystal room or a
+  patch of caps (cave_gen.cpp: What glows) — gold veins in the deep rooms, and the rubble round each mouth
   (ferrite). Each prop is rooted at a physical point on the rock with the
   direction it grows; it is drawn `WALK_DROP` lower like everything on the
   walking line, never collides, and stands behind or in front of the walker.

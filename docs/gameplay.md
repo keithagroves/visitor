@@ -537,6 +537,43 @@ the recipe and numbers, flares not shown to other players online, and a
 one-time notice the first time you go down without light. Debug panel:
 *Caves: darkness* (0 = off) and *+6 flares*.
 
+**Night is dark too** (the user, 2026-12-04: "We should make it dark at
+night like it is in the caves. I'm not sure how this would work exactly.").
+Where the sun is down, the land is as a cave is: the ground and everything
+standing on it — trees, plants, cows, a post, a crawler, you — goes all but
+black, except what a light reaches. The sky does not: it keeps its night
+colour and its stars, so the land and its trees stand against it as black
+shapes, which is how you find your way; and open water keeps the sky's
+light on it, so a shore shows. It comes on through dusk (from the sun just
+under the horizon to well under it; at once on a world with no air). It is
+the caves' own dark, with the caves' lights: the suit lamp, the blade,
+flares, the jetpack's flame, a module's lamp, the collector's end, hot
+rock. Night adds:
+
+- **Your ship** carries a lamp under it, thrown down past the tail (260
+  units to the sides, half as far again downward), and its engine's flame
+  lights the ground while it burns. Parked, it stands in a pool of light
+  you can walk back to; flying low, you see the ground under you.
+- **A trading post** is a lit island: the lantern on its mast lights the
+  paving (330 units) and the stone lamp at each end its edge (120). You
+  see one from far off, in the air or on foot.
+- **Other players'** lamps, blades and ships light the dark as yours do
+  (in the caves too, now).
+- **A crawler** out of your light is its two eyes, coming.
+- **From the air** it lifts: as the camera pulls back in flight (under
+  about half the ground zoom) and on the climb out of the sky, the land
+  comes back to the dim blue it was, and the night side of a world seen
+  from space is unchanged.
+
+The first time you are out on foot in the full dark the game says the
+blade is a light ("3 draws it"). Mine, unconfirmed, is everything past
+"dark at night like the caves": that the sky and the water stay lit, which
+things are lights and how far each reaches, the eyes, how quickly dusk
+comes, that it lifts from the air, and that it is as black as the caves
+(the *Night: darkness on the land* slider, `nightDark`: 0 puts night back
+as it was). Looks and finding your way only: no rule changed (crawlers,
+posts and the suit are as they were).
+
 **The posts shut at night** (the user, 2026-11-25: "make the towns closed at
 night so you can't buy stuff at the shop"). A post closes when the sun at it
 is a little below the horizon (`Outposts::CLOSE_SUN`) and opens at dawn: the
@@ -604,7 +641,11 @@ proper (never the hall just inside the mouth), 150 to 650 units down. The
 network under a cave (*The deep*, below) has more: one in the **vault** at
 its bottom, and one in about half of its other dead ends. The home world
 has 38, the deepest 2,200 units down (it had 12 before the deep was built).
-A chest glows pale violet, so in the dark you see it before you reach it. Within 62 units with nothing between you and it, **E**
+A shut chest gives no light: you come on it with your lamp or a flare. (It
+used to glow pale violet, so you saw it from across a dark room; the user,
+2026-12-04: "I don't think chests should glow. It's a little too obvious."
+Its seam and lock keep a touch of violet, or brass straps on a gold one.)
+Within 62 units with nothing between you and it, **E**
 opens it (so does a **right click**, and on a phone the Use button says
 **Open**): the lid swings up, a shaft of light comes out, and what it held
 rises out of it. The scanner does not show chests: finding one means going
@@ -620,7 +661,7 @@ down. What grows beside a chest stands behind it, so it is never hidden.
 
   | Chest | Which | Can hold |
   |---|---|---|
-  | **Gold** (gold light, brass straps) | the chest in a network's vault, when that is 1,300 units down or more. On a world with no vault that deep (a small moon's networks stop sooner), its deepest vault's; with no vault at all, the one chest that stands deepest | legendary, rare, common |
+  | **Gold** (brass straps; gold light when opened) | the chest in a network's vault, when that is 1,300 units down or more. On a world with no vault that deep (a small moon's networks stop sooner), its deepest vault's; with no vault at all, the one chest that stands deepest | legendary, rare, common |
   | Violet, in a vault or a crystal room | the other vaults, and the crystal room of a cave proper | rare, common |
   | Violet, 600 or more down | four in ten of the rest | rare, common |
   | Violet, shallower | four in ten of the rest | common |
@@ -721,7 +762,7 @@ every which way.
   | Chute | a steep one, 210 to 430 down in about the same distance along | you slide down; the jetpack back up |
   | Tunnel | 200 to 640 units, more or less level, with a dip or a rise every couple of hundred | you walk it |
   | Well | a shaft in a room's floor to a room underneath: 190 to 380 units, and about one in seven is 450 to 800 | the jetpack (it lifts about 480 units from a standing start); a long one needs a foothold cut in its wall partway |
-  | Spur | a low crawl to a small crystal-lined dead end | you walk it |
+  | Spur | a low crawl to a small dead end | you walk it |
 
 - **The rooms.** Chambers (240 to 400 wide, four in ten), caverns (400 to
   600 wide and up to 230 high), long low galleries, tall narrow ones, small
@@ -738,7 +779,7 @@ every which way.
 - **The vault.** One more room under the lowest, a dead end, up to 340
   units below the rest: lined with crystal and gold like a crystal room,
   with a chest. From 1,300 down that chest is a gold one.
-- **Richer the further down.** Crystal and gold in the walls are up to 1.7
+- **Richer the further down.** Gold in the walls is up to 1.7
   times as common at 1,500 units as at 300. Buried ore already ran to
   3,000 units with more gold deeper, so the deep's walls show gold.
 - **Dark.** Nothing new: the cave darkness, your lamp, flares, and what
@@ -793,6 +834,44 @@ the jetpack or digging brings you back from (the user allowed wells; chutes
 are the same idea on a slope); that networks keep to their own ground and
 never join; that there is no second way out to the surface.
 
+### What glows: finds, deep down
+
+The user, 2026-12-04: "I want to make the glowing stuff in the caves a lot
+more rare. e.g. glowing mushrooms and crystals. Maybe you only see it at
+depths, come upon a patch of mushrooms or a room that's crystals." Until
+then every spot on a cave floor had its own small chance of a crystal or a
+glowcap, so they were everywhere, at every depth: the home world had about
+600 glowcaps and 800 cave crystals.
+
+Now nothing glows above **400 units** under the ground (eleven times the
+figure's height), and below that the glowing things come all together, as
+one of two **finds**. Most rooms have neither.
+
+- **A crystal room.** Most of the room's floor, walls and ceiling grown
+  over with the world's crystal (up to about 20 clusters). Always: a vault, and a
+  cave's geode (however deep it is: most are 300 to 700 down, a few
+  nearer 250, and its chest is a crystal room's). Sometimes: a grotto or a spur's end (one in
+  four), a room of the network (one in seventy).
+- **A patch of glowcaps.** A stretch of floor 60 to 130 units across,
+  crowded with caps, the biggest toward its middle (4 to 14 of them). They
+  grow back, so a patch is somewhere to come back to. In a cavern below 400
+  (one in four), a grotto or a spur's end (one in seven), a room of the
+  network (one in seventeen).
+
+Stalactites, stalagmites, columns and gold are as they were. Measured
+(native, 39 worlds over five star systems): about 10 crystal rooms and 6
+glowcap patches to a world. The home world of seed 1 has 20 crystal rooms
+(173 crystals, most of them the vaults) and 9 patches (80 glowcaps).
+
+**It changes the layout:** the cave formations have new places in a world's
+list, so `WORLD_GEN` is 3. The hosted server starts each system's log afresh
+(digs and modules with it), and opened chests close again.
+
+**Calls of mine to check in play:** the 400; every chance and size above;
+that a geode is a crystal room even above 400; that glowcap, which
+the first upgrades need, is now only that deep (some traders sell it, and
+chests hold some).
+
 **Not built, and worth considering:** tunnels that join one cave's network
 to the next mesa's (they are 1,000 to 20,000 units apart on the home
 world); a sinkhole or two that opens a network to the surface away from its
@@ -845,7 +924,7 @@ Any trader builds anything you have the materials for.
 | Tier | Key material | Where it is | What it builds | What that opens |
 |---|---|---|---|---|
 | 0 | ferrite | home, on the ground | **Drill beam I** | the underground, with far fewer stops to cool |
-| I | calcite, glowcap, home crystal | home: caves, ground | Seals I, Tank I, Pack I, Jetpack I, Cargo I, drill beam speed | **the moon** |
+| I | calcite, glowcap, home crystal | home: caves (glowcap only deep down), ground | Seals I, Tank I, Pack I, Jetpack I, Cargo I, drill beam speed | **the moon** |
 | – | moon crystal | the moon | **Collector II**, **Scanner** | **gold** |
 | II | gold | deep, on any world | Tank II, Seals II, Pack II, Jetpack II, Cargo II | **the near planets** |
 | III | far crystals, two kinds | other planets | Tank III, Seals III, Collector III, Pack III, Jetpack III, Cargo III | **the far and hostile worlds** |

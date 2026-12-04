@@ -389,10 +389,11 @@ flowchart TD
   the white-hot throat of the nozzle. Looks only — nothing is pushed by it.
   The `plume` knob scales the gas; 0 turns the fluid off and brings back
   the old flame cone (`Lander::draw`).
-- **Dark caves and flares** — `drawCaveDark` (`kCaveDarkFrag`, after the
+- **Dark caves and flares** — `drawDark` (it was `drawCaveDark`;
+  `kCaveDarkFrag`, after the
   world and the near plants, before the framing bands) lays darkness over
   everything below the ground line once the player is down a hole (scaled
-  by `inHole` and `gDebug.caveDark`), deeper = darker, with up to 24 lights
+  by `inHole` and `gDebug.caveDark`), deeper = darker, with up to 32 lights
   cut out of it: the suit lamp (reach `gDebug.caveLamp`, brightness
   `gDebug.caveLampBright`), the light sword while drawn (brightness
   `gDebug.caveSwordBright`, reach `gDebug.caveSwordReach`; it sits on the
@@ -409,6 +410,30 @@ flowchart TD
   `App::thrown` burning) are made at a post (`tradeMakeFlares`), thrown from
   the item bar (4: `barUse`, `throwFlare`), fall and bounce off `rockAt`/`normalAt` in
   `updateFlares`, and are drawn in `drawFlares`. Local only, not sent online.
+- **Dark nights** — the same pass lays night on the land (`gDebug.nightDark`,
+  `nightStrength`: only near the ground, fading as the camera pulls back and
+  on the climb out of the sky), by the sun's height at each pixel
+  (`nightEdge`: -0.04 to -0.38 with air, at once without), and not on the
+  sky. Two things keep it off the sky. The ground the shader measures for
+  itself, as `kBodyFrag` draws it (the terrain row and the density grid are
+  bound to it: `u_land` = 1), so the horizon is as smooth as the ground's
+  own edge. What stands on the ground is marked in the stencil as it is
+  drawn (`WORLD_STENCIL_BIT`): `beginWorldMarks` decides once a frame
+  whether any of the view is in the night, and the frame brackets the
+  drawing of plants, posts, cows, modules, ships, walkers and creatures
+  with `markWorld(true)` / `markWorld(false)`; `Renderer2D::stencilMark`
+  keeps what is drawn additively (emitted light) from marking. `drawDark`
+  then draws twice: where the mark is, night over the whole pixel; where it
+  is not, night times the ground's coverage (and the caves' dark, as by
+  day). The weather, the exhaust, the sky fill and open water are not
+  marked (a sea keeps the sky's light). `endInCave` and `drawCaveMask` put
+  the marking back after their own stencil work. Lights added for it: the
+  ship's lamp (`SHIP_LIGHT`, aimed down past the tail) and its flame, each
+  post's lantern and edge lamps (`POST_LIGHT`, `POST_EDGE_LIGHT`), the
+  other players' lamps, blades and ships. A crawler's eyes are drawn again
+  over the dark (`drawNightEyes`, `Crawler::draw(..., eyesOnly)`), and
+  `drawForeground` blackens the framing bands. `App::nightShown` (GAME_DUMP
+  `night`) is how dark it is where the player is, as last drawn.
 - **The item bar and the item table** — `src/core/items.h` is the one table
   of everything carried: materials (ids 0..11, what `Trade` prices) and kit
   (flares: no room in the pack, their own limit, stay on you, kept through a

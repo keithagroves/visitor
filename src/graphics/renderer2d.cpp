@@ -291,6 +291,7 @@ void Renderer2D::flush() {
     glBufferData(GL_ARRAY_BUFFER, bytes, batch_.data(), GL_DYNAMIC_DRAW);
 
     GLsizei vertexCount = (GLsizei)(batch_.size() / kFloatsPerVertex);
+    if (stencilMark) glStencilMask(blend_ == Blend::Additive ? 0 : stencilMark);
     glDrawArrays(GL_TRIANGLES, 0, vertexCount);
 
     batch_.clear();
@@ -309,6 +310,7 @@ void Renderer2D::flushSprites() {
     glBufferData(GL_ARRAY_BUFFER, bytes, spriteBatch_.data(), GL_DYNAMIC_DRAW);
 
     GLsizei vertexCount = (GLsizei)(spriteBatch_.size() / kFloatsPerSpriteVertex);
+    if (stencilMark) glStencilMask(blend_ == Blend::Additive ? 0 : stencilMark);
     glDrawArrays(GL_TRIANGLES, 0, vertexCount);
 
     spriteBatch_.clear();
