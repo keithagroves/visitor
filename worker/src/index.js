@@ -184,6 +184,25 @@ export class Room extends DurableObject {
     static send(ws, text) { try { ws.send(text); } catch (e) { /* closing */ } }
 
     async fetch(request) {
+        // Which layout of the worlds the page builds (shell.html: WORLD_GEN).
+        // The log names things by their place in what the page generated
+        // (a cave formation by its index), so it is only good for the layout
+        // it was written under. A page with a newer layout starts the log
+        // afresh; one with an older layout (a stale cached page) is turned
+        // away, as what it would write means nothing to the rest.
+        const gen = Math.max(1, Number(new URL(request.url).searchParams.get('world')) | 0);
+        const have = this.meta('world') || 1;
+        if (gen < have) return new Response('This page is out of date: reload it.\n', { status: 409 });
+        if (gen > have) {
+            if (this.flushTimer) { clearTimeout(this.flushTimer); this.flushTimer = null; }
+            this.sql.exec('DELETE FROM ops');
+            this.batches = [];
+            this.count = 0;
+            this.pending = [];
+            this.setMeta('world', gen);
+            // (Anyone still here is on the older layout: their page is stale.)
+            for (const ws of this.ctx.getWebSockets()) { try { ws.close(1012, 'The worlds have changed: reload.'); } catch (e) { /* gone */ } }
+        }
         const [client, server] = Object.values(new WebSocketPair());
         const id = (this.meta('next') || 1);
         this.setMeta('next', id + 1);

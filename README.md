@@ -16,6 +16,16 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 - **Fully destructible planets.** Each world is a huge solid body that you can
   cut into anywhere. It has natural caves, buried ore, and water that floods
   the holes you dig.
+- **Deep cave networks.** Under most caves the rock is honeycombed: up to
+  thirty rooms on many levels, as far as 1,900 units down, joined by ramps,
+  winding tunnels, chutes you slide down and wells you drop into. They
+  branch, loop and dead-end, and each one ends in a vault.
+- **Chests and galaxy stones.** There are chests in the caves, more of them
+  the deeper you go. Some hold a galaxy stone: set two of the eight in your
+  suit, and each changes how you play, from a lamp that lights the dark to
+  a second jump in mid-air. Three are common, three rare and two legendary:
+  the rarer the stone, the deeper the chest it waits in, and the gold chest
+  in a deep vault holds the rarest.
 - **Real orbital flight.** Gravity falls off with distance, planets and moons
   follow Kepler orbits, and atmospheric drag lets you burn off speed and set
   down gently.
@@ -55,9 +65,9 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | 5 | Scan for ore, once you have a scanner |
 | 6 | Take a module in hand, once a trader has made you one: the pointer shows where it would go, a click builds it |
 | F | Breathe carbon into the suit (or click the SUIT bar) |
-| E | Trade, when standing at a trader's stall; open the store, inside a module of yours |
+| E | Trade, when standing at a trader's stall; open a chest, down in a cave (so does a right click); open the store, inside a module of yours |
 | W / S | On the ladder between two stacked modules: climb up, climb down |
-| Tab or I | Your pack and the ship's hold |
+| Tab or I | Your pack, the ship's hold, and the galaxy stones you have found (two are set in your suit: change them aboard your ship or in a module) |
 
 ### URL options
 

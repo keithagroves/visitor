@@ -363,6 +363,8 @@ void Planet::generate(Vec2 c, float radius, float noiseIntensityIn,
     naturalOps_ = 0;
     caveProps.clear();
     caveMouths.clear();
+    chests.clear();
+    caveRooms.clear();
     ores.clear();
     oreSeen.clear();
     rebuildSurfaceLUT();

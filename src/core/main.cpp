@@ -1309,6 +1309,49 @@ struct View {
 
 enum GameState { PLAYING = 0, LANDED = 1, CRASHED = 2 };
 
+// Charms (docs/gameplay.md, *Chests and charms*): found in the caves' chests
+// and worn two at a time. Each changes how one thing you already do works.
+// What the page says of each is in shell.html (CHARMS), in this order.
+// (A charm is a GALAXY STONE in everything the player reads: the user,
+// 2026-12-03, "Let's not call them charms. Let's call them galaxy stones".
+// The code still says charm.)
+namespace Charm {
+enum Id { LANTERN = 0, LEECH, SPINES, LONG_EDGE, SOFT_TREAD, UPDRAFT, COOLANT, DEEP_BREATH, COUNT };
+constexpr int SLOTS = 2;
+constexpr float LANTERN_REACH = 2.2f;   // the suit lamp underground: this many times as far...
+constexpr float LANTERN_BRIGHT = 0.6f;  // ...and this bright at your feet (0..1; it is next to nothing without)
+constexpr float LEECH_SUIT = 0.08f;     // a kill gives this much of the suit meter back
+constexpr float EDGE_REACH = 1.35f;     // the blade: this many times as long
+constexpr float TREAD_WAKE = 0.42f;     // bats wake at this share of the usual distance...
+constexpr float TREAD_CRAWLERS = 1.8f;  // ...and crawlers take this many times as long to come up
+constexpr float COOL_HEAT = 0.6f;       // the drill beam heats this much as fast...
+constexpr float COOL_TIME = 0.5f;       // ...and cools in this share of the time
+constexpr float BREATH = 2.0f;          // carbon is this many times the air
+// How rare a stone is (the user, 2026-12-03: "We should add rarity to the
+// stones if we can"): which chests can hold it (chestTier), and the rim it
+// is drawn with. Three common, three rare, two legendary.
+enum Rarity { COMMON = 0, RARE, LEGENDARY, RARITIES };
+struct Def { const char* name; const char* does; float r, g, b; int rarity; };
+inline const Def& def(int id) {
+    static const Def table[COUNT] = {
+        {"Lantern", "Your suit lamp lights the cave round you: far brighter, and twice as far", 1.00f, 0.85f, 0.54f, COMMON},
+        {"Leech", "A kill gives a little of your suit back", 1.00f, 0.42f, 0.48f, RARE},
+        {"Spines", "Whatever bites you is cut and thrown back", 0.79f, 0.64f, 1.00f, LEGENDARY},
+        {"Long edge", "Your blade is a third longer", 0.91f, 0.96f, 1.00f, RARE},
+        {"Soft tread", "Bats sleep on until you are close, and fewer crawlers come", 0.62f, 0.84f, 0.75f, COMMON},
+        {"Updraft", "A second jump in mid-air", 0.56f, 0.85f, 1.00f, LEGENDARY},
+        {"Coolant", "The drill beam runs longer and cools twice as fast", 0.50f, 1.00f, 0.88f, RARE},
+        {"Deep breath", "Carbon gives twice the air", 0.61f, 0.89f, 0.48f, COMMON},
+    };
+    return table[id >= 0 && id < COUNT ? id : 0];
+}
+// The rim a stone of that rarity has (a common one has none: its own dark edge).
+inline const float* rim(int rarity) {
+    static const float table[RARITIES][3] = {{0.10f, 0.09f, 0.16f}, {0.44f, 0.72f, 1.00f}, {1.00f, 0.76f, 0.30f}};
+    return table[rarity >= 0 && rarity < RARITIES ? rarity : 0];
+}
+}  // namespace Charm
+
 struct App {
     Renderer2D renderer;
     // The solar system. planets[sunIdx] is the star; planets[homeIdx] is the
@@ -1515,8 +1558,30 @@ struct App {
     float swordGlow = 0.0f;         // 0..1: the sword's light underground swelling on a cut, eased
     float biteCooldown = 0.0f;      // a moment after a bite in which another can't land
     float hurtFlash = 0.0f;         // 1 -> 0: red at the screen's edges after a bite
+    float airTime = 0.0f;           // seconds on foot off the ground (see takeFall)
+    float lastLanding = 0.0f;       // the last landing from the air: how hard (units a frame)...
+    float lastFall = 0.0f;          // ...and what it cost (a share of the suit meter)
+    bool fellOnce = false;          // the first fall that hurt has been explained
     float hitStop = 0.0f;           // seconds the fight freezes on a sword hit (the world goes on)
     float equipHintIn = 0.0f;       // seconds before "equip the sword" may be said again
+    // Chests and charms (see "Chests and charms", below). The chests
+    // themselves are the worlds' (Planet::chests); which of them you have
+    // opened, and the charms you found in them, are yours: the page keeps
+    // them beside the save ('visitor:charms').
+    unsigned int charmsOwned = 0;               // a bit per Charm::Id
+    int charmSlot[Charm::SLOTS] = {-1, -1};     // the ones worn (-1 = an empty slot)
+    std::vector<int> chestsOpen;                // opened in this system: planet * 1000 + chest
+    int chestsEver = 0;                         // ...and how many anywhere (the first always holds a charm)
+    int nearChest = -1;                         // the shut chest in reach (the dominant world's), or -1
+    struct ChestFx {                            // the one being opened
+        int planet = -1, idx = -1;
+        float t = -1.0f;                        // seconds since it was opened (< 0 = none)
+        bool given = false;                     // the lid is up: what was in it is yours
+        int charm = -1, credits = 0, item = -1, count = 0;
+    } chestFx;
+    std::string charmsTold;                     // what the page was last told of them
+    int airJumps = 0;                           // jumps made since leaving the ground (Charm::UPDRAFT)
+    bool prevUpKey = false;                     // the jump key, last frame (a second jump is a fresh press)
     // The front door: the simulation waits while the title screen is up.
     bool titleOpen = true;
     bool hasSave = false;           // a save for this system was found at start
@@ -1554,6 +1619,13 @@ struct App {
 
     float camAlt = 0.0f;            // eased altitude above the local ground (camera + foreground)
     float camGround = 0.0f;         // radius of that ground (averaged terrain under the player)
+    // The world the view is turned to (its pull is screen-down), and the slow
+    // swing the view makes when a ship in flight comes to another (updateView).
+    int camBody = -1;
+    float rollShown = 0.0f;         // the roll updateView last set (anything else there = set from outside)
+    float rollSwing = 0.0f;         // degrees the view had still to turn when it was handed over...
+    float rollSwingT = 0.0f;        // ...seconds since then...
+    float rollSwingLen = 0.0f;      // ...and how long the swing takes (0 = none)
     PerlinNoise fgNoise{90210};     // silhouette of the near framing planes
 
     struct Star { float x, y, size, brightness; };
@@ -1655,6 +1727,13 @@ struct App {
 };
 
 static App app;
+
+// Is this charm worn?
+static bool wears(int charm) {
+    for (int s = 0; s < Charm::SLOTS; s++)
+        if (app.charmSlot[s] == charm) return true;
+    return false;
+}
 
 static Planet& homePlanet() { return app.planets[app.homeIdx]; }
 static Planet& dominantPlanet() { return app.planets[app.dominantIdx]; }
@@ -1811,6 +1890,8 @@ static void publishRooms();
 static void saveGame();     // defined with the progress code
 static void rememberSystem();   // ...and the memory of systems you have been to, with the jump
 static void recallSystem();
+static void loadCharms();       // the chests you have opened and the charms from them (defined with the chests)
+static void clearCharms();
 // A short line at the bottom of the screen ("Pack full", "Needs Laser II").
 static void notice(const std::string& text) {
     EM_ASM({ if (window.showNotice) window.showNotice(UTF8ToString($0)); }, text.c_str());
@@ -1922,6 +2003,7 @@ static void startRun() {
     app.mapMode = false;
     app.warp = 1;
     app.camAlt = 2000.0f;
+    app.camBody = -1;               // (the worlds may be another system's now)
     app.particles.clear();
     app.crawlers.clear();
     app.bats.clear();
@@ -3335,8 +3417,10 @@ static void applySave() {
 extern "C" EMSCRIPTEN_KEEPALIVE void gameStart(int carryOn) {
     if (carryOn && app.hasSave) {
         applySave();
+        loadCharms();
     } else {
         newGame();
+        clearCharms();
         EM_ASM({
             try { localStorage.removeItem('visitor:save'); } catch (e) {}
             if (window.shopForget) window.shopForget();     // (a new game: nothing at the traders has been seen)
@@ -3495,7 +3579,7 @@ static void useCarbon() {
     if (app.pack[Trade::CARBON] < 5) { notice("Needs 5 carbon (gather plants with the collector)"); return; }
     app.pack[Trade::CARBON] -= 5;
     app.inventoryDirty = true;
-    app.suit = std::min(1.0f, app.suit + 0.25f);
+    app.suit = std::min(1.0f, app.suit + 0.25f * (wears(Charm::DEEP_BREATH) ? Charm::BREATH : 1.0f));
     notice("Suit recharged with carbon");
 }
 
@@ -3719,6 +3803,17 @@ static bool spawnCrawler(const Planet& p, Vec2 playerLocal) {
     return false;
 }
 
+// Charm::LEECH: a kill gives a little of the suit back (motes of it come to
+// you from where the thing died, `at`, as drawn).
+static void leechKill(Vec2 at) {
+    if (!wears(Charm::LEECH) || app.suit >= 1.0f) return;
+    app.suit = std::min(1.0f, app.suit + Charm::LEECH_SUIT);
+    const Charm::Def& d = Charm::def(Charm::LEECH);
+    const float col[3] = {d.r, d.g, d.b};
+    for (int i = 0; i < 7; i++)
+        spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 2.6f, 1.6f, 2.0f, col, 1);
+}
+
 // The blade (the hand tool's third mode). Drawn, it is carried at a
 // guard and you turn to face the cursor; a click cuts across the line to
 // the cursor, and the blade stays pointed at it for a while afterwards.
@@ -3726,6 +3821,7 @@ static void updateSword(float dt, bool live) {
     Astronaut& a = app.astronaut;
     bool click = Input::takeClick();     // (taken every frame: a click made with the laser out is not saved up)
     a.swordOut = app.spacewalking && app.toolMode == TOOL_SWORD && !app.placing;
+    a.bladeScale = wears(Charm::LONG_EDGE) ? Charm::EDGE_REACH : 1.0f;
     a.faceAim = false;
     if (!a.swordOut) app.swordQueued = false;
     if (!app.spacewalking) {
@@ -3815,7 +3911,7 @@ static void updateSword(float dt, bool live) {
     auto reaches = [&](Vec2 center, float radius, Vec2& push) {
         Vec2 rel = center - chest;
         float d = rel.length();
-        if (d > SWORD_REACH + radius) return false;
+        if (d > SWORD_REACH * a.bladeScale + radius) return false;
         // (Off the aim by more than the arc, less how wide the target
         // looks from here: its near edge is what the blade has to reach.)
         if (d > 14.0f && acosf(std::clamp(rel.dot(aim) / d, -1.0f, 1.0f)) * RAD2DEG -
@@ -3845,6 +3941,7 @@ static void updateSword(float dt, bool live) {
         int got = addItem(Trade::CARBON, carbon);
         for (int i = 0; i < got * 2; i++)
             spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 3.0f, 2.0f, 2.2f, p.look.flora, 1);
+        leechKill(at);
     };
     bool landed = false;
     for (Crawler& c : app.crawlers) {
@@ -3947,6 +4044,92 @@ static void takeBite(Vec2 from, float share) {
         app.bittenOnce = true;
         notice("Bitten! Each bite takes a piece of the suit meter: watch for the tell, then cut");
     }
+}
+
+// ============================================================================
+// Falling on foot. (The user, 2026-12-03: "Let's add fall damage at certain
+// velocities for the walking player." The numbers are mine.) A landing out
+// of the air is measured by how fast the boots hit the floor, straight into
+// it (Astronaut::landed: so coming down on a slope glances off it, and a
+// slide that runs into level ground is not a fall). Up to gDebug.fallSafe
+// costs nothing; past it, a piece of the suit meter that grows with the
+// square of the excess: on the home world (measured), 1% for a fall of 150
+// units, 8% for 200, a fifth for 260, a third for 330, the whole of a full
+// meter for about 550. The speed is the point, not the height: a low-gravity moon lets you
+// drop far further, a heavy world less, and the jetpack fired on the way
+// down is how you come down from high safely. Water under you takes it, as
+// deep as it is (Astronaut::wet). A meter that runs out is the usual
+// blackout (updateSuit).
+// ============================================================================
+static float fallShare(float speed) {
+    float over = speed - gDebug.fallSafe;
+    if (over <= 0.0f) return 0.0f;
+    return (0.06f * over + 0.03f * over * over) * gDebug.fallHurt;
+}
+static void takeFall(float dt, float downWas) {
+    Astronaut& a = app.astronaut;
+    float speed = a.landed;
+    float air = app.airTime;
+    // Set down on a module's roof or floor after the step (keepOnFloors),
+    // not by the rock: how fast it was coming down.
+    if (speed <= 0.0f && a.grounded && air > 0.0f) speed = std::max(0.0f, downWas);
+    // (Climbing, hanging and swimming are not falling.)
+    bool held = app.climb != 0 || app.hanging || a.wet > 0.3f;
+    app.airTime = a.grounded || held ? 0.0f : app.airTime + dt;
+    if (speed <= 0.0f || air < 0.15f) return;
+    app.lastLanding = speed;
+    float share = fallShare(speed) * (1.0f - a.wet);
+    app.lastFall = share;
+    const Planet& p = dominantPlanet();
+    Vec2 up = (a.pos - p.center).normalize(), side(-up.y, up.x);
+    // The ground kicked up, out to both sides of the boots: a little for any
+    // hard landing, a lot for one that hurt.
+    float hard = (speed - 3.6f) / 4.0f;
+    if (hard > 0.0f && a.wet < 0.3f) {
+        Vec2 feet = a.pos - up * NearField::WALK_DROP;
+        float g[3];
+        p.groundTone(a.pos - up * 6.0f, g);
+        const float col[3] = {g[0] * 0.85f, g[1] * 0.85f, g[2] * 0.85f};
+        int n = std::min(18, 4 + (int)(hard * 10.0f));
+        for (int i = 0; i < n; i++) {
+            float s = i % 2 ? 1.0f : -1.0f, k = 0.5f + fxRand();
+            spawnParticle(feet + side * (s * (2.0f + 6.0f * fxRand())),
+                          side * (s * k * std::min(3.0f, 0.6f + hard)) + up * (0.3f + 0.9f * fxRand() * std::min(1.0f, hard)),
+                          0.35f + 0.3f * fxRand(), 0.8f + 0.8f * fxRand(), col, 7);
+        }
+    }
+    if (share <= 0.002f) return;
+    app.suit = std::max(0.0f, app.suit - share);
+    app.hurtFlash = std::max(app.hurtFlash, std::min(1.0f, 0.45f + 2.0f * share));
+    if (!app.fellOnce) {
+        app.fellOnce = true;
+        notice("A hard landing! A long fall takes a piece of the suit meter: the jetpack slows you on the way down");
+    }
+}
+
+// Charm::SPINES: what has just bitten you takes a cut for it, as from the
+// blade, and is thrown back. `hit` does that to the creature at `center`
+// (planet-local), pushed along what it is given, and says whether it died;
+// what it leaves is yours.
+template <class HitFn> static void spines(const Planet& p, Vec2 center, int carbon, HitFn hit) {
+    if (!wears(Charm::SPINES)) return;
+    Vec2 me = app.astronaut.pos - p.center;
+    Vec2 push = center - (me + me.normalize() * Astronaut::BODY_UP);
+    push = push.length() > 1e-3f ? push.normalize() : me.normalize();
+    bool killed = hit(push);
+    Vec2 at = p.center + center - center.normalize() * NearField::WALK_DROP;
+    const Charm::Def& d = Charm::def(Charm::SPINES);
+    const float col[3] = {d.r, d.g, d.b};
+    for (int i = 0; i < 12; i++) {
+        float ang = 30.0f * i + 30.0f * fxRand();
+        spawnParticle(at, Vec2(cosd(ang), sind(ang)) * (1.6f + 1.6f * fxRand()), 0.3f + 0.15f * fxRand(), 1.7f, col, 0);
+    }
+    app.hitStop = HIT_STOP;
+    if (!killed) return;
+    int got = addItem(Trade::CARBON, carbon);
+    for (int i = 0; i < got * 2; i++)
+        spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 3.0f, 2.0f, 2.2f, p.look.flora, 1);
+    leechKill(at);
 }
 
 // Who the creatures of mine may go after, at the world I am at: me (always
@@ -4094,7 +4277,8 @@ static void updateEnemies(float dt, float timeScale, bool live) {
                               "Night crawlers hunt after dark. Q (or 3) draws your blade; click to cut. "
                               "They won't cross the paving round a trading post.");
                 }
-                app.crawlerSpawnIn = (5.0f + 4.0f * fxRand()) / std::max(0.2f, gDebug.crawlers);
+                app.crawlerSpawnIn = (5.0f + 4.0f * fxRand()) / std::max(0.2f, gDebug.crawlers) *
+                                     (wears(Charm::SOFT_TREAD) ? Charm::TREAD_CRAWLERS : 1.0f);
             }
         } else {
             app.crawlerSpawnIn = std::max(app.crawlerSpawnIn, 2.5f);
@@ -4179,6 +4363,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if ((chest - c.bodyCenter()).length() > c.radius() + 11.0f) continue;
         c.bit();
         takeBite(c.bodyCenter(), gDebug.bite);
+        if (c.hittable()) spines(p, c.bodyCenter(), CRAWLER_CARBON, [&](Vec2 push) { return c.hit(push); });
     }
     Planet::roomsShut = false;
     Bat::Senses bs;
@@ -4187,6 +4372,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         int who = nearestQuarry(b.local, [](const Quarry& q) { return q.under; });
         bs.hunting = who >= 0;
         bs.player = who >= 0 ? gQuarry[who].chest : chest;
+        bs.wake = who == 0 && wears(Charm::SOFT_TREAD) ? Charm::TREAD_WAKE : 1.0f;
         bool diving = b.update(p, bs, dt, timeScale);
         if (who > 0) {
             if (b.awake() && (b.local - chest).length() < 380.0f) engaged = true;
@@ -4204,6 +4390,12 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if ((chest - b.local).length() > b.radius() + 11.0f) continue;
         b.bit();
         takeBite(b.local, gDebug.bite * BAT_BITE);
+        if (b.hittable())
+            spines(p, b.local, BAT_CARBON, [&](Vec2 push) {
+                bool killed = b.hit(push);
+                if (killed) app.batGone[app.dominantIdx * 1000000 + b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
+                return killed;
+            });
     }
     Serpent::Senses ss;
     for (Serpent& q : app.serpents) {
@@ -4221,6 +4413,12 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if ((chest - q.local).length() > q.radius() + 12.0f) continue;
         q.bit();
         takeBite(q.local, gDebug.bite * SERPENT_BITE);
+        if (q.hittable())
+            spines(p, q.local, SERPENT_CARBON, [&](Vec2 push) {
+                bool killed = q.hit(push);
+                if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
+                return killed;
+            });
     }
     app.serpents.erase(std::remove_if(app.serpents.begin(), app.serpents.end(),
                                       [](const Serpent& q) { return q.gone(); }),
@@ -4262,6 +4460,26 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if ((chest - at).length() > reach) return;
         f.bitMe = true;
         takeBite(at, share);
+        // (Spines on one of theirs: the cut shows here at once and goes to
+        // its owner's game, as a cut of the blade does.)
+        bool can = f.kind == Net::CRAWLER ? f.c.hittable() : f.kind == Net::BAT ? f.b.hittable() : f.s.hittable();
+        if (can && f.placed)
+            spines(p, at, f.kind == Net::CRAWLER ? CRAWLER_CARBON : f.kind == Net::BAT ? BAT_CARBON : SERPENT_CARBON,
+                   [&](Vec2 push) {
+                       bool killed = false;
+                       if (f.kind == Net::CRAWLER) killed = f.c.hit(push);
+                       else if (f.kind == Net::BAT) {
+                           killed = f.b.hit(push);
+                           if (killed) app.batGone[app.dominantIdx * 1000000 + f.b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
+                       } else {
+                           killed = f.s.hit(push);
+                           if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
+                       }
+                       f.hold = 0.5f;
+                       Net::hitsOut.push_back({f.owner, f.key, push});
+                       Net::sendTimer = 0.0f;
+                       return killed;
+                   });
     });
 
     // The sword is not out and something is coming: say how to draw it.
@@ -4368,6 +4586,496 @@ static void drawHurtFlash() {
     strip(Vec2(1, -1),  Vec2(1, 1),  Vec2(0.78f, 1),  Vec2(0.78f, -1),  0.40f);
     r.endScreenSpace();
     r.end();
+}
+
+// ============================================================================
+// Chests and charms (docs/gameplay.md). Most natural caves have a chest in
+// the lowest room of the cave proper, and the network of rooms under it has
+// more: one in the vault at its bottom and in about half of its dead ends
+// (Planet::chests, placed by buildCaves). E beside one, or the right mouse
+// button, opens it. Each player opens a chest for themselves, once: nothing
+// of it is shared. About four in ten hold a charm (the ones in vaults and
+// crystal rooms always do, and so does the first chest you ever open); the
+// rest hold credits and something to go with them, more the deeper the
+// chest stood. A world's chests hold three different charms between them,
+// and which three goes by the world, so the others are on other worlds.
+// Charms are worn two at a time (Charm, above the App) and changed aboard
+// the ship or in a module. What you have opened and found is the page's to
+// keep, beside the save (shell.html: charmStore).
+// ============================================================================
+static constexpr float CHEST_REACH = 62.0f;     // how near its middle you open one from
+static constexpr float CHEST_OPEN = 0.4f;       // seconds the lid takes
+static constexpr float CHEST_SHOW = 2.6f;       // ...and what was in it hangs over it after
+static constexpr float CHARM_CHESTS = 0.4f;     // the share of chests that hold a charm (a vault's or a crystal room's always does)
+static constexpr float RARE_DEPTH = 600.0f;     // ...and from this far down one of those can hold a rare one
+static constexpr float LEGEND_DEPTH = 1300.0f;  // a vault's chest this far down can hold a legendary one: a gold chest
+static const float CHEST_GLOW[3] = {0.78f, 0.68f, 1.00f};   // their light: pale violet, like nothing else down there
+static const float CHEST_GOLD[3] = {1.00f, 0.80f, 0.42f};   // ...but for the ones that can hold a legendary stone: gold
+
+static unsigned int chestHash(unsigned int n) {
+    n = (n ^ 61u) ^ (n >> 16);
+    n *= 9u;
+    n ^= n >> 4;
+    n *= 0x27d4eb2du;
+    n ^= n >> 15;
+    return n;
+}
+static float chest01(unsigned int n) { return (chestHash(n) & 0xffffffu) * (1.0f / 16777216.0f); }
+
+static bool chestOpened(int planet, int idx) {
+    return std::find(app.chestsOpen.begin(), app.chestsOpen.end(), planet * 1000 + idx) != app.chestsOpen.end();
+}
+static bool chestBusy(int planet, int idx) {
+    return app.chestFx.t >= 0.0f && app.chestFx.planet == planet && app.chestFx.idx == idx;
+}
+
+// The charm of one rarity that a world's chests hold: every world has one
+// common, one rare and one legendary. The system's seed shuffles each
+// rarity's charms, and the worlds take them in turn: so any three worlds in
+// a row have every common and rare one between them, and any two both
+// legendary ones.
+static int worldCharm(int planet, int rarity) {
+    int ids[Charm::COUNT], n = 0;
+    for (int i = 0; i < Charm::COUNT; i++)
+        if (Charm::def(i).rarity == rarity) ids[n++] = i;
+    if (n == 0) return -1;
+    unsigned int h = chestHash(app.system.seed ^ (0x63686172u + 977u * (unsigned int)rarity));
+    for (int i = n - 1; i > 0; i--) {
+        h = chestHash(h + (unsigned int)i);
+        std::swap(ids[i], ids[h % (unsigned int)(i + 1)]);
+    }
+    int nth = 0;
+    for (int i = 0; i < planet && i < (int)app.planets.size(); i++) nth += app.planets[i].isSun ? 0 : 1;
+    return ids[nth % n];
+}
+
+// The best a chest can hold: a rarity, or -1 for one with no charm in it.
+//   legendary  the chest in the vault at the bottom of a network, when that
+//              is LEGEND_DEPTH down. On a world where none is (a small
+//              moon's networks run shallower), its deepest vault's; with no
+//              vault at all, the one chest that stands deepest
+//   rare       the other vaults' chests and the crystal rooms'; and four in
+//              ten of the rest, when they stand RARE_DEPTH down
+//   common     ...and when they do not
+static int chestTier(int planet, int idx) {
+    const Planet& p = app.planets[planet];
+    const Planet::Chest& c = p.chests[idx];
+    auto legendary = [](const Planet::Chest& q) { return q.vault && q.depth >= LEGEND_DEPTH; };
+    if (legendary(c)) return Charm::LEGENDARY;
+    bool any = false;
+    int lowest = 0;
+    for (int i = 0; i < (int)p.chests.size(); i++) {
+        const Planet::Chest& q = p.chests[i];
+        const Planet::Chest& low = p.chests[lowest];
+        any = any || legendary(q);
+        if ((q.vault && !low.vault) || (q.vault == low.vault && q.depth > low.depth)) lowest = i;
+    }
+    if (!any && idx == lowest) return Charm::LEGENDARY;
+    if (c.deepest || c.vault) return Charm::RARE;
+    if (chest01(c.seed) >= CHARM_CHESTS) return -1;
+    return c.depth >= RARE_DEPTH ? Charm::RARE : Charm::COMMON;
+}
+static const float* chestGlow(int planet, int idx) {
+    return chestTier(planet, idx) == Charm::LEGENDARY ? CHEST_GOLD : CHEST_GLOW;
+}
+
+// What a chest holds, for you, now.
+struct Loot { int charm = -1, credits = 0, item = -1, count = 0; };
+static Loot chestLoot(int planet, int idx) {
+    const Planet& p = app.planets[planet];
+    const Planet::Chest& c = p.chests[idx];
+    Loot loot;
+    // A charm: the rarest this chest can hold of the ones this world has
+    // that you do not have yet. (The first chest you ever open has one.)
+    int tier = chestTier(planet, idx);
+    if (tier < 0 && app.chestsEver == 0) tier = Charm::COMMON;
+    for (int t = tier; t >= 0 && loot.charm < 0; t--) {
+        int id = worldCharm(planet, t);
+        if (id >= 0 && !((app.charmsOwned >> id) & 1u)) loot.charm = id;
+    }
+    if (loot.charm >= 0) return loot;
+    // Otherwise what the locals would pay for, more of it the deeper the
+    // chest stood (and more again where a charm would have been, had you not
+    // every one it could hold: the more, the rarer), with something to go
+    // with it. No gold: that is the collector's to earn (docs/gameplay.md,
+    // the ladder).
+    float deep = std::clamp((c.depth - 150.0f) / 1500.0f, 0.0f, 1.0f);
+    loot.credits = 5 * (int)lroundf((60.0f + 260.0f * deep + 50.0f * chest01(c.seed + 1u) + 45.0f * (float)(tier + 1)) / 5.0f);
+    float r = chest01(c.seed + 2u), n = chest01(c.seed + 3u);
+    float more = 1.0f + deep;            // (twice as much of it at the bottom of a network)
+    if (r < 0.34f) { loot.item = Items::FLARE; loot.count = (int)lroundf(3.0f * more); }
+    else if (r < 0.62f) { loot.item = Trade::crystalOf(p.archetype); loot.count = (int)((4.0f + n * 3.0f) * more); }
+    else if (r < 0.84f) { loot.item = Trade::CALCITE; loot.count = (int)((4.0f + n * 4.0f) * more); }
+    else { loot.item = Trade::GLOWCAP; loot.count = (int)((3.0f + n * 3.0f) * more); }
+    return loot;
+}
+
+// ---- Kept by the page (shell.html: charmStore), beside the save ---------------
+static void saveCharms() {
+    if (app.titleOpen) return;
+    std::string open;
+    for (size_t i = 0; i < app.chestsOpen.size(); i++) open += (i ? "," : "") + std::to_string(app.chestsOpen[i]);
+    EM_ASM({ if (window.charmStore) window.charmStore.save($0 >>> 0, $1 >>> 0, $2, $3, $4, UTF8ToString($5)); },
+           app.system.seed, app.charmsOwned, app.charmSlot[0], app.charmSlot[1], app.chestsEver, open.c_str());
+}
+static void resetCharms() {
+    app.charmsOwned = 0;
+    for (int s = 0; s < Charm::SLOTS; s++) app.charmSlot[s] = -1;
+    app.chestsOpen.clear();
+    app.chestsEver = 0;
+    app.chestFx = App::ChestFx();
+    app.nearChest = -1;
+    app.charmsTold.clear();
+}
+// A game carried on: the charms you have and wear, and the chests you have
+// opened in this system. (charmStore.load: owned, the two worn, chests opened
+// anywhere, then this system's.)
+static void loadCharms() {
+    resetCharms();
+    int n = EM_ASM_INT({
+        var a = window.charmStore ? window.charmStore.load($0 >>> 0) : null;
+        window.CHARM_MEM = a;
+        return a ? a.length : -1;
+    }, app.system.seed);
+    if (n < 2 + Charm::SLOTS) return;
+    auto at = [](int i) {
+        return (int)EM_ASM_DOUBLE({ var a = window.CHARM_MEM; return a && $0 < a.length ? (+a[$0] || 0) : 0; }, i);
+    };
+    app.charmsOwned = (unsigned int)at(0) & ((1u << Charm::COUNT) - 1u);
+    for (int s = 0; s < Charm::SLOTS; s++) {
+        int id = at(1 + s);
+        bool twice = false;
+        for (int k = 0; k < s; k++) twice = twice || app.charmSlot[k] == id;
+        app.charmSlot[s] = id >= 0 && id < Charm::COUNT && ((app.charmsOwned >> id) & 1u) && !twice ? id : -1;
+    }
+    app.chestsEver = std::max(0, at(1 + Charm::SLOTS));
+    for (int i = 2 + Charm::SLOTS; i < n; i++) app.chestsOpen.push_back(at(i));
+}
+// A new game: none.
+static void clearCharms() {
+    resetCharms();
+    EM_ASM({ if (window.charmStore) window.charmStore.clear(); });
+}
+
+// Where charms can be changed: aboard the ship, on foot beside it, or in a
+// module (anyone's).
+static bool charmsChangeable() { return !app.spacewalking || atShip() || app.inRoom >= 0; }
+
+// The page's side of them (window.setCharms): "owned | worn, worn | can they
+// be changed here", told when any of it changes.
+static void pushCharms() {
+    std::string s = std::to_string(app.charmsOwned) + "|";
+    for (int k = 0; k < Charm::SLOTS; k++) s += (k ? "," : "") + std::to_string(app.charmSlot[k]);
+    s += charmsChangeable() ? "|1" : "|0";
+    if (s == app.charmsTold) return;
+    app.charmsTold = s;
+    EM_ASM({ if (window.setCharms) window.setCharms(UTF8ToString($0)); }, s.c_str());
+}
+
+// The bag's charm tiles: put one on (in a free slot) or take it off. Returns
+// 1 if that changed what you wear.
+extern "C" EMSCRIPTEN_KEEPALIVE int charmToggle(int id) {
+    if (id < 0 || id >= Charm::COUNT || !((app.charmsOwned >> id) & 1u)) return 0;
+    if (!charmsChangeable()) {
+        notice("Galaxy stones are changed aboard your ship or in a module");
+        return 0;
+    }
+    int at = -1, empty = -1;
+    for (int s = Charm::SLOTS - 1; s >= 0; s--) {
+        if (app.charmSlot[s] == id) at = s;
+        if (app.charmSlot[s] < 0) empty = s;
+    }
+    if (at >= 0) app.charmSlot[at] = -1;
+    else if (empty >= 0) app.charmSlot[empty] = id;
+    else {
+        notice("Both slots are taken: take a stone out first");
+        return 0;
+    }
+    saveCharms();
+    return 1;
+}
+
+// The lid is up: what was in it is yours.
+static void chestGive() {
+    App::ChestFx& fx = app.chestFx;
+    fx.given = true;
+    if (fx.planet < 0 || fx.planet >= (int)app.planets.size()) return;
+    const Planet& p = app.planets[fx.planet];
+    if (fx.idx < 0 || fx.idx >= (int)p.chests.size()) return;
+    const Planet::Chest& c = p.chests[fx.idx];
+    Vec2 up(cosd(c.dir), sind(c.dir));
+    app.chestsOpen.push_back(fx.planet * 1000 + fx.idx);
+    app.chestsEver++;
+    const float* glow = chestGlow(fx.planet, fx.idx);
+    float col[3] = {glow[0], glow[1], glow[2]};
+    int sparks = 22;
+    if (fx.charm >= 0) {
+        const Charm::Def& d = Charm::def(fx.charm);
+        bool first = app.charmsOwned == 0;
+        app.charmsOwned |= 1u << fx.charm;
+        int slot = -1;
+        for (int s = Charm::SLOTS - 1; s >= 0; s--)
+            if (app.charmSlot[s] < 0) slot = s;
+        if (slot >= 0) app.charmSlot[slot] = fx.charm;
+        col[0] = d.r; col[1] = d.g; col[2] = d.b;
+        sparks += 14 * d.rarity;
+        showEvent(std::string(d.rarity == Charm::LEGENDARY ? "Legendary galaxy stone found: "
+                              : d.rarity == Charm::RARE ? "Rare galaxy stone found: " : "Galaxy stone found: ") + d.name,
+                  std::string(d.does) +
+                      (slot < 0 ? ". Both slots are taken: change stones aboard your ship or in a module (Tab)"
+                                : first ? ". It is set in your suit: Tab shows your galaxy stones" : ". It is set in your suit"));
+    } else {
+        addCredits(fx.credits);
+        int got = fx.item >= 0 ? addItem(fx.item, fx.count) : 0;
+        std::string what = std::to_string(fx.credits) + " credits";
+        if (got > 0) what += " and " + std::to_string(got) + " " + Items::def(fx.item).name;
+        notice("The chest held " + what);
+    }
+    // Its light let out: sparks up out of the box.
+    Vec2 at = p.center + c.local + up * (15.0f - NearField::WALK_DROP), side(-up.y, up.x);
+    for (int i = 0; i < sparks; i++) {
+        Vec2 v = up * (1.2f + 2.6f * fxRand()) + side * ((fxRand() - 0.5f) * 2.6f);
+        spawnParticle(at + side * ((fxRand() - 0.5f) * 18.0f), v, 0.5f + 0.5f * fxRand(), 1.5f + 0.8f * fxRand(),
+                      i % 3 ? col : glow, 0);
+    }
+    saveCharms();
+    saveGame();
+}
+
+// Open a chest of the world you are at (E beside it, or the right button).
+static void openChest(int idx) {
+    const Planet& p = dominantPlanet();
+    if (idx < 0 || idx >= (int)p.chests.size() || chestOpened(app.dominantIdx, idx)) return;
+    if (app.chestFx.t >= 0.0f && !app.chestFx.given) return;        // (one lid at a time)
+    Loot loot = chestLoot(app.dominantIdx, idx);
+    App::ChestFx fx;
+    fx.planet = app.dominantIdx;
+    fx.idx = idx;
+    fx.t = 0.0f;
+    fx.charm = loot.charm;
+    fx.credits = loot.credits;
+    fx.item = loot.item;
+    fx.count = loot.count;
+    app.chestFx = fx;
+    app.nearChest = -1;
+}
+
+// Which shut chest is in reach, the lid of one being opened, and the right
+// mouse button (kept for this: Input).
+static void updateChests(float dt, bool live) {
+    bool right = Input::takeRightClick();       // (taken every frame: a click made elsewhere is not saved up)
+    App::ChestFx& fx = app.chestFx;
+    if (fx.t >= 0.0f) {
+        fx.t += dt;
+        if (!fx.given && fx.t >= CHEST_OPEN) chestGive();
+        if (fx.t > CHEST_OPEN + CHEST_SHOW) fx.t = -1.0f;
+    }
+    app.nearChest = -1;
+    if (!live || !app.spacewalking || app.dominantIdx != app.activeFieldIdx || app.tradePost >= 0) return;
+    const Planet& p = dominantPlanet();
+    Vec2 me = app.astronaut.pos - p.center;
+    Vec2 chest = me + me.normalize() * Astronaut::BODY_UP;
+    float best = CHEST_REACH;
+    for (int i = 0; i < (int)p.chests.size(); i++) {
+        const Planet::Chest& c = p.chests[i];
+        Vec2 mid = c.local + Vec2(cosd(c.dir), sind(c.dir)) * 10.0f;
+        float d = (mid - chest).length();
+        if (d >= best || chestOpened(app.dominantIdx, i) || chestBusy(app.dominantIdx, i)) continue;
+        // In the open between you: not through a wall from a tunnel beside it.
+        bool blocked = false;
+        for (float t = 6.0f; t < d - 6.0f && !blocked; t += 6.0f)
+            blocked = p.rockAt(p.center + chest + (mid - chest) * (t / d)) > 1.5f;
+        if (blocked) continue;
+        best = d;
+        app.nearChest = i;
+    }
+    if (right && app.nearChest >= 0) openChest(app.nearChest);
+}
+
+// The chests' light near the view, as lights for the dark and for the cave
+// walls (physical positions): one still shut glows, the one being opened
+// flares and then dies down, an opened one is dark.
+struct ChestLight { Vec2 pos; float radius, strength; const float* col; };
+static int chestLights(ChestLight* out, int maxCount) {
+    if (app.dominantIdx != app.activeFieldIdx) return 0;
+    const Planet& p = dominantPlanet();
+    Vec2 focus(app.view.focusX, app.view.focusY);
+    float reach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale * 1.1f + 260.0f;
+    float time = (float)emscripten_get_now() * 0.001f;
+    int n = 0;
+    for (int i = 0; i < (int)p.chests.size() && n < maxCount; i++) {
+        const Planet::Chest& c = p.chests[i];
+        Vec2 at = p.center + c.local + Vec2(cosd(c.dir), sind(c.dir)) * 10.0f;
+        if ((at - focus).length() > reach) continue;
+        float radius = 96.0f + 7.0f * sinf(time * 1.7f + (float)i), strength = 0.62f;
+        if (chestBusy(app.dominantIdx, i)) {
+            float u = std::min(1.0f, app.chestFx.t / CHEST_OPEN);
+            float left = app.chestFx.given ? std::max(0.0f, 1.0f - (app.chestFx.t - CHEST_OPEN) / CHEST_SHOW) : 1.0f;
+            radius = (96.0f + 150.0f * u) * (0.25f + 0.75f * left);
+            strength = (0.62f + 0.38f * u) * left;
+        } else if (chestOpened(app.dominantIdx, i)) {
+            continue;
+        }
+        out[n++] = ChestLight{at, radius, strength, chestGlow(app.dominantIdx, i)};
+    }
+    return n;
+}
+
+// The chests of the world you are at. Behind the walker (front = false): the
+// boxes themselves, on the walking line like everything in a cave (drawn
+// WALK_DROP below where they stand), and only to someone who is down there.
+// Over the walker (front = true): the light out of the one being opened,
+// and what it held rising in it. Inside an active world-space batch.
+static void drawChests(float time, bool front) {
+    if (app.dominantIdx != app.activeFieldIdx) return;
+    const Planet& p = dominantPlanet();
+    if (p.chests.empty()) return;
+    float alpha = smoothstepf(0.15f, 0.85f, app.inHole) * surfaceDressing();
+    if (alpha <= 0.01f) return;
+    Renderer2D& r = app.renderer;
+    using Color = Renderer2D::Color;
+    Vec2 focus(app.view.focusX, app.view.focusY);
+    float reach = 0.5f * sqrtf((float)app.width * app.width + (float)app.height * app.height) / app.view.scale * 1.1f + 120.0f;
+    const float W = 15.0f, TOP = -14.0f;        // half its width, and where the lid sits (-y is up)
+    auto halo = [&](float cx, float cy, float rad, float a0, const float* col) {
+        Color in{col[0], col[1], col[2], a0}, edge{col[0], col[1], col[2], 0.0f};
+        const int SEG = 20;
+        for (int k = 0; k < SEG; k++) {
+            float a1 = 360.0f * k / SEG, a2 = 360.0f * (k + 1) / SEG;
+            r.triangleV(Vec2(cx, cy), in, Vec2(cx + cosd(a1) * rad, cy + sind(a1) * rad), edge,
+                        Vec2(cx + cosd(a2) * rad, cy + sind(a2) * rad), edge);
+        }
+    };
+    for (int i = 0; i < (int)p.chests.size(); i++) {
+        const Planet::Chest& c = p.chests[i];
+        Vec2 up(cosd(c.dir), sind(c.dir));
+        Vec2 at = p.center + c.local - up * NearField::WALK_DROP;
+        if ((at - focus).length() > reach) continue;
+        // Its light: violet, or gold on the ones that can hold a legendary stone.
+        bool gold = chestTier(app.dominantIdx, i) == Charm::LEGENDARY;
+        const float* G = gold ? CHEST_GOLD : CHEST_GLOW;
+        bool busy = chestBusy(app.dominantIdx, i);
+        bool opened = !busy && chestOpened(app.dominantIdx, i);
+        const App::ChestFx& fx = app.chestFx;
+        float u = busy ? std::min(1.0f, fx.t / CHEST_OPEN) : 0.0f;
+        float lid = busy ? 1.0f - (1.0f - u) * (1.0f - u) : opened ? 1.0f : 0.0f;
+        float since = busy && fx.given ? fx.t - CHEST_OPEN : 0.0f;                  // seconds since the lid came up
+        float left = busy && fx.given ? std::max(0.0f, 1.0f - since / CHEST_SHOW) : 1.0f;
+        float lit = opened ? 0.0f : busy ? left : 1.0f;                            // how much of its light is left in it
+        float pulse = 0.86f + 0.14f * sinf(time * 0.55f + (float)i * 1.9f);
+
+        r.pushMatrix();
+        r.translate(at.x, at.y);
+        r.rotate(c.dir + 90.0f);                // -Y is up out of the floor, +X along it
+        if (front) {
+            if (busy) {
+                // The light out of the open box: a shaft widening upward...
+                r.setBlend(Renderer2D::Blend::Additive);
+                float k = (fx.given ? left : u) * alpha;
+                Color lo{G[0], G[1], G[2], 0.34f * k}, clear{G[0], G[1], G[2], 0.0f};
+                r.triangleV(Vec2(-W + 4.0f, TOP), lo, Vec2(W - 4.0f, TOP), lo, Vec2(W + 12.0f, TOP - 78.0f), clear);
+                r.triangleV(Vec2(-W + 4.0f, TOP), lo, Vec2(W + 12.0f, TOP - 78.0f), clear, Vec2(-W - 12.0f, TOP - 78.0f), clear);
+                if (fx.given) {
+                    // ...and in it what the box held: it rises, hangs there
+                    // a moment and fades. A galaxy stone is a round stone in
+                    // its own colour; anything else, the mark for credits.
+                    float rise = 30.0f * (1.0f - expf(-since * 5.0f));
+                    float y = TOP - 8.0f - rise + 1.6f * sinf(time * 0.9f);
+                    float show = std::min(1.0f, since / 0.15f) * std::min(1.0f, (CHEST_SHOW - since) / 0.5f) * alpha;
+                    if (fx.charm >= 0) {
+                        const Charm::Def& d = Charm::def(fx.charm);
+                        const float col[3] = {d.r, d.g, d.b};
+                        halo(0.0f, y, 26.0f + 7.0f * (float)d.rarity, (0.30f + 0.08f * (float)d.rarity) * show, col);
+                        r.setBlend(Renderer2D::Blend::Normal);
+                        // A round stone: its rim (the colour of how rare
+                        // it is; a common one's is dark), its own colour,
+                        // and a mark on it in two tones.
+                        const float* rim = Charm::rim(d.rarity);
+                        if (d.rarity > Charm::COMMON) {
+                            r.fill(rim[0], rim[1], rim[2], show);
+                            r.circle(0.0f, y, 9.4f, 24);
+                        }
+                        r.fill(0.10f, 0.09f, 0.16f, show);
+                        r.circle(0.0f, y, 8.2f, 20);
+                        r.fill(d.r * 0.55f, d.g * 0.55f, d.b * 0.55f, show);
+                        r.circle(0.0f, y, 6.6f, 20);
+                        r.fill(d.r * 0.72f, d.g * 0.72f, d.b * 0.72f, show);
+                        r.triangle(0.0f, y - 5.0f, -3.6f, y, 0.0f, y + 5.0f);
+                        r.fill(d.r, d.g, d.b, show);
+                        r.triangle(0.0f, y - 5.0f, 3.6f, y, 0.0f, y + 5.0f);
+                    } else {
+                        const float teal[3] = {0.30f, 0.86f, 0.80f};
+                        halo(0.0f, y, 22.0f, 0.26f * show, teal);
+                        r.setBlend(Renderer2D::Blend::Normal);
+                        r.fill(0.12f, 0.52f, 0.50f, show);
+                        r.triangle(0.0f, y - 7.5f, -5.4f, y, 0.0f, y + 7.5f);
+                        r.fill(0.30f, 0.86f, 0.80f, show);
+                        r.triangle(0.0f, y - 7.5f, 5.4f, y, 0.0f, y + 7.5f);
+                    }
+                }
+                r.setBlend(Renderer2D::Blend::Normal);
+            }
+            r.popMatrix();
+            continue;
+        }
+
+        // One smooth halo round a box with its light still in it.
+        if (lit > 0.01f) {
+            r.setBlend(Renderer2D::Blend::Additive);
+            halo(0.0f, -10.0f, 44.0f + 30.0f * u, (0.13f + 0.20f * u) * pulse * lit * alpha, G);
+            r.setBlend(Renderer2D::Blend::Normal);
+        }
+        // The box: plate in two flat tones (a shaded and a lit face), dark
+        // straps and feet. Not the cave's stone: it was put here.
+        // (Brass straps on the gold ones: told apart even once they are open and dark.)
+        const float dark[3] = {0.31f, 0.34f, 0.47f}, face[3] = {0.52f, 0.56f, 0.70f};
+        const float iron[3] = {0.17f, 0.18f, 0.28f}, brass[3] = {0.46f, 0.34f, 0.15f};
+        const float* strap = gold ? brass : iron;
+        auto tone = [&](const float* col) { r.fill(col[0], col[1], col[2], alpha); };
+        tone(strap);
+        r.quad(-12.0f, 0.5f, -6.5f, 0.5f, -6.5f, -2.5f, -12.0f, -2.5f);
+        r.quad(6.5f, 0.5f, 12.0f, 0.5f, 12.0f, -2.5f, 6.5f, -2.5f);
+        tone(dark);
+        r.quad(-W + 1.0f, -2.0f, 0.0f, -2.0f, 0.0f, TOP, -W, TOP);
+        tone(face);
+        r.quad(0.0f, -2.0f, W - 1.0f, -2.0f, W, TOP, 0.0f, TOP);
+        tone(strap);
+        r.quad(-W, TOP, -W + 3.2f, TOP, -W + 4.0f, -2.0f, -W + 1.0f, -2.0f);
+        r.quad(W - 3.2f, TOP, W, TOP, W - 1.0f, -2.0f, W - 4.0f, -2.0f);
+        // Its seam and its lock, lit while the light is in it.
+        {
+            float k = 0.30f + 0.70f * lit * pulse;
+            r.fill(G[0] * k + (1.0f - k) * strap[0], G[1] * k + (1.0f - k) * strap[1], G[2] * k + (1.0f - k) * strap[2], alpha);
+            r.quad(-W + 4.0f, -8.7f, W - 4.0f, -8.7f, W - 4.0f, -7.5f, -W + 4.0f, -7.5f);
+            r.triangle(0.0f, -12.2f, -3.3f, -8.1f, 0.0f, -4.0f);
+            r.triangle(0.0f, -12.2f, 3.3f, -8.1f, 0.0f, -4.0f);
+        }
+        // Open: the dark inside, lit from within while its light lasts.
+        if (lid > 0.02f) {
+            float k = 0.85f * lit;
+            r.fill(0.06f + G[0] * k, 0.05f + G[1] * k, 0.11f + G[2] * k * 0.9f, alpha);
+            r.quad(-W + 2.0f, TOP, W - 2.0f, TOP, W - 3.0f, TOP + 2.6f * lid, -W + 3.0f, TOP + 2.6f * lid);
+        }
+        // The lid: a low dome, hinged at one end and thrown right back.
+        r.pushMatrix();
+        r.translate(-W, TOP);
+        r.rotate(-108.0f * lid);
+        {
+            Vec2 dome[9];
+            for (int v = 0; v < 9; v++) {
+                float t = 180.0f - 180.0f * v / 8.0f;
+                dome[v] = Vec2(W + cosd(t) * W, -sind(t) * 8.5f);
+            }
+            tone(dark);
+            r.fanPolygon(W, 0.0f, dome, 5, false);
+            tone(face);
+            r.fanPolygon(W, 0.0f, dome + 4, 5, false);
+            tone(strap);
+            r.quad(0.0f, 0.0f, 2.0f * W, 0.0f, 2.0f * W - 0.8f, -2.2f, 0.8f, -2.2f);
+        }
+        r.popMatrix();
+        r.popMatrix();
+    }
 }
 
 // ============================================================================
@@ -6520,7 +7228,13 @@ static void drawCaveDark() {
     const Astronaut& a = app.astronaut;
     Vec2 up = (a.pos - p.center).normalize();
     // The suit's lamp: just round you.
-    add(a.pos + up * 8.0f, gDebug.caveLamp, std::clamp(gDebug.caveLampBright, 0.0f, 1.0f), 1.0f, 0.93f, 0.80f);
+    // (Charm::LANTERN: a light to see by, and more than twice as far.)
+    {
+        bool lantern = wears(Charm::LANTERN);
+        add(a.pos + up * 8.0f, gDebug.caveLamp * (lantern ? Charm::LANTERN_REACH : 1.0f),
+            std::clamp(lantern ? std::max(Charm::LANTERN_BRIGHT, gDebug.caveLampBright) : gDebug.caveLampBright, 0.0f, 1.0f),
+            1.0f, 0.93f, 0.80f);
+    }
     // The blade, drawn: a wider pool in its colour, from the blade
     // and thrown the way it points — further ahead, less far behind (the
     // way it is held: a cut goes by too fast to swing the light with it) —
@@ -6562,6 +7276,13 @@ static void drawCaveDark() {
                 80.0f + 70.0f * room.open, 0.55f + 0.40f * room.open, 1.0f, 0.84f, 0.58f);
             lit++;
         }
+    }
+    // The chests: one still shut glows, one being opened flares.
+    {
+        ChestLight cl[4];
+        int m = chestLights(cl, 4);
+        for (int k = 0; k < m; k++)
+            add(cl[k].pos, cl[k].radius, cl[k].strength, cl[k].col[0], cl[k].col[1], cl[k].col[2]);
     }
     // The collector where it lands, and rock the cutter has just heated.
     if (app.laserOn) add(app.laserEnd, 60.0f, 0.8f, 1.0f, 0.75f, 0.5f);
@@ -6985,7 +7706,8 @@ static void updateLaser(float dt, float time) {
     // locked until it is cold again.
     app.cutWarm += dt;
     if (app.cutHeat > 0.0f && (app.cutWarm > CUT_COOL_DELAY || app.cutOverheat)) {
-        app.cutHeat = std::max(0.0f, app.cutHeat - dt / Trade::cutterCool(app.upgrades[Trade::Cutter]));
+        app.cutHeat = std::max(0.0f, app.cutHeat - dt / (Trade::cutterCool(app.upgrades[Trade::Cutter]) *
+                                                         (wears(Charm::COOLANT) ? Charm::COOL_TIME : 1.0f)));
         if (app.cutOverheat && app.cutHeat <= 0.0f) { app.cutOverheat = false; app.hotExplained = true; }
     }
     // A room in hand: the pointer is showing where it goes (updatePlacing).
@@ -7051,7 +7773,7 @@ static void updateLaser(float dt, float time) {
         int burst = Trade::cutterBurst(app.upgrades[Trade::Cutter]);
         if (burst <= 0) return;
         app.cutWarm = 0.0f;
-        app.cutHeat += bites / (float)burst;
+        app.cutHeat += bites / (float)burst * (wears(Charm::COOLANT) ? Charm::COOL_HEAT : 1.0f);
         if (app.cutHeat < 1.0f) return;
         app.cutHeat = 1.0f;
         app.cutOverheat = true;
@@ -7870,9 +8592,22 @@ static bool drawBodyPass(BodyPass pass) {
         bool here = ap && app.dominantIdx == app.activeFieldIdx;
         if (here && app.spacewalking && app.inHole > 0.01f) {
             Vec2 lamp = app.astronaut.pos + (app.astronaut.pos - ap->center).normalize() * 18.0f;
-            glow[0] = lamp.x; glow[1] = lamp.y; glow[2] = 135.0f;
+            float far = wears(Charm::LANTERN) ? 1.7f : 1.0f;
+            glow[0] = lamp.x; glow[1] = lamp.y; glow[2] = 135.0f * far;
             glowCol[0] = 0.20f * app.inHole; glowCol[1] = 0.185f * app.inHole; glowCol[2] = 0.155f * app.inHole;
             ng = 1;
+        }
+        // The chests that are still shut, in their own light.
+        if (here && carved) {
+            ChestLight cl[2];
+            int n = chestLights(cl, 2);
+            for (int k = 0; k < n && ng < MAX_GLOW; k++, ng++) {
+                glow[ng * 4 + 0] = cl[k].pos.x; glow[ng * 4 + 1] = cl[k].pos.y;
+                glow[ng * 4 + 2] = cl[k].radius * 0.9f;
+                glowCol[ng * 3 + 0] = cl[k].col[0] * 0.30f * cl[k].strength;
+                glowCol[ng * 3 + 1] = cl[k].col[1] * 0.30f * cl[k].strength;
+                glowCol[ng * 3 + 2] = cl[k].col[2] * 0.30f * cl[k].strength;
+            }
         }
         if (here && carved) {
             CaveField::Light lights[MAX_GLOW];
@@ -8262,7 +8997,27 @@ static void pollInputAstronaut(float timeScale) {
         if (!jumpKey) app.noJump = false;
     }
     bool climbing = app.climb != 0 || app.hanging;
+    // Charm::UPDRAFT: up pressed again in mid-air is a second jump (one,
+    // until you next stand on something, climb or swim).
+    bool jumpPressed = jumpKey && !app.prevUpKey;
+    app.prevUpKey = jumpKey;
+    if (a.grounded || climbing || a.wet > 0.0f) app.airJumps = 0;
     if (jumpKey && a.grounded && !climbing && !app.noJump) a.jump(p);
+    else if (jumpPressed && !a.grounded && !climbing && a.wet <= 0.0f && app.airJumps < 1 && wears(Charm::UPDRAFT)) {
+        app.airJumps++;
+        Vec2 up = (a.pos - p.center).normalize(), side(-up.y, up.x);
+        a.vel = a.vel + up * (gDebug.jumpSpeed - a.vel.dot(up));
+        a.jumpGrace = 8.0f;
+        // A puff of the air you kicked off, out to both sides under the boots.
+        const Charm::Def& d = Charm::def(Charm::UPDRAFT);
+        const float col[3] = {d.r, d.g, d.b};
+        Vec2 feet = a.pos - up * NearField::WALK_DROP;
+        for (int i = 0; i < 10; i++) {
+            float s = i % 2 ? 1.0f : -1.0f;
+            spawnParticle(feet + side * (s * 3.0f), side * (s * (0.8f + 1.6f * fxRand())) - up * (0.2f + 0.5f * fxRand()),
+                          0.28f + 0.2f * fxRand(), 1.5f, col, 0);
+        }
+    }
     // In water the same key swims up (and holds you at the surface); S dives.
     else if (jumpKey && !climbing) a.swim(p, timeScale, +1);
     if (downKey && !climbing) a.swim(p, timeScale, -1);
@@ -8327,6 +9082,53 @@ static void runBeamGrab() {
     }
 }
 
+// An angle brought into -180..180 (whatever its size or sign).
+static float wrapDeg(float a) { return a - 360.0f * floorf((a + 180.0f) / 360.0f); }
+
+// How far a point is above a world's ball (not its hills: this is for telling
+// which world a ship is at, from far off).
+static float aboveBall(const Planet& p, Vec2 at) {
+    return std::max(0.0f, dist(at.x, at.y, p.center.x, p.center.y) - p.baseRadius);
+}
+
+// The world a flying ship's view is turned to, given the one it is turned to
+// now. That one is kept all the way across open space. Another takes over
+// only when the ship has come to it:
+//  - it is within one radius of that world's ground (the world fills the
+//    screen by then: turning to it is plainly the view levelling with it); or
+//  - it is flying INTO that world (on a line that meets it), is under twelve
+//    seconds out, and within three radii of its ground: a ship coming straight
+//    in gets the turn early enough to brake by it.
+// A world merely passed does not take the view (a ship leaving a planet two
+// radii from its moon used to have the view swing a quarter turn to the moon
+// and back). In both cases the ship must be half again nearer that world's
+// ground than the ground of the one in hand: a moon is always close to its
+// planet, and the margin keeps a ship between the two from turning the view
+// back and forth.
+static int viewBodyInFlight(int now, Vec2 at, Vec2 vel) {
+    float mine = aboveBall(app.planets[now], at);
+    int best = now;
+    float bestAlt = 1e30f;
+    for (int i = 0; i < (int)app.planets.size(); i++) {
+        const Planet& p = app.planets[i];
+        if (p.isSun || i == now) continue;
+        float alt = aboveBall(p, at);
+        if (alt * 1.5f >= mine || alt >= bestAlt) continue;
+        bool here = alt < p.baseRadius;
+        if (!here && alt < p.baseRadius * 3.0f) {
+            Vec2 to = p.center - at, rel = vel - p.orbitVel;
+            float d = to.length(), speed = rel.length();
+            if (d > 1.0f && speed > 1e-3f) {
+                float closing = rel.dot(to) / d;                            // units a frame
+                float miss = fabsf(to.x * rel.y - to.y * rel.x) / speed;    // how near its middle that line passes
+                here = closing > 0.0f && miss < p.baseRadius * 1.2f && alt < closing * 60.0f * 12.0f;
+            }
+        }
+        if (here) { bestAlt = alt; best = i; }
+    }
+    return best;
+}
+
 static void updateView(float timeScale) {
     View& v = app.view;
     const Planet& body = dominantPlanet();
@@ -8359,7 +9161,18 @@ static void updateView(float timeScale) {
     // the frame on the way up or down, and you watch it curve as you climb.
     float gz = gDebug.cameraGroundZoom;
     float framingPx = app.height * gDebug.cameraFraming;
-    float targetScale = framingPx / (alt > 1.0f ? alt : 1.0f);
+    // In flight that is the nearest ground of ANY world, not only of the one
+    // that pulls hardest. Which one pulls hardest changes hands on the way
+    // from world to world (for a moon, not until the ship is nearly down: its
+    // planet out-pulls it until then), and the altitude jumped with it, and
+    // the zoom after it.
+    float zoomAlt = alt;
+    if (app.state == PLAYING && !app.spacewalking)
+        for (const Planet& p : app.planets) {
+            if (p.isSun || &p == &body) continue;
+            zoomAlt = std::min(zoomAlt, std::max(0.0f, dist(focusPos.x, focusPos.y, p.center.x, p.center.y) - p.maxSurfaceRadius()));
+        }
+    float targetScale = framingPx / (zoomAlt > 1.0f ? zoomAlt : 1.0f);
     if (targetScale > gz) targetScale = gz;
     // Speed look-ahead: never so close that the next `cameraSpeedLook` seconds
     // of travel (relative to the world you're at) run off the screen. Standing
@@ -8423,15 +9236,63 @@ static void updateView(float timeScale) {
     v.focusX += (target.x - v.focusX) * View::FOLLOW_EASE * timeScale;
     v.focusY += (target.y - v.focusY) * View::FOLLOW_EASE * timeScale;
 
-    // Roll so the dominant body's gravity points screen-down (single body, so
-    // standing on a moon doesn't tilt toward the planet pulling from afar).
-    // The system map levels out instead.
-    float targetRot = v.rotation;
-    Vec2 g = app.lander.gravityAt(dominantPlanet(), focusPos);
-    if (app.mapMode) targetRot = 0.0f;
-    else if (g.lengthSq() > 1e-12f) targetRot = 90.0f - atan2d(g.y, g.x);
-    float delta = std::fmod(targetRot - v.rotation + 540.0f, 360.0f) - 180.0f;
-    v.rotation += delta * View::ROLL_EASE * timeScale;
+    // Roll so that the pull of the world the view is turned to points
+    // screen-down (a single body, so standing on a moon doesn't tilt toward
+    // the planet pulling from afar). The system map levels out instead.
+    //
+    // On foot or landed, that world is the one you are on. In flight it is
+    // the last one the ship was close to, kept all the way across open space:
+    // the view turns to another only when the ship comes to it
+    // (viewBodyInFlight), and then it swings round over a few seconds.
+    // (It used to follow whichever world pulled hardest, frame by frame.
+    // Between two worlds that changes hands, and the view spun half a turn in
+    // half a second, in the middle of nowhere: the world ahead went from the
+    // top of the screen to the bottom, and a world passed on the way could
+    // take the view for itself. Found 2026-12-03 while chasing a report that
+    // turned out to be the Sun Angle pin, which see in the frame loop.)
+    {
+        bool flying = app.state == PLAYING && !app.spacewalking;
+        // (A roll that is not the one set here last frame was set from
+        // outside: a new start, a parked ship, a dev hook. Take it as it is.)
+        bool fresh = app.camBody < 0 || app.camBody >= (int)app.planets.size() ||
+                     app.planets[app.camBody].isSun || v.rotation != app.rollShown;
+        int turnTo = fresh || !flying ? app.dominantIdx : viewBodyInFlight(app.camBody, focusPos, app.lander.vel);
+        auto rollFor = [&](int idx) {
+            Vec2 g = app.lander.gravityAt(app.planets[idx], focusPos);
+            return g.lengthSq() > 1e-12f ? 90.0f - atan2d(g.y, g.x) : v.rotation;
+        };
+        // What is left of a swing, in degrees: it is laid over the roll that
+        // follows the world, and eases out to nothing.
+        auto swingLeft = [&]() {
+            if (app.rollSwingLen <= 0.0f || app.rollSwingT >= app.rollSwingLen) return 0.0f;
+            return app.rollSwing * (1.0f - smoothstepf(0.0f, app.rollSwingLen, app.rollSwingT));
+        };
+        float roll = v.rotation - swingLeft();
+        if (fresh) {
+            app.camBody = turnTo;
+            app.rollSwingLen = 0.0f;
+            roll = v.rotation;
+        } else if (turnTo != app.camBody) {
+            // Handed over: the roll goes to the new world at once, and the
+            // swing carries the view round to it from where it is now (a
+            // half turn takes three seconds).
+            app.camBody = turnTo;
+            app.rollSwing = wrapDeg(v.rotation - rollFor(turnTo));
+            roll = v.rotation - app.rollSwing;
+            app.rollSwingT = 0.0f;
+            app.rollSwingLen = 1.2f + 1.8f * fabsf(app.rollSwing) / 180.0f;
+        }
+        float targetRot = app.mapMode ? 0.0f : rollFor(app.camBody);
+        // (wrapDeg, not fmod. The roll is never wound back, so going round a
+        // world one way, or a couple of trips, leaves it more than a turn
+        // and a half past its target's number: then fmod was handed a
+        // negative, gave a negative back, and the view whirled a whole turn
+        // the wrong way. Once every lap, from a lap and three quarters on.)
+        roll += wrapDeg(targetRot - roll) * View::ROLL_EASE * timeScale;
+        app.rollSwingT += timeScale / 60.0f;
+        v.rotation = roll + swingLeft();
+        app.rollShown = v.rotation;
+    }
 
     // Nav overlay fades in once worlds have shrunk to specks.
     float navTarget = 1.0f - smoothstepf(0.0035f, 0.0070f, v.scale);
@@ -10119,6 +10980,8 @@ static void syncDebugFromJS() {
     gDebug.crawlers         = EM_ASM_DOUBLE({ return window.DBG.crawlers !== undefined ? window.DBG.crawlers : $0; }, gDebug.crawlers);
     gDebug.bats             = EM_ASM_DOUBLE({ return window.DBG.bats !== undefined ? window.DBG.bats : $0; }, gDebug.bats);
     gDebug.bite             = EM_ASM_DOUBLE({ return window.DBG.bite !== undefined ? window.DBG.bite : $0; }, gDebug.bite);
+    gDebug.fallSafe         = EM_ASM_DOUBLE({ return window.DBG.fallSafe !== undefined ? window.DBG.fallSafe : $0; }, gDebug.fallSafe);
+    gDebug.fallHurt         = EM_ASM_DOUBLE({ return window.DBG.fallHurt !== undefined ? window.DBG.fallHurt : $0; }, gDebug.fallHurt);
     gDebug.plume            = EM_ASM_DOUBLE({ return window.DBG.plume !== undefined ? window.DBG.plume : $0; }, gDebug.plume);
     gDebug.caveDark         = EM_ASM_DOUBLE({ return window.DBG.caveDark !== undefined ? window.DBG.caveDark : $0; }, gDebug.caveDark);
     gDebug.caveLamp         = EM_ASM_DOUBLE({ return window.DBG.caveLamp !== undefined ? window.DBG.caveLamp : $0; }, gDebug.caveLamp);
@@ -10210,6 +11073,89 @@ extern "C" EMSCRIPTEN_KEEPALIVE int debugTeleportProp(int idx) {
     app.spacewalking = true;
     return n;
 }
+// Dev hook: put the astronaut (on foot) beside one of the dominant world's
+// chests. Returns how many there are; index < 0 just asks.
+// Module._debugChest(index).
+extern "C" EMSCRIPTEN_KEEPALIVE int debugChest(int idx) {
+    Planet& p = dominantPlanet();
+    int n = (int)p.chests.size();
+    if (idx < 0 || idx >= n) return n;
+    const Planet::Chest& c = p.chests[idx];
+    Vec2 up(cosd(c.dir), sind(c.dir)), side(-up.y, up.x);
+    // To one side of it, on whichever has the room (when the fine layer is
+    // there to ask).
+    Vec2 at = p.center + c.local + up * 8.0f + side * 32.0f;
+    if (p.carve.ready() && p.carve.contains(c.local, 60.0f))
+        for (float s : {32.0f, -32.0f, 20.0f, -20.0f}) {
+            at = p.center + c.local + up * 8.0f + side * s;
+            if (p.rockAt(at + up * 10.0f) < -6.0f) break;
+        }
+    app.astronaut.spawn(at);
+    app.spacewalking = true;
+    return n;
+}
+// Dev hook: put the astronaut (on foot) on the floor of one of the dominant
+// world's cave rooms (Planet::caveRooms). Returns how many there are; index
+// < 0 just asks. Module._debugCaveRoom(index).
+extern "C" EMSCRIPTEN_KEEPALIVE int debugCaveRoom(int idx) {
+    Planet& p = dominantPlanet();
+    int n = (int)p.caveRooms.size();
+    if (idx < 0 || idx >= n) return n;
+    const Planet::CaveRoom& r = p.caveRooms[idx];
+    Vec2 up(cosd(r.dir), sind(r.dir));
+    app.astronaut.spawn(p.center + r.local + up * 16.0f);
+    app.spacewalking = true;
+    return n;
+}
+// What a cave room is: its depth * 10000 + its cave * 100 + its kind * 4
+// (Planet::CaveRoom::Kind) + 2 if it is in the network under a cave + 1 if
+// it is a dead end; -1 if there is no such room. Module._debugCaveRoomInfo(index).
+extern "C" EMSCRIPTEN_KEEPALIVE int debugCaveRoomInfo(int idx) {
+    const Planet& p = dominantPlanet();
+    if (idx < 0 || idx >= (int)p.caveRooms.size()) return -1;
+    const Planet::CaveRoom& r = p.caveRooms[idx];
+    return (int)std::max(0.0f, r.depth) * 10000 + r.cave * 100 + (int)r.kind * 4 + (r.deep ? 2 : 0) + (r.end ? 1 : 0);
+}
+// What a chest is: its depth below the ground line * 10, + 2 if it holds a
+// charm for you now, + 1 if it has been opened; -1 if there is no such chest.
+// Module._debugChestInfo(index).
+extern "C" EMSCRIPTEN_KEEPALIVE int debugChestInfo(int idx) {
+    const Planet& p = dominantPlanet();
+    if (idx < 0 || idx >= (int)p.chests.size()) return -1;
+    return (int)std::max(0.0f, p.chests[idx].depth) * 10 + (chestLoot(app.dominantIdx, idx).charm >= 0 ? 2 : 0) +
+           (chestOpened(app.dominantIdx, idx) ? 1 : 0);
+}
+// The best a chest can hold (-1 no stone, 0 common, 1 rare, 2 legendary) * 100
+// + what it holds for you now (the charm's id + 1, or 0): -1 if there is no
+// such chest. Module._debugChestTier(index).
+extern "C" EMSCRIPTEN_KEEPALIVE int debugChestTier(int idx) {
+    const Planet& p = dominantPlanet();
+    if (idx < 0 || idx >= (int)p.chests.size()) return -1;
+    return (chestTier(app.dominantIdx, idx) + 1) * 100 + chestLoot(app.dominantIdx, idx).charm + 1;
+}
+// Open the chest in reach, as E does. 1 if there was one. Module._debugOpenChest().
+extern "C" EMSCRIPTEN_KEEPALIVE int debugOpenChest() {
+    if (app.nearChest < 0) return 0;
+    openChest(app.nearChest);
+    return 1;
+}
+// Give a charm, and wear it (wear > 0: in the first free slot, or the last
+// if there is none). id < 0 takes them all away. Module._debugCharm(id, wear).
+extern "C" EMSCRIPTEN_KEEPALIVE void debugCharm(int id, int wear) {
+    if (id < 0) {
+        app.charmsOwned = 0;
+        for (int s = 0; s < Charm::SLOTS; s++) app.charmSlot[s] = -1;
+    } else if (id < Charm::COUNT) {
+        app.charmsOwned |= 1u << id;
+        if (wear > 0 && !wears(id)) {
+            int slot = Charm::SLOTS - 1;
+            for (int s = Charm::SLOTS - 1; s >= 0; s--)
+                if (app.charmSlot[s] < 0) slot = s;
+            app.charmSlot[slot] = id;
+        }
+    }
+    saveCharms();
+}
 // Dev hook: put the astronaut (on foot) on the surface of the dominant world
 // at an angle (degrees). Module._debugTeleportAngle(angle).
 extern "C" EMSCRIPTEN_KEEPALIVE void debugTeleportAngle(float angle) {
@@ -10217,6 +11163,18 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugTeleportAngle(float angle) {
     float r = p.surfaceRadius(angle) + 6.0f;
     app.astronaut.spawn(Vec2(p.center.x + cosd(angle) * r, p.center.y + sind(angle) * r));
     app.spacewalking = true;
+}
+// Dev hook: on foot, `height` units up in the air over the ground at an
+// angle (degrees), still, to fall (for looking at fall damage: GAME_DUMP.fall).
+// Module._debugDrop(angle, height).
+extern "C" EMSCRIPTEN_KEEPALIVE void debugDrop(float angle, float height) {
+    debugTeleportAngle(angle);
+    Planet& p = dominantPlanet();
+    float r = p.surfaceRadius(angle) + 6.0f + height;
+    app.astronaut.pos = Vec2(p.center.x + cosd(angle) * r, p.center.y + sind(angle) * r);
+    app.astronaut.vel = Vec2(0, 0);
+    app.astronaut.grounded = false;
+    app.airTime = 0.0f;
 }
 // Dev hook: where the nth plant of one of this world's species grows (the
 // angle round the world, degrees; -1000 if there is none), for looking at a
@@ -10623,6 +11581,38 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              std::to_string(app.online ? 1 : 0) + ",\"netId\":" + std::to_string(app.netId) + ",\"clock\":" +
              std::to_string(app.worldFrames) + ",\"lastPost\":[" +
              std::to_string(app.lastPostPlanet) + "," + std::to_string(app.lastPostIdx) + "]";
+    // Chests and charms: the chests within a few hundred units (where each
+    // is on screen, whether it is open, whether it holds a charm for you),
+    // the one in reach, the lid being opened, and the charms owned and worn.
+    items += ",\"chests\":[";
+    {
+        const Planet& p = dominantPlanet();
+        Mat3 vm = app.view.matrix(app.width, app.height);
+        bool first = true;
+        for (int i = 0; i < (int)p.chests.size(); i++) {
+            const Planet::Chest& c = p.chests[i];
+            Vec2 w = p.center + c.local + Vec2(cosd(c.dir), sind(c.dir)) * (10.0f - NearField::WALK_DROP);
+            if (dist(w.x, w.y, app.astronaut.pos.x, app.astronaut.pos.y) > 700.0f) continue;
+            Vec2 clip = vm.transform(w);
+            char buf[160];
+            snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"x\":%.0f,\"y\":%.0f,\"open\":%d,\"charm\":%d,\"depth\":%.0f}",
+                     first ? "" : ",", i, (clip.x * 0.5f + 0.5f) * app.width, (1.0f - (clip.y * 0.5f + 0.5f)) * app.height,
+                     chestOpened(app.dominantIdx, i) ? 1 : 0, chestLoot(app.dominantIdx, i).charm, c.depth);
+            items += buf;
+            first = false;
+        }
+    }
+    items += "],\"nearChest\":" + std::to_string(app.nearChest) + ",\"chestT\":" + std::to_string(app.chestFx.t) +
+             ",\"chestsEver\":" + std::to_string(app.chestsEver) + ",\"chestCount\":" +
+             std::to_string(dominantPlanet().chests.size()) + ",\"caveRooms\":" +
+             std::to_string(dominantPlanet().caveRooms.size()) + ",\"depth\":" +
+             std::to_string((int)(dominantPlanet().surfaceRadius(atan2d(app.astronaut.pos.y - dominantPlanet().center.y,
+                                                                          app.astronaut.pos.x - dominantPlanet().center.x)) -
+                                  dist(app.astronaut.pos.x, app.astronaut.pos.y, dominantPlanet().center.x, dominantPlanet().center.y))) +
+             ",\"airJumps\":" + std::to_string(app.airJumps) +
+             ",\"charms\":{\"own\":" + std::to_string(app.charmsOwned) + ",\"on\":[";
+    for (int s = 0; s < Charm::SLOTS; s++) items += (s ? "," : "") + std::to_string(app.charmSlot[s]);
+    items += "]}";
     // Night crawlers: where each is on screen (canvas pixels, as drawn), its
     // state (Crawler::State) and hits left, how high the sun is where you
     // stand, and the sword's clock.
@@ -10698,6 +11688,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     items += "],\"peers\":" + std::to_string((int)Net::peers.size());
     items += ",\"inWater\":" + std::to_string(app.astronaut.wet) + ",\"inHole\":" + std::to_string(app.inHole) +
              ",\"hitStop\":" + std::to_string(app.hitStop) +
+             ",\"fall\":[" + std::to_string(app.lastLanding) + "," + std::to_string(app.lastFall) + "]" +
              ",\"sway\":[" + std::to_string(app.swayClock) + "," + std::to_string(app.swayRate) + "]" +
              ",\"weather\":[" + std::to_string(app.wxFall) + "," + std::to_string(app.wxSnow) + "," +
              std::to_string(app.wxDrawn) + "]" +
@@ -10903,6 +11894,9 @@ static void mainLoop() {
             const Planet::Outpost& o = dominantPlanet().outposts[app.nearPost];
             if (o.closed) notice(o.keeper + " has shut up shop for the night. Posts on the day side are open");
             else openTrade(app.nearPost);
+        } else if (app.spacewalking && app.nearChest >= 0) {
+            // Beside a chest still shut: open it.
+            openChest(app.nearChest);
         } else if (app.spacewalking && myRoomHere() >= 0 && !atShip()) {
             // In a room of yours: its store (the bag, with the store open to you).
             EM_ASM({ if (window.toggleInventory) window.toggleInventory(true); });
@@ -10967,14 +11961,28 @@ static void mainLoop() {
         }
     }
     {
+    // "The world you're at", for the pin, is the one whose ground is live
+    // (updateActiveField): the one whose sky you last came within. It is NOT
+    // the one that pulls hardest. That one changes hands out in open space, on
+    // the way from world to world, and the pin went with it: the world ahead
+    // leapt to the pinned place on its orbit, the ship was carried along with
+    // it (1.3 million units in one frame, in a test), and the world behind
+    // sprang back to where its orbit has it. Now the world you left stays
+    // pinned for the whole flight, and the pin moves on only when you arrive
+    // in the next one's sky. (The user, 2026-12-03, flying with Sun Angle
+    // left at 177 in the debug panel: "it suddenly flips everything and
+    // you're not even aimed at the right planet anymore", and "after a camera
+    // rotation there was no planet behind me and it was on the other side".)
+    const int atIdx = app.activeFieldIdx >= 0 && app.activeFieldIdx < (int)app.planets.size()
+                          ? app.activeFieldIdx : app.dominantIdx;
     int pinIdx = -1;
     if (gDebug.sunOverride >= 0.0f) {
-        pinIdx = app.dominantIdx;
+        pinIdx = atIdx;
         while (app.planets[pinIdx].orbitParent >= 0 &&
                !app.planets[app.planets[pinIdx].orbitParent].isSun)
             pinIdx = app.planets[pinIdx].orbitParent;
     }
-    const Vec2 domVelBefore = dominantPlanet().orbitVel;
+    const Vec2 atVelBefore = app.planets[atIdx].orbitVel;
     app.worldFrames += timeScale;
     for (int i = 0; i < (int)app.planets.size(); i++) {
         Planet& p = app.planets[i];
@@ -10993,14 +12001,14 @@ static void mainLoop() {
     app.prevPinIdx = pinIdx;
     app.prevSunOverride = gDebug.sunOverride;
     if (pinEvent) {
-        const Planet& dom = dominantPlanet();
+        const Planet& at = app.planets[atIdx];
         // The part of this frame's move that was a teleport rather than motion.
-        Vec2 jump = dom.orbitStep - dom.orbitVel * timeScale;
+        Vec2 jump = at.orbitStep - at.orbitVel * timeScale;
         app.view.focusX += jump.x;
         app.view.focusY += jump.y;
         if (app.state == PLAYING) {
             app.lander.pos += jump;
-            app.lander.vel += dom.orbitVel - domVelBefore;
+            app.lander.vel += at.orbitVel - atVelBefore;
         }
     }
     if (app.state == PLAYING && !app.spacewalking) {
@@ -11126,10 +12134,13 @@ static void mainLoop() {
             // part-way through one; otherwise they are floor to stand on.
             climbLadder(timeScale);
             Planet::hatchesOpen = hatchWanted();
+            Vec2 upWas = (app.astronaut.pos - dominantPlanet().center).normalize();
+            float downWas = -app.astronaut.vel.dot(upWas);      // (for a landing the rock did not see: takeFall)
             app.astronaut.update(dominantPlanet(), timeScale);
             Planet::hatchesOpen = false;
             keepOnFloors();
             pullFree(dt);
+            takeFall(dt, downWas);
             slideDust(timeScale);
         }
 
@@ -11185,6 +12196,9 @@ static void mainLoop() {
             const Planet::Outpost& o = dp.outposts[app.nearPost];
             if (o.closed) prompt = "Closed for the night: opens at dawn";
             else { prompt = "Trade with " + o.keeper; verb = "Trade"; who = o.keeper; }
+        } else if (app.tradePost < 0 && app.spacewalking && app.nearChest >= 0) {
+            prompt = "Open the chest";
+            verb = "Open";
         } else if (app.tradePost < 0 && app.spacewalking && atShip()) {
             verb = "Board";
         } else if (app.tradePost < 0 && myRoomHere() >= 0) {
@@ -11246,6 +12260,7 @@ static void mainLoop() {
     updateSword(dt, live);
     updateLaser(dt, (float)(now - app.startTime) * 3.0f);
     updateEnemies(dt, timeScale, live);
+    updateChests(dt, live);
     // Where I am, to the others: after the laser, so the beam's end and the
     // arm's aim point are this frame's. Sent before it, they were last
     // frame's points against this frame's planet: off by a frame of orbit.
@@ -11395,6 +12410,11 @@ static void mainLoop() {
         CaveField::draw(app.renderer, dominantPlanet(), cf, false, app.laserProp, CaveField::Part::Walled);
         app.renderer.end();
         endInCave();
+        // The caves' chests stand there too: over what grows by them (which
+        // is all behind them: cave_gen.cpp), behind whoever comes for them.
+        app.renderer.begin(viewMat, app.width, app.height);
+        drawChests(shaderTime, false);
+        app.renderer.end();
     }
 
     // 2d) Rain and snow, the part that falls behind the ship and the walker
@@ -11445,6 +12465,8 @@ static void mainLoop() {
     // The astronaut after the ship: stepping out (and walking past it) they
     // are in front of it, never hidden behind the hull.
     if (app.spacewalking) app.astronaut.draw(app.renderer, dominantPlanet());
+    // What a chest just opened held, rising out of it in its light.
+    drawChests(shaderTime, true);
     // The faces of the rooms you are not in, over whoever is in them.
     {
         Rooms::View rv;
@@ -11583,6 +12605,7 @@ static void mainLoop() {
         int at = atShip() ? 1 : 0;
         if (at != lastAt) { lastAt = at; app.inventoryDirty = true; }
     }
+    pushCharms();
     if (app.inventoryDirty) {
         app.inventoryDirty = false;
         // "pack counts | hold counts | pack size | hold size | at the ship |

@@ -113,7 +113,7 @@ bool Bat::update(const Planet& p, const Senses& s, float dt, float timeScale) {
     switch (state) {
     case State::Roosting:
         vel = Vec2(0, 0);
-        if (s.hunting && d < WAKE_RANGE) { state = State::Waking; t = 0.0f; }
+        if (s.hunting && d < WAKE_RANGE * s.wake) { state = State::Waking; t = 0.0f; }
         return false;
     case State::Waking:
         vel = up * -0.7f;

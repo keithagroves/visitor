@@ -190,7 +190,8 @@ the same button as the laser. You have to equip it when enemies are near.
 Right click can be for opening chests or something. In the caves there
 should be some enemies in the day. e.g. flying bats. I'm kind of going for
 hallow knight vibes here." So the blade is the hand tool's third mode, and
-the right mouse button is kept free for interacting with things. That is all the
+the right mouse button is kept free for interacting with things. (Since
+2026-12-03 it opens a chest: see *Chests and galaxy stones*.) That is all the
 combat there is: nothing shoots, there is no health bar (a bite comes off
 the suit meter, decision 5), and whether players can hurt each other is
 still undecided. Building is still a real direction (see *Parked*).
@@ -218,6 +219,33 @@ Two rules make this more than a timer:
 - **Underground is shelter.** In a cave or a tunnel you cut yourself, heat
   and cold drain at half rate. Digging in is a way to stay longer. (It does
   nothing for no air or bad air.)
+
+### Falling
+
+(The user, 2026-12-03: "Let's add fall damage at certain velocities for
+the walking player." The numbers are my call.)
+
+- **A hard landing comes off the suit meter**, like a bite. What counts is
+  how fast your boots hit the floor, straight into it: up to 5 units a
+  frame costs nothing (a jump lands at 3; on the home world that is a
+  fall of about 125 units, four times your height). Past that the cost
+  grows with the square of the excess. On the home world: a fall of 150
+  units costs about 1% of a full bar, 200 about 8%, 260 a fifth, 330 a
+  third, 420 well over half, and one of about 550 the whole of it (and a
+  meter that runs out is the usual blackout).
+- **It is the speed, not the height.** On a low-gravity moon you can drop
+  much further; on a heavy world less. Fire the jetpack on the way down
+  and you land softer (late is better than early: the stock pack only
+  just beats the home world's gravity, so burnt early it is gone before
+  the ground comes). Coming down on a slope glances off it, and a slide
+  that runs into level ground is not a fall.
+- **Water takes it**: fall into water deep enough to swim in and it costs
+  nothing; into a shallow pond, less by how deep it is.
+- A hard landing kicks up the ground either side of the boots; one that
+  hurts flashes red at the screen's edges, as a bite does.
+- (`fallSafe`, `fallHurt` in the debug panel. `Module._debugDrop(angle,
+  height)` drops you from a height; `GAME_DUMP.fall` is the last landing,
+  `[speed, what it cost]`.)
 
 ## What grows: the world is the biome
 
@@ -524,6 +552,274 @@ a hostile world); a new player is dropped by a post in daylight, so the
 first sale is never blocked by the hour; the HUD's trader line says
 "shut".
 
+## Chests and galaxy stones
+
+(The **galaxy stones** were called charms for a few hours on 2026-12-03,
+until the user said: "Let's not call them charms. Let's call them galaxy
+stones". Their earlier words below are quoted as they were said; the code
+still says charm.)
+
+The user, 2026-12-03: "This game needs more fun. I'm thinking the caves
+should be deeper with some rewards like space chests that have unique swords
+and weapons and maybe something similar to Hollow Knight charms. Kind of
+like infinity stones spread out across the universe. This way players can
+coop and explore caves. There needs to be some tougher enemies down there
+too. I think we should also add an armor system. Helmet, Suit, and shield
+maybe?"
+
+What that fixes: until now everything you own was bought at a stall with the
+recipe showing. Nothing was **found**. A cave was somewhere to mine, with
+bats in the way.
+
+The order we agreed (my proposal; the user: "ok, lets do it"):
+
+1. **Chests and galaxy stones in the caves there are today.** Built
+   2026-12-03: this section.
+2. Tougher things in the caves, and a guardian over the best chest. Not
+   built.
+3. **A deeper layer under the caves.** Built 2026-12-03, ahead of step 2:
+   see *The deep* below. (The user, 2026-12-03: "how deep are caves? Are
+   they still pretty shallow. Could we have deep complex cave networks like
+   minecraft?")
+4. Unique blades. Not built.
+5. Armor: helmet, suit plating, shield. Not built.
+
+The user's: chests in the caves with rewards in them, stones that work like
+charms, spread across the universe so there is a reason to go looking, the
+name **galaxy stones**, that they are **round stones, not cut gems** ("I
+actually like the round stone look. We don't need to make them gems"), that
+they have **rarity** ("We should add rarity to the stones if we can"), and
+**you may dig straight to a chest**
+(2026-12-03: "This isn't really an issue in minecraft. Digging is hard and
+annoying so maybe we shouldn't worry too much about people cutting
+ahead."). So no rock the drill beam cannot cut. For the deep: **a shaft
+may be deeper than the jetpack can climb** ("I think we can have a shaft
+deeper than the jet pack. They'll have to carve into the wall to make
+another launch spot."), and **no cave map and no trail** ("We don't really
+need a map or trail."). Everything else below is my call, not yet
+confirmed.
+
+**Chests.** Most natural caves have one in the lowest room of the cave
+proper (never the hall just inside the mouth), 150 to 650 units down. The
+network under a cave (*The deep*, below) has more: one in the **vault** at
+its bottom, and one in about half of its other dead ends. The home world
+has 38, the deepest 2,200 units down (it had 12 before the deep was built).
+A chest glows pale violet, so in the dark you see it before you reach it. Within 62 units with nothing between you and it, **E**
+opens it (so does a **right click**, and on a phone the Use button says
+**Open**): the lid swings up, a shaft of light comes out, and what it held
+rises out of it. The scanner does not show chests: finding one means going
+down. What grows beside a chest stands behind it, so it is never hidden.
+
+- **Yours alone.** A chest you have opened is open for you; online, every
+  player finds it shut and opens it for themselves. Two players in a cave
+  both get what is in it, so nobody races a friend to the chest. An opened
+  chest stays open: they do not fill up again.
+- **The first chest you ever open holds a galaxy stone**, whatever chest it
+  is: this world's common one, or better if the chest can hold better.
+- **How rare a stone a chest can hold goes by where it stands.**
+
+  | Chest | Which | Can hold |
+  |---|---|---|
+  | **Gold** (gold light, brass straps) | the chest in a network's vault, when that is 1,300 units down or more. On a world with no vault that deep (a small moon's networks stop sooner), its deepest vault's; with no vault at all, the one chest that stands deepest | legendary, rare, common |
+  | Violet, in a vault or a crystal room | the other vaults, and the crystal room of a cave proper | rare, common |
+  | Violet, 600 or more down | four in ten of the rest | rare, common |
+  | Violet, shallower | four in ten of the rest | common |
+  | Violet | the other six in ten | no stone |
+
+  A chest gives the rarest stone it can hold that this world has and you do
+  not. If you have them all it holds credits, more the better the chest:
+  45 more for one that could hold a common stone, 90 for a rare, 135 for a
+  gold one, which is about 400 to 500 at the bottom of a deep network. The
+  home world has 5 gold chests (of 38); over 30 star systems a world has 3
+  as often as not, and a small moon often none of its own, so its deepest
+  vault stands in.
+- **The other chests** hold credits, more the deeper the chest stood (60
+  to 110 near the top, 320 to 370 from 1,650 down), and one of: 3 flares, a
+  few of the world's crystal, calcite, or glowcap, up to twice as many at
+  the bottom of a network. Never gold: gold moves the objective on and
+  belongs to the collector.
+
+**Galaxy stones.** Eight of them: three common, three rare, two legendary.
+Each changes how one thing you already do works; none is a bigger number on
+its own. A round stone in its own colour with its sign on it; a rare one has
+a blue rim, a legendary one a gold rim, and its name is written in that
+colour.
+
+| Stone | Rarity | What it does | The number |
+|---|---|---|---|
+| **Lantern** | common | your suit lamp lights the cave round you | 253 units, was 115 and almost too dim to see by |
+| **Soft tread** | common | bats sleep until you are close; fewer crawlers come | bats wake at 0.42 of the distance; crawlers take 1.8 times as long |
+| **Deep breath** | common | carbon gives twice the air | 5 carbon fills half the suit bar, was a quarter |
+| **Leech** | rare | a kill gives a little of the suit meter back | 8%, about one bat bite |
+| **Long edge** | rare | the blade is longer and reaches further | x1.35 |
+| **Coolant** | rare | the drill beam digs longer and cools faster | heats at 0.6 the rate, cools in half the time |
+| **Spines** | legendary | whatever bites you takes a cut for it and is thrown back | one cut: kills a bat, half kills a crawler |
+| **Updraft** | legendary | a second jump in mid-air | one, until you next stand, climb or swim |
+
+- **Two are set in your suit.** The bag (Tab) has a GALAXY STONES row once
+  you own one: the two that are set, then the rest, "n of 8 found". Pick
+  one to see what it does and how rare it is, and **Set** it or **Take
+  out** the one that is there.
+- **Changed only aboard your ship or inside a module.** Out in a cave you
+  go with what you set. That is the choice: light, or a second jump, or
+  the blade. (It also gives a module dug in near a cave a job.) A stone you
+  find is set straight away if a slot is free.
+- **Each world has three of the eight: one common, one rare, one
+  legendary**, set by the star system's seed. Any three worlds in a row
+  have every common and rare one between them, and any two have both
+  legendary ones. So the home world cannot give you everything.
+- **Kept.** Stones and opened chests are stored beside the saved game
+  (`visitor:charms`; opened chests per star system). A blackout does not
+  take them, a jump to another star keeps them, a new game clears them.
+
+Calls of mine to check in play: eight stones and what each does; which are
+common, rare and legendary, and that rarity means *where it is found* (one
+stone, one rarity) and not a stronger copy of the same stone; three tiers;
+the gold chest that shows before you open it, and that every vault 1,300
+down has one (a world has one legendary stone, so the second gold chest you
+open there holds credits); two slots; changing only at the ship or a
+module; how many chests a network has; that chests do not refill; that the
+scanner does not show them; the words Set and Take out; every number above.
+With the deep built, chests pay much more than they did (a whole large
+network is worth about 1,500 credits): watch what that does to the
+equipment ladder.
+
+### The deep: networks under the caves
+
+The user, 2026-12-03: "how deep are caves? Are they still pretty shallow.
+Could we have deep complex cave networks like minecraft?" They were shallow:
+a cave was one chain (mouth, hall, ramp, cavern, and on fewer than half a
+second ramp to a crystal room), its lowest floor about 480 units under the
+ground, thirteen times the figure's height, with no branches, no loops, and
+a dozen of them on the home world. Nothing in the engine set that limit: a
+cave is cut with the same bites as digging, into the same fine layer that
+follows you about, and a world is 32,000 units to its middle. The generator
+was what was small. Built the same day (cave_gen.cpp, `Net`).
+
+**What there is now.** The cave proper is as it was. Under most caves that
+have a cavern there is a **network**: rooms on down to a vault, joined
+every which way.
+
+- **How big.** Three sizes: small (three in ten: 6 to 9 rooms, floors down
+  to 600 to 850 units under the ground), middling (four in ten: 12 to 18
+  rooms, to 950 to 1,300), large (three in ten: 22 to 32 rooms, to 1,450 to
+  1,900). Never deeper than a fifth of the way to the world's middle, so a
+  small moon's stop at about 700. Measured over 30 star systems: six caves
+  in ten have a network; a network has 15 rooms as often as not and 33 at
+  most; its lowest room is 1,390 units down as often as not and 2,375 at
+  most (55 to 65 times the figure's height; Minecraft's surface to bedrock
+  is about 65 of its figure's). The home world: 12 caves, 10 with a
+  network, 189 rooms.
+- **How wide.** Out to 1,500 units past each foot of the mesa, or to short
+  of halfway to the next mesa: every cave has its own stretch of ground, so
+  two networks never run into each other (and never join: see below).
+- **What joins the rooms.**
+
+  | Piece | What it is | Coming back up |
+  |---|---|---|
+  | Ramp | a slope down 70 to 270 units, two to two and a half times as long as it is deep. Some go up instead | you walk it |
+  | Chute | a steep one, 210 to 430 down in about the same distance along | you slide down; the jetpack back up |
+  | Tunnel | 200 to 640 units, more or less level, with a dip or a rise every couple of hundred | you walk it |
+  | Well | a shaft in a room's floor to a room underneath: 190 to 380 units, and about one in seven is 450 to 800 | the jetpack (it lifts about 480 units from a standing start); a long one needs a foothold cut in its wall partway |
+  | Spur | a low crawl to a small crystal-lined dead end | you walk it |
+
+- **The rooms.** Chambers (240 to 400 wide, four in ten), caverns (400 to
+  600 wide and up to 230 high), long low galleries, tall narrow ones, small
+  ones, and at most two **great halls** a network (640 to 900 wide, up to
+  310 high), never in the top 450 units.
+- **It branches and it loops.** Mostly the newest room is carried on from,
+  otherwise any room, so there are side branches; about a third of the
+  rooms are dead ends. Afterward, rooms that happen to lie side by side or
+  one over the other are joined a second way (up to four links for every
+  ten rooms).
+- **It goes down by stages.** The first rooms keep near the top and only
+  the later ones may reach the bottom, so each level spreads sideways
+  before the next. It is not one long drop.
+- **The vault.** One more room under the lowest, a dead end, up to 340
+  units below the rest: lined with crystal and gold like a crystal room,
+  with a chest. From 1,300 down that chest is a gold one.
+- **Richer the further down.** Crystal and gold in the walls are up to 1.7
+  times as common at 1,500 units as at 300. Buried ore already ran to
+  3,000 units with more gold deeper, so the deep's walls show gold.
+- **Dark.** Nothing new: the cave darkness, your lamp, flares, and what
+  glows. No map and no trail (the user's call; Minecraft has no cave map
+  either: its map item shows only the surface). Flares are the torches.
+- **Bats** roost through all of it as they do in a cave: up to six awake
+  near you at once. Nothing tougher yet: that is step 2.
+
+**How it is made, in short.** A piece is cut, boxed, and kept only if its
+boxes stay clear of every other piece, inside the cave's own stretch of
+ground and at least 70 units under the surface; otherwise it is taken back
+out and something else is tried. Heights in the network are measured from a
+smoothed lower line under the ground, so a room's floor is level where the
+ground over it is not.
+
+**Checked** (native tools, 2026-12-03): over 40 star systems, a ball the
+size of the figure can get from the hall to every one of 33,869 rooms and
+7,027 chests; no piece comes within 20 units of the surface away from a
+mesa; no network floods from a sea. The home world went from 8,300 bites to
+34,000 and builds in about 36 ms; rebuilding the fine layer round you takes
+under 8 ms (both native; a frame deep in a large network costs the same as
+one on the surface in the browser). In the browser: opened a gold chest
+1,650 down (legendary stone), a rare one, a shallow one; walked and fell
+through several levels; fell down a 180-unit well and came back up it and
+150 units past its top on one pack (a full pack lifts 484 units in open
+air); walked 70 units back up a ramp. The hosted server's code, run on
+this machine: a log written under one layout number is gone for a page
+with a newer one, pages on the older number are closed, and an older page
+is turned away afterwards. The plain local server gives each layout number
+a room of its own, also checked. **Not tested:** a real phone, two players online in the game
+itself, a whole climb out from a vault by hand. Seen on the way: a figure
+left standing in one room 1,420 down was bitten to a blackout by bats in
+about 40 seconds, and in another room 1,690 down nothing came for a
+minute. They are the same bats as in the caves above; whether that is the
+right amount of trouble this far down is for step 2 (the enemies).
+
+**What it changes for stored things.** Chests are kept by their place in a
+world's list, and the server's log of a star system names cave formations
+the same way, so neither survives a new layout. The page now carries a
+layout number (`WORLD_GEN` in shell.html, 2 with this change): opened
+chests from an older layout are dropped (stones are kept), and the hosted
+server starts a system's log afresh the first time a page with a newer
+number connects, and turns away a stale page with an older one. The user,
+2026-12-03: "we have had no players yet so online records can be wiped
+without issue." **The worker has to be redeployed for the server half of
+that.** Saved games hold nothing that the layout changes (digging is not
+saved).
+
+**Calls of mine to check in play:** every number above; that most caves get
+a network and the rest stay as they were; chutes and long wells that only
+the jetpack or digging brings you back from (the user allowed wells; chutes
+are the same idea on a slope); that networks keep to their own ground and
+never join; that there is no second way out to the surface.
+
+**Not built, and worth considering:** tunnels that join one cave's network
+to the next mesa's (they are 1,000 to 20,000 units apart on the home
+world); a sinkhole or two that opens a network to the surface away from its
+mesa; rooms with stepped floors; rock that changes colour the deeper you
+go (everything under 150 units is one shade today); the tougher enemies
+and the guardian, which belong down here.
+
+Still open, for the later steps: does anything in this game shoot (decision
+15 says nothing does); whether a guarded chest stays shut until its guardian
+is dead; and whether there are rarer stones above these eight (I had
+floated "great stones", one per kind of world behind a guardian, and whether
+every player can earn each or there is one holder: with these now named
+galaxy stones, that tier needs its own name if it is wanted at all).
+
+In the code: `Planet::chests` and `Planet::caveRooms` (cave_gen.cpp: "The
+chests", and `Net` for the deep), and main.cpp's
+"Chests and charms" (`namespace Charm`, `chestLoot`, `updateChests`,
+`drawChests`). The page: `CHARMS`, `window.setCharms`, `window.charmStore`
+in shell.html. Dev hooks: `Module._debugChest(i)` stands you beside chest
+`i` (-1 = how many there are), `_debugChestInfo(i)`, `_debugChestTier(i)` (what it can hold, and what it
+holds for you now), `_debugOpenChest()`,
+`_debugCharm(id, wear)` (id -1 takes them all away), `_debugCaveRoom(i)`
+stands you in cave room `i` (-1 = how many), `_debugCaveRoomInfo(i)` (its
+depth, cave, kind, whether it is in a network and a dead end);
+`GAME_DUMP.chests`, `.charms`, `.nearChest`, `.depth` (yours, under the
+ground line), `.caveRooms`.
+
 ## Equipment
 
 Everything you can own, and nothing else:
@@ -583,10 +879,11 @@ three places that are already there.
   module**, taken in hand like a tool, and the fire button puts one up where
   the pointer shows (see *Modules*). (BarSlot / barUse in main.cpp; BAR in
   shell.html.)
-- **In front of you: E.** The trader, the ship; later a chest, a door. On
+- **In front of you: E.** The trader, the ship, a chest (since 2026-12-03);
+  later a door. On
   a phone its button is only there when it would do something, and says
   what: **Trade** (with the trader's name under it) at an open stall,
-  **Board** beside the ship, **Out** aboard and landed. Nothing in reach, no
+  **Board** beside the ship, **Out** aboard and landed, **Open** at a chest. Nothing in reach, no
   button. (The user, 2026-11-30: "The use button really doesn't have to be
   there unless it's doing something. E.g you walk in front of a store or
   something.") A stall shut for the night has no button, only the line
@@ -851,6 +1148,8 @@ Borrowed, and what each one is here:
 | A bar of numbered slots for what is in your hands | Minecraft, Terraria | the item bar |
 | Quick keys for what you need mid-fight, without putting the weapon away | Terraria | the bar's quick slots (flare, scanner) |
 | A house you build, and a chest in it | Minecraft, Animal Crossing | modules and their store |
+| Treasure at the bottom of a cave: things you find instead of buy | Minecraft, Terraria | the caves' chests |
+| A few slots for charms that each change how you play, swapped only somewhere safe | Hollow Knight (charms, changed at a bench) | galaxy stones; changed at the ship or in a module |
 | What other players build helps you, and nobody can wreck it | Death Stranding | anyone shelters in any module; only its owner changes it |
 | The night comes for what you built on the surface | Minecraft, Terraria | crawlers tear down a surface module; a buried one is safe |
 | Fuel as a range limit, landing as the risk | Kerbal Space Program | built |
@@ -911,9 +1210,10 @@ empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the blade out, each click
 is a cut), the item bar: **1 / 2 / 3 collector / drill beam / blade** (or Q
 to cycle), **4 flare**, **5 scan**, **6 a module in hand** (or a press on a
-slot), **F breathe carbon**, E trade / board / open your module's store, W
-and S on a ladder between modules, Tab pack and hold. The right mouse button is
-kept for interacting with things (chests, later). Online: **Enter
+slot), **F breathe carbon**, E trade / board / open a chest / open your
+module's store, W and S on a ladder between modules, Tab pack, hold and
+galaxy stones. The right mouse button is kept for interacting with things: it opens
+a chest in reach. Online: **Enter
 transmits** (global chat).
 
 ## Tuning: what is measured and what is not

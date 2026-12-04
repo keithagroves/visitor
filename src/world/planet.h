@@ -326,6 +326,39 @@ public:
     };
     std::vector<CaveProp> caveProps;
 
+    // A chest. One stands in the lowest room of a cave proper (not the hall
+    // just inside its mouth); under most caves there is a network of deeper
+    // rooms (see cave_gen.cpp), with one in the vault at its bottom and in
+    // some of its dead ends. Placed by buildCaves from a stream of its own.
+    // What is in one, and who has opened it, is the game's business
+    // (main.cpp: Chests and charms): each player opens it for themselves.
+    struct Chest {
+        Vec2  local;        // the middle of its foot on the cave floor, planet-local (the physical point)
+        float dir;          // degrees: up, where it stands
+        float depth;        // world units below the ground line
+        unsigned int seed;  // for what is in it
+        bool  deepest;      // it stands in a crystal room: a cave's geode, or a vault
+        bool  vault;        // ...the vault at the bottom of a deep network
+    };
+    std::vector<Chest> chests;
+
+    // Every room the natural caves have, cave by cave: the cave proper
+    // (hall, cavern, grotto, geode) and then the network under it. For
+    // whatever wants to know where the rooms are (what lives down there,
+    // the dev hooks); the rooms themselves are bites like any other.
+    struct CaveRoom {
+        enum Kind : unsigned char { Hall = 0, Cavern, Grotto, Geode, Chamber, Vault };
+        Vec2  local;        // the middle of its floor, planet-local
+        float dir;          // degrees: up, there
+        float width, height;
+        float depth;        // its floor, world units below the ground line
+        Kind  kind;
+        bool  deep;         // part of the network under the cave proper
+        bool  end;          // a dead end: one way in
+        short cave;         // which cave it belongs to (its mesa's index)
+    };
+    std::vector<CaveRoom> caveRooms;
+
     // Where a natural cave opens through the ground (degrees, center and
     // half-width): the body shader gives these mouths an uneven, natural rim.
     struct CaveMouth { float angle, half; };

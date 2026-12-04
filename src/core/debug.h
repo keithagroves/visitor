@@ -130,6 +130,13 @@ struct Debug {
     // Sea serpents: how readily one comes for a swimmer in deep water (0 = never).
     float serpents = 1.0f;
     float bite = 0.12f;
+    // Falling on foot (main.cpp, takeFall). A landing at up to fallSafe
+    // (world units a frame) costs nothing: on the home world that is a fall
+    // of about 125 units, four times the walker's height (a jump lands at
+    // 3). Past it, a piece of the suit meter that grows fast with the speed.
+    // fallHurt scales that piece (0 = no fall damage).
+    float fallSafe = 5.0f;
+    float fallHurt = 1.0f;
     // The ship's exhaust as a fluid (graphics/plume.h): how much gas the
     // engine puts out (1 = as tuned; 0 = off, and the ship draws its old
     // flame cone instead).

@@ -26,6 +26,7 @@ public:
     struct Senses {
         Vec2 player;             // the player's chest (physical, planet-local)
         bool hunting = false;    // someone on foot down here to go after
+        float wake = 1.0f;       // how near they must come to wake it, times the usual (a charm makes it less)
     };
 
     // Hanging at `roost` (planet-local, its body's center) under the ceiling.

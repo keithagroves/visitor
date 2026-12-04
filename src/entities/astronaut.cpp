@@ -162,6 +162,7 @@ void Astronaut::update(const Planet& planet, float timeScale) {
     // Each probe that is too deep is pushed straight out along the surface
     // normal, and the velocity into the surface is removed.
     bool contact = false;
+    float hit = 0.0f;       // the hardest the feet were stopped by a floor
     auto pushOut = [&](Vec2 offset, float radius, bool feet) {
         Vec2 probe = pos + offset;
         float den = planet.rockAt(probe);
@@ -171,7 +172,10 @@ void Astronaut::update(const Planet& planet, float timeScale) {
         pos = pos + n * depth;
         float into = vel.x * n.x + vel.y * n.y;
         if (into < 0.0f) { vel.x -= into * n.x; vel.y -= into * n.y; }
-        if (feet && n.dot(up) > 0.45f) contact = true;   // a floor, not a wall
+        if (feet && n.dot(up) > 0.45f) {                  // a floor, not a wall
+            contact = true;
+            if (-into > hit) hit = -into;
+        }
     };
     for (int pass = 0; pass < 2; pass++) {
         pushOut(Vec2(0, 0), FOOT_R, true);
@@ -197,6 +201,7 @@ void Astronaut::update(const Planet& planet, float timeScale) {
     }
 
     grounded = contact && !jetting;
+    landed = contact && !wasGrounded ? hit : 0.0f;
     if (grounded) {
         if (resting) {
             pos = restPos;
@@ -466,7 +471,7 @@ void Astronaut::draw(Renderer2D& r, const Planet& planet) const {
     // length; put away, it slides back in. Coming out, it burns bright.
     float ext = swordOut || swinging ? 1.0f - (1.0f - blade) * (1.0f - blade) * (1.0f - blade)
                                      : blade * blade;     // going in: from the first frame
-    float bladeLen = BLADE * ext;
+    float bladeLen = BLADE * bladeScale * ext;
     float ignite = swordOut && blade < 1.0f ? 1.0f - blade : 0.0f;
     auto towards = [](float from, float to, float k) {   // angles, the short way round
         float d = fmodf(to - from + 540.0f, 360.0f) - 180.0f;

@@ -432,6 +432,21 @@
         .trade-empty { font-size: 12.5px; line-height: 1.45; color: rgba(159, 179, 200, 0.85); padding: 9px 2px; }
 
         .inv-head.second { margin: 14px 0 10px; }
+        /* Galaxy stones (charms, in the code), in the bag: the two set in your suit, a rule, then the rest you have found. */
+        #inv-charms { display: flex; align-items: flex-start; gap: 3px; flex-wrap: wrap; }
+        .charm { width: 70px; text-align: center; cursor: pointer; }
+        .charm .disc { width: 46px; height: 46px; margin: 0 auto; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+                       background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.12); }
+        .charm .disc svg { width: 40px; height: 40px; }
+        .charm .nm { margin-top: 4px; font-size: 9px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase;
+                     color: rgba(232, 238, 245, 0.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .charm.empty { cursor: default; }
+        .charm.empty .disc { border-style: dashed; border-color: rgba(159, 179, 200, 0.35); background: none; }
+        .charm.empty .nm { color: rgba(159, 179, 200, 0.6); }
+        .charm.worn .disc { border-color: rgba(143, 255, 224, 0.75); background: rgba(120, 255, 220, 0.09); }
+        .charm:not(.empty):hover .disc, .charm.sel .disc { border-color: #8fffe0; background: rgba(120, 255, 220, 0.16); box-shadow: 0 0 0 1px #8fffe0 inset; }
+        .charm-rule { width: 1px; align-self: stretch; margin: 2px 5px 16px; background: rgba(255, 255, 255, 0.12); }
+        .charm-why { align-self: center; max-width: 170px; font-size: 11px; line-height: 1.35; text-align: right; color: #ffb3a3; }
         #inv-packup { margin-left: auto; align-self: center; }
         #inventory { max-height: calc(100vh - 32px); overflow-y: auto; }
         .inv-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
@@ -1093,6 +1108,13 @@
             <span class="inv-hint">Tab to close</span>
         </div>
         <div id="inv-grid"></div>
+        <!-- Galaxy stones (the code says charms): found in the caves' chests, two set in your suit at a time (window.setCharms). There once you have one. -->
+        <div class="inv-head second" id="inv-charm-head" style="display:none">
+            <span class="inv-title">GALAXY STONES</span>
+            <span class="inv-sub" id="inv-charm-n"></span>
+            <span class="inv-hint" id="inv-charm-note"></span>
+        </div>
+        <div id="inv-charms" style="display:none"></div>
         <div class="inv-head second" id="inv-hold-head">
             <span class="inv-title">SHIP</span>
             <span class="inv-sub">Hold <span id="inv-hold-n"></span></span>
@@ -1359,7 +1381,7 @@
                 nightDarkness: 0.16, nightSoftness: 0.30,
                 cameraGroundZoom: 1.8, cameraFraming: 0.4, cameraHorizon: 0.14, cameraSpeedLook: 2.2,
                 walkSpeed: 2.4, jumpSpeed: 3.0, jetpackThrust: 0.115, slideGrip: 0.99,
-                crawlers: 1.0, bats: 1.0, bite: 0.12, plume: 1.0, flameBlue: 0, caveDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
+                crawlers: 1.0, bats: 1.0, bite: 0.12, fallSafe: 5.0, fallHurt: 1.0, plume: 1.0, flameBlue: 0, caveDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
                 horizonHaze: 0.7, foreground: 1.0, vignette: 0.35, motes: 0, frontVeil: 0.45,
                 holeFloor: 0.34, holeDepth: 150, oreRichness: 1.0, oreBurn: 3.0,
                 waterLevel: 0, waterTint: 0.42,
@@ -1400,6 +1422,8 @@
                 { key: 'crawlers',         label: 'Night crawlers (0 = none, 1 = 2-4 at a time)', min: 0.0, max: 3.0, step: 0.1 },
                 { key: 'bats',             label: 'Cave bats (0 = none, 1 = beside a third of the stalactites)', min: 0.0, max: 3.0, step: 0.1 },
                 { key: 'bite',             label: 'Crawler bite, share of the suit meter (a bat: 2/3)', min: 0.0, max: 0.5, step: 0.01 },
+                { key: 'fallSafe',         label: 'Fall: hardest landing that does no harm (units/frame; a jump lands at 3)', min: 2.0, max: 12.0, step: 0.1 },
+                { key: 'fallHurt',         label: 'Fall damage (0 = none)', min: 0.0, max: 3.0, step: 0.05 },
                 { key: 'plume',            label: 'Exhaust as a fluid (0 = old flame cone)', min: 0.0, max: 2.0, step: 0.05 },
                 { key: 'caveDark',         label: 'Caves: darkness underground (0 = off)', min: 0.0, max: 1.0, step: 0.05 },
                 { key: 'caveLamp',         label: 'Caves: your lamp reach (0 = no lamp)', min: 0, max: 600, step: 5 },
@@ -2007,6 +2031,7 @@
                 var slots = document.querySelectorAll('#inventory .inv-slot');
                 for (var i = 0; i < slots.length; i++)
                     slots[i].classList.toggle('sel', !!sel && slots[i].dataset.item === String(sel.id) && slots[i].dataset.where === sel.where);
+                markCharm(-1);
             }
             function fillGrid(gridId, where, least) {
                 var grid = document.getElementById(gridId);
@@ -2061,6 +2086,8 @@
                         : inv.storeMax > 0 ? 'open it from a module of yours on this world' : 'it waits for your next module on this world';
                     document.getElementById('inv-packup').style.display = inv.atRoom ? '' : 'none';
                 }
+                // (A charm is what is picked: it stays so.)
+                if (invSel && invSel.charm !== undefined) { showCharm(invSel.charm); return; }
                 if (invSel && !(inv[invSel.where][invSel.id] > 0)) invSel = null;
                 if (!invSel) invSel = ph.length ? { id: ph[0], where: 'pack' } : (hh.length ? { id: hh[0], where: 'hold' } : null);
                 showDetail(invSel);
@@ -2097,6 +2124,205 @@
                     if (tradeOpen && window.Module && Module._tradeClose) Module._tradeClose();
                 }
             });
+
+            // ---- Galaxy stones ---------------------------------------------
+            // What the player reads as galaxy stones (the user, 2026-12-03:
+            // "Let's not call them charms. Let's call them galaxy stones");
+            // the code still says charm. Found in the caves' chests, two
+            // set in your suit at a time (main.cpp: Chests and charms). In
+            // main.cpp's order (Charm::Id). Each changes how one thing you
+            // already do works.
+            // How rare each is (main.cpp: Charm::Rarity): which chests can
+            // hold it, and the rim it is drawn with.
+            var RARITY = [
+                { name: 'Common', color: '#9fb3c8' },
+                { name: 'Rare', color: '#70b8ff' },
+                { name: 'Legendary', color: '#ffc24d' }
+            ];
+            var CHARMS = [
+                { name: 'Lantern', rarity: 0, icon: 'lantern', color: '#ffd98a',
+                  desc: 'Your suit lamp lights the cave round you: far brighter than before, and more than twice as far.' },
+                { name: 'Leech', rarity: 1, icon: 'drop', color: '#ff6b7a',
+                  desc: 'Every crawler, bat or serpent you kill gives a little of your suit back.' },
+                { name: 'Spines', rarity: 2, icon: 'spines', color: '#c9a3ff',
+                  desc: 'Whatever bites you is cut for it, as if by your blade, and thrown back.' },
+                { name: 'Long edge', rarity: 1, icon: 'edge', color: '#e8f4ff',
+                  desc: 'Your blade is a third longer, and reaches that much further.' },
+                { name: 'Soft tread', rarity: 0, icon: 'feather', color: '#9ed6bf',
+                  desc: 'Bats sleep on until you are almost under them, and crawlers come up about half as often.' },
+                { name: 'Updraft', rarity: 2, icon: 'updraft', color: '#8fd9ff',
+                  desc: 'Press jump again in mid-air for a second jump.' },
+                { name: 'Coolant', rarity: 1, icon: 'frost', color: '#80ffe0',
+                  desc: 'The drill beam digs longer before it overheats, and cools twice as fast.' },
+                { name: 'Deep breath', rarity: 0, icon: 'lungs', color: '#9be37a',
+                  desc: 'Carbon gives twice the air: one breath of five fills half the suit bar.' }
+            ];
+            // A round stone: a dark disc, its colour, and its sign.
+            function charmSvg(ch) {
+                var c = ch.color, d = shade(ch.color, 0.62), g;
+                if (ch.icon === 'lantern') {
+                    g = '<path d="M15.500 15 Q20 7 24.500 15" stroke="' + d + '" stroke-width="2" fill="none"/>' +
+                        '<path d="M14.500 15 L25.500 15 L27 29 L13 29 Z" fill="' + c + '"/><circle cx="20" cy="22" r="3.4" fill="#fff8e6"/>' +
+                        '<path d="M13 29 L27 29 L26 32 L14 32 Z" fill="' + d + '"/>';
+                } else if (ch.icon === 'drop') {
+                    g = '<path d="M20 8 Q30 21 26.500 27 Q20 34 13.500 27 Q10 21 20 8 Z" fill="' + c + '"/>' +
+                        '<path d="M20 8 Q30 21 26.500 27 Q20 34 20 34 Z" fill="' + d + '"/>';
+                } else if (ch.icon === 'spines') {
+                    var pts = [];
+                    for (var k = 0; k < 16; k++) {
+                        var a = Math.PI * k / 8 - Math.PI / 2, rr = k % 2 ? 4.6 : 13;
+                        pts.push((20 + Math.cos(a) * rr).toFixed(1) + ' ' + (20 + Math.sin(a) * rr).toFixed(1));
+                    }
+                    g = '<path d="M' + pts.join(' L') + ' Z" fill="' + c + '"/><circle cx="20" cy="20" r="3" fill="' + d + '"/>';
+                } else if (ch.icon === 'edge') {
+                    g = '<path d="M12 27 L29 8 L32 8 L32 11 L14 29 Z" fill="' + c + '"/>' +
+                        '<path d="M9 24 L16 31 L14.500 32.500 L7.500 25.500 Z" fill="' + d + '"/><path d="M11.500 29.500 L8 33 L7 32 L10.500 28.500 Z" fill="' + d + '"/>';
+                } else if (ch.icon === 'feather') {
+                    g = '<path d="M12 30 Q13 14 29 9 Q28 24 14 31 Z" fill="' + c + '"/>' +
+                        '<path d="M10 33 L27 12" stroke="' + d + '" stroke-width="1.8" fill="none"/>';
+                } else if (ch.icon === 'updraft') {
+                    g = '<path d="M10 21 L20 10 L30 21 L25.500 21 L20 15 L14.500 21 Z" fill="' + c + '"/>' +
+                        '<path d="M10 31 L20 20 L30 31 L25.500 31 L20 25 L14.500 31 Z" fill="' + d + '"/>';
+                } else if (ch.icon === 'frost') {
+                    g = '<path d="M20 7 L20 33 M8.700 13.500 L31.300 26.500 M31.300 13.500 L8.700 26.500" stroke="' + c + '" stroke-width="2.6" fill="none"/>' +
+                        '<circle cx="20" cy="20" r="3.4" fill="' + d + '"/>';
+                } else {
+                    g = '<path d="M19 13 L19 29 Q11 32 10 24 Q11 16 19 13 Z" fill="' + c + '"/>' +
+                        '<path d="M21 13 L21 29 Q29 32 30 24 Q29 16 21 13 Z" fill="' + d + '"/>' +
+                        '<path d="M19 7 L21 7 L21 17 L19 17 Z" fill="' + c + '"/>';
+                }
+                // (A rare or legendary one has a rim in that rarity's colour.)
+                var rim = ch.rarity > 0 ? '<circle cx="20" cy="20" r="18.100" fill="none" stroke="' + RARITY[ch.rarity].color + '" stroke-width="1.800"/>' : '';
+                return '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#17182a"/>' + rim +
+                       '<circle cx="20" cy="20" r="' + (ch.rarity > 0 ? 15.400 : 16) + '" fill="' + shade(ch.color, 0.26) + '"/>' + g + '</svg>';
+            }
+            // What the game last said (main.cpp: pushCharms): the stones you
+            // have (a bit each), the two set in your suit (-1 = an empty slot), and
+            // whether they can be changed where you are.
+            var charms = { own: 0, on: [-1, -1], can: false };
+            function markCharm(id) {
+                var tiles = document.querySelectorAll('#inv-charms .charm');
+                for (var i = 0; i < tiles.length; i++) tiles[i].classList.toggle('sel', tiles[i].dataset.charm === String(id));
+            }
+            function showCharm(id) {
+                if (!(charms.own & (1 << id))) { invSel = null; renderInventory(); return; }
+                invSel = { charm: id };
+                var ch = CHARMS[id], worn = charms.on.indexOf(id) >= 0, full = charms.on.indexOf(-1) < 0;
+                document.getElementById('inv-detail-icon').innerHTML = charmSvg(ch);
+                document.getElementById('inv-detail-name').textContent = ch.name;
+                var kind = document.getElementById('inv-detail-kind');
+                kind.textContent = 'Galaxy stone \u00b7 ';
+                var rare = document.createElement('span');
+                rare.textContent = RARITY[ch.rarity].name;
+                rare.style.color = RARITY[ch.rarity].color;
+                kind.appendChild(rare);
+                kind.appendChild(document.createTextNode(' \u00b7 ' + (worn ? 'set in your suit' : 'not set')));
+                document.getElementById('inv-detail-desc').textContent = ch.desc;
+                var act = document.getElementById('inv-detail-act');
+                act.innerHTML = '';
+                var why = !charms.can ? 'Galaxy stones are changed aboard your ship or in a module.'
+                        : !worn && full ? 'Both slots are taken: take one out first.' : '';
+                if (why) {
+                    var note = document.createElement('span');
+                    note.className = 'charm-why';
+                    note.textContent = why;
+                    act.appendChild(note);
+                }
+                var b = invButton(worn ? 'Take out' : 'Set', function () {
+                    if (window.Module && Module._charmToggle) Module._charmToggle(id);
+                });
+                b.disabled = !!why;
+                act.appendChild(b);
+                var slots = document.querySelectorAll('#inventory .inv-slot');
+                for (var i = 0; i < slots.length; i++) slots[i].classList.remove('sel');
+                markCharm(id);
+            }
+            function renderCharms() {
+                var head = document.getElementById('inv-charm-head'), row = document.getElementById('inv-charms');
+                var owned = [];
+                for (var i = 0; i < CHARMS.length; i++) if (charms.own & (1 << i)) owned.push(i);
+                head.style.display = row.style.display = owned.length ? '' : 'none';
+                row.innerHTML = '';
+                if (!owned.length) return;
+                document.getElementById('inv-charm-n').textContent = owned.length + ' of ' + CHARMS.length + ' found';
+                document.getElementById('inv-charm-note').textContent = charms.can ? 'pick one to set it in your suit or take it out'
+                                                                                   : 'changed aboard your ship or in a module';
+                var tile = function (id, worn) {
+                    var el = document.createElement('div');
+                    el.className = 'charm' + (id < 0 ? ' empty' : '') + (worn ? ' worn' : '');
+                    el.innerHTML = '<div class="disc">' + (id < 0 ? '' : charmSvg(CHARMS[id])) + '</div><div class="nm">' +
+                                   (id < 0 ? 'Empty slot' : CHARMS[id].name) + '</div>';
+                    if (id >= 0) {
+                        // (Its name in its rarity's colour, when it is more than common.)
+                        if (CHARMS[id].rarity > 0) el.querySelector('.nm').style.color = RARITY[CHARMS[id].rarity].color;
+                        el.dataset.charm = id;
+                        el.addEventListener('mouseenter', function () { showCharm(id); });
+                        el.addEventListener('click', function () { showCharm(id); });
+                    }
+                    row.appendChild(el);
+                };
+                // The two you wear, then the rest.
+                charms.on.forEach(function (id) { tile(id, id >= 0); });
+                var rest = owned.filter(function (id) { return charms.on.indexOf(id) < 0; });
+                if (rest.length) {
+                    var rule = document.createElement('span');
+                    rule.className = 'charm-rule';
+                    row.appendChild(rule);
+                    rest.forEach(function (id) { tile(id, false); });
+                }
+            }
+            window.setCharms = function (packed) {
+                var parts = packed.split('|');
+                charms.own = +parts[0] || 0;
+                charms.on = (parts[1] || '').split(',').map(Number);
+                charms.can = parts[2] === '1';
+                renderCharms();
+                if (invSel && invSel.charm !== undefined) showCharm(invSel.charm);
+            };
+            // Kept beside the save ('visitor:charms'): the charms you have and
+            // wear, how many chests you have opened anywhere, and the chests
+            // opened in each system, by its seed (main.cpp: loadCharms,
+            // saveCharms). A new game clears it.
+            // Which layout of the worlds this page builds: one more each time
+            // generation changes in a way that stored records do not survive
+            // (the caves are laid out differently, say: cave_gen.cpp). Opened
+            // chests are kept by their place in a world's list, and the
+            // server's log of a system names cave formations the same way, so
+            // both are only good for the layout they were made under: the
+            // chests below are dropped when it changes, and the server starts
+            // a system's log afresh (worker/src/index.js: Room).
+            window.WORLD_GEN = 2;
+            var CAVE_GEN = window.WORLD_GEN;
+            window.charmStore = {
+                read: function () {
+                    var o = null;
+                    try { o = JSON.parse(localStorage.getItem('visitor:charms') || 'null'); } catch (e) {}
+                    return o && typeof o === 'object' ? o : null;
+                },
+                // [owned, worn, worn, chests opened anywhere, then this system's opened chests]
+                load: function (seed) {
+                    var o = this.read();
+                    if (!o) return null;
+                    var on = Array.isArray(o.on) ? o.on : [];
+                    var slot = function (v) { return typeof v === 'number' ? v | 0 : -1; };
+                    // (Chests are kept by their place in a world's list, and the list
+                    // changes when the caves are laid out anew: what was opened
+                    // under an older layout says nothing about this one.)
+                    var open = o.gen === CAVE_GEN && o.open && Array.isArray(o.open[String(seed)]) ? o.open[String(seed)] : [];
+                    return [o.own >>> 0, slot(on[0]), slot(on[1]), o.n | 0].concat(open.map(Number));
+                },
+                save: function (seed, own, s0, s1, n, openText) {
+                    var o = this.read() || {};
+                    o.own = own;
+                    o.on = [s0, s1];
+                    o.n = n;
+                    if (o.gen !== CAVE_GEN || !o.open || typeof o.open !== 'object') o.open = {};
+                    o.gen = CAVE_GEN;
+                    o.open[String(seed)] = openText ? openText.split(',').map(Number) : [];
+                    try { localStorage.setItem('visitor:charms', JSON.stringify(o)); } catch (e) {}
+                },
+                clear: function () { try { localStorage.removeItem('visitor:charms'); } catch (e) {} }
+            };
 
             // ---- Credits ---------------------------------------------------
             // The mark for credits: a two-tone teal diamond (the game draws the
@@ -3195,7 +3421,7 @@
             function url() {
                 // The room is picked by the address (the hosted server routes on it).
                 var b = base();
-                return b + (b.indexOf('?') < 0 ? '?' : '&') + 'seed=' + (window.GAME_SEED >>> 0);
+                return b + (b.indexOf('?') < 0 ? '?' : '&') + 'seed=' + (window.GAME_SEED >>> 0) + '&world=' + window.WORLD_GEN;
             }
             function flushOps() {
                 clearTimeout(queueTimer); queueTimer = null;
@@ -3257,7 +3483,7 @@
                     try { ws = new WebSocket(url()); } catch (e) { finish(false, 'Bad server address.'); return; }
                     var timeout = setTimeout(function () { finish(false, 'No answer from ' + url() + '.'); try { ws.close(); } catch (e) {} }, 6000);
                     ws.onopen = function () {
-                        ws.send(JSON.stringify({ t: 'join', seed: window.GAME_SEED, name: name, hue: window.myHue() }));
+                        ws.send(JSON.stringify({ t: 'join', seed: window.GAME_SEED, world: window.WORLD_GEN, name: name, hue: window.myHue() }));
                     };
                     ws.onerror = function () { clearTimeout(timeout); finish(false, 'Could not reach ' + url() + '.'); };
                     ws.onclose = function () {

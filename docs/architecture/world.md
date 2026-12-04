@@ -118,7 +118,18 @@ flowchart TD
   (sometimes a skylight shaft out through it, sometimes a second gallery out
   the far flank), then a ramp — or a well in the hall's floor — down to a big
   cavern well below ground, with crystal grottos through low crawls and
-  sometimes a deeper geode room. Each piece is described by its floor and cut
+  sometimes a deeper geode room. Under most of those is a **network**
+  (`Net` in cave_gen.cpp): 6 to 32 more rooms down to a vault as much as
+  1,900 units under the ground, grown a piece at a time from the cavern and
+  the geode (ramps, chutes, winding tunnels, wells, spurs), each piece kept
+  only if its boxes stay clear of every other, inside the cave's own
+  stretch of ground (to short of halfway to the next mesa) and under the
+  surface; then rooms that lie right for it are joined a second way, for
+  loops. Its heights are from a datum (the ground smoothed and never above
+  it), so floors are level under uneven ground. Every room is listed in
+  `Planet::caveRooms`, and chests (`Planet::chests`) stand in a cave's
+  lowest room, a network's vault and some of its dead ends. Each piece is
+  described by its floor and cut
   as bites standing on it, at the front of the same dig list the cutter
   appends to — so caves collide, draw and cut away exactly like dug tunnels,
   floors stay walkable under lumpy ceilings, and you walk in from outside.
@@ -317,7 +328,8 @@ flowchart TD
   procedural generation, gravity, orbits, atmosphere, the surface-radius LUT,
   and `dig()`.
 - [src/world/cave_gen.cpp](../../src/world/cave_gen.cpp) — `buildCaves`:
-  cave layout, furnishing, mouths.
+  cave layout, the network under each cave (`Net`), furnishing, chests,
+  the list of rooms, mouths.
 - [src/world/cavefield.h](../../src/world/cavefield.h) ·
   [cavefield.cpp](../../src/world/cavefield.cpp) — cave props: drawing,
   picking, mining rules, lights.

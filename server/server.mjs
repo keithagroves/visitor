@@ -204,7 +204,10 @@ app.ws('/*', {
         if (m.t === 'join') {
             if (u.room) return;
             const seed = (m.seed >>> 0) || 1;
-            const r = room(seed);
+            // (A page that lays the worlds out differently gets a room of its
+            // own: the log names things by where the page generated them.)
+            const gen = Math.max(1, m.world | 0);
+            const r = room(gen > 1 ? `${seed}/${gen}` : seed);
             u.room = r;
             u.name = String(m.name || 'Visitor').replace(/[^\w .'-]/g, '').slice(0, MAX_NAME) || 'Visitor';
             u.ws = ws;

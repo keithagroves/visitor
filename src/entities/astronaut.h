@@ -78,6 +78,10 @@ public:
     float jetpackMax  = JETPACK_MAX_FUEL;
     int   facing      = 1;
     bool  grounded    = false;
+    // Coming down onto a floor out of the air this step: how fast we hit it
+    // (straight into it, world units a frame; 0 = no landing this step).
+    // The caller decides what a hard one costs (main.cpp, takeFall).
+    float landed      = 0.0f;
     bool  walking     = false;
     bool  jetting     = false;
     bool  active      = false;
@@ -106,6 +110,9 @@ public:
     static constexpr float SWORD_IGNITE  = 0.22f;
     static constexpr float SWORD_RETRACT = 0.15f;
     float blade       = 0.0f;
+    // How long the blade is, times the usual (the caller's: a charm makes it
+    // longer, and its reach with it).
+    float bladeScale  = 1.0f;
     float swing       = -1.0f;
     float swordAng    = SWORD_REST;
     float swordPoint  = 0.0f;
