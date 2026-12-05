@@ -570,15 +570,28 @@
         body.touch #hud-obj-clip { display: none !important; }
         /* The waypoint (C++ wayHud): a tag over the mark, or at the edge of the
            screen the mark is past, with an arrow pointing to it. */
-        #way { position: fixed; z-index: 41; display: none; align-items: center; gap: 6px; transform: translate(-50%, -50%);
-               padding: 3px 9px; border-radius: 11px; background: rgba(3, 18, 16, 0.72); border: 1px solid rgba(143, 255, 224, 0.55);
-               color: #dffcf4; white-space: nowrap; pointer-events: none; user-select: none;
-               font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
-        #way .way-arrow { display: none; color: #8fffe0; font-size: 12px; line-height: 1; }
+        /* Bigger than the other tags, and glowing, to catch the eye (the
+           user, 2026-12-05: "they could be a bit biger with some glowing
+           effect to get the players attention"); a stronger pulse at the edge. */
+        #way { position: fixed; z-index: 41; display: none; align-items: center; gap: 8px; transform: translate(-50%, -50%);
+               padding: 6px 13px; border-radius: 15px; background: rgba(3, 18, 16, 0.80); border: 1.5px solid rgba(143, 255, 224, 0.85);
+               color: #e8fff8; white-space: nowrap; pointer-events: none; user-select: none;
+               font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 14px; font-weight: 600;
+               text-shadow: 0 0 8px rgba(143, 255, 224, 0.45);
+               box-shadow: 0 0 14px rgba(143, 255, 224, 0.45), 0 2px 10px rgba(0, 0, 0, 0.4);
+               animation: way-glow 1.8s ease-in-out infinite; }
+        #way.edge { animation-duration: 1.1s; }
+        @keyframes way-glow {
+            0%, 100% { box-shadow: 0 0 10px rgba(143, 255, 224, 0.35), 0 2px 10px rgba(0, 0, 0, 0.4); }
+            50%      { box-shadow: 0 0 22px 3px rgba(143, 255, 224, 0.75), 0 2px 10px rgba(0, 0, 0, 0.4); }
+        }
+        @media (prefers-reduced-motion: reduce) { #way { animation: none; } }
+        #way .way-arrow { display: none; color: #8fffe0; font-size: 19px; line-height: 1; text-shadow: 0 0 10px rgba(143, 255, 224, 0.9); }
         #way.edge .way-arrow { display: inline-block; }
-        #way .way-far { color: #8fffe0; font-weight: 700; }
-        #way-x { pointer-events: auto; cursor: pointer; margin: 0 -4px 0 2px; padding: 0 3px; border: 0; background: none;
-                 color: rgba(223, 252, 244, 0.7); font: 700 13px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        #way .way-far { color: #8fffe0; font-weight: 800; }
+        #way-x { pointer-events: auto; cursor: pointer; margin: 0 -5px 0 2px; padding: 0 3px; border: 0; background: none;
+                 color: rgba(223, 252, 244, 0.7); font: 700 16px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        body.touch #way { font-size: 12px; padding: 5px 10px; }
         #way-x:hover { color: #fff; }
         body.maps-open #way, body.regrowing #way { display: none !important; }
         #hud-obj.quiet { margin-bottom: 6px; padding-bottom: 5px; }
@@ -3472,14 +3485,16 @@
                 if (px > 6 && px < W - 6 && py > 6 && py < H - 6) {
                     var half = el.offsetWidth / 2 + 8;
                     el.style.left = Math.max(half, Math.min(W - half, px)) + 'px';
-                    el.style.top = Math.max(16, py - 70) + 'px';
+                    el.style.top = Math.max(el.offsetHeight / 2 + 8, py - 74) + 'px';
                     return;
                 }
                 var cx = W / 2, cy = H / 2, dx = px - cx, dy = py - cy;
                 var k = Math.min((W / 2 - mx) / Math.max(1e-6, Math.abs(dx)), (H / 2 - my) / Math.max(1e-6, Math.abs(dy)));
-                el.style.left = cx + dx * k + 'px';
-                el.style.top = cy + dy * k + 'px';
                 el.classList.add('edge');
+                // Kept wholly on the screen, however long its words.
+                var hw = el.offsetWidth / 2 + 12, hh = el.offsetHeight / 2 + 12;
+                el.style.left = Math.max(hw, Math.min(W - hw, cx + dx * k)) + 'px';
+                el.style.top = Math.max(hh, Math.min(H - hh, cy + dy * k)) + 'px';
                 el.querySelector('.way-arrow').style.transform = 'rotate(' + (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1) + 'deg)';
             }
             window.setWay = function (show, have, nx, ny, label, far, flags) {

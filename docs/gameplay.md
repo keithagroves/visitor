@@ -1330,7 +1330,20 @@ close-up. Close enough, the tag goes; the mark stays.
 - **Into a cave by its mouth.** For something in a cave, the mark is first
   at the mouth of the cave nearest it, and moves onto the thing once you
   are underground and nearer to it than the mouth is (a hole you dug
-  somewhere else does not count).
+  somewhere else does not count). **Once you are in a cave** that has some
+  of it, the mark goes to the nearest of it in that cave and never back to
+  a mouth (the user, 2026-12-05: "Once you go in the cave for the glow caps
+  we should turn that way point to the mouth of the cave off. It makes it
+  seem like you need to go back to the mouth when you should be focusing on
+  the caps inside the cave."). A cave with none of it sends you back out,
+  to the mouth of the cave that has it (not straight through the rock to
+  it, however near).
+- **The tag** is bigger than the other tags and glows, pulsing, faster at
+  the edge of the screen (the user, 2026-12-05: "they could be a bit biger
+  with some glowing effect to get the players attention"), and is kept
+  wholly on the screen however long its words ("make sure the way point
+  guide messages that show you the direction of the thing on the sides of
+  your screen don't get cut off").
 - **Nearest** is as the crow flies from you, and of two near ones the one
   that gives more (a tree over a tuft of grass). It moves on to the next
   one as you take them.

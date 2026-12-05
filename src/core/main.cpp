@@ -6789,9 +6789,25 @@ static int wayGoal() { return gWayAsk >= 0 ? gWayAsk : gObjGoal; }
 // The nearest thing on world `p` that gives `item`, from `me` (a world point).
 // What a plant or a stone gives counts too: of two near ones, the one that
 // gives more.
-static bool wayNearest(int item, const Planet& p, Vec2 me, Vec2& at, bool& cave) {
+// Which natural cave a planet-local point is in: the cave of the room it is
+// in or by, or -1.
+static int caveOf(const Planet& p, Vec2 local) {
+    int cave = -1;
+    float best = 1e30f;
+    for (const Planet::CaveRoom& r : p.caveRooms) {
+        Vec2 mid = r.local + Vec2(cosd(r.dir), sind(r.dir)) * (0.5f * r.height);
+        float d = (local - mid).length();
+        if (d < 0.5f * std::max(r.width, r.height) + 150.0f && d < best) { best = d; cave = r.cave; }
+    }
+    return cave;
+}
+// The nearest of an item (more of it in one place counts as nearer). With
+// `inCave` a cave's index (you are in it), only what is in that cave, for a
+// way that does not lead back out of it; false if it has none.
+static bool wayNearest(int item, const Planet& p, Vec2 me, Vec2& at, bool& cave, int inCave = -1) {
     float best = 1e30f;
     auto consider = [&](Vec2 w, int amount, bool under) {
+        if (inCave >= 0 && (!under || caveOf(p, w - p.center) != inCave)) return;
         float d = dist(w.x, w.y, me.x, me.y) / (float)std::clamp(amount, 1, 4);
         if (d < best) { best = d; at = w; cave = under; }
     };
@@ -6862,7 +6878,17 @@ static void wayResolve() {
         Vec2 at;
         bool cave = false;
         int b = bodyWith(f.goal);
-        if (onWorld && wayNearest(f.goal, p, me, at, cave)) {
+        // In a cave with some of it: straight to that, never back to the
+        // mouth (the user, 2026-12-05: "Once you go in the cave for the glow
+        // caps we should turn that way point to the mouth of the cave off").
+        int myCave = onWorld && inNaturalCave() ? caveOf(p, me - p.center) : -1;
+        bool inThisCave = myCave >= 0 && wayNearest(f.goal, p, me, at, cave, myCave);
+        if (inThisCave) {
+            f.planet = here;
+            f.local = at - p.center;
+            f.cave = true;
+            f.label = what;
+        } else if (onWorld && wayNearest(f.goal, p, me, at, cave)) {
             f.planet = here;
             f.local = at - p.center;
             f.cave = cave;
@@ -6877,7 +6903,9 @@ static void wayResolve() {
                     if (d < best) { best = d; mouth = m.angle; }
                 }
                 Vec2 ml = Vec2(cosd(mouth), sind(mouth)) * p.surfaceRadius(mouth), mw = p.center + ml;
-                bool inside = app.inHole >= 0.5f && dist(me.x, me.y, at.x, at.y) < dist(mw.x, mw.y, at.x, at.y);
+                // (In another cave, one without any: always out and over to
+                // the mouth, not straight through the rock between.)
+                bool inside = myCave < 0 && app.inHole >= 0.5f && dist(me.x, me.y, at.x, at.y) < dist(mw.x, mw.y, at.x, at.y);
                 if (!inside) {
                     f.local = ml;
                     f.cave = false;
@@ -7005,6 +7033,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugWay() {
              gWay.goal, gWay.planet, gWay.world ? 1 : 0, gWay.cave ? 1 : 0, have ? dist(w.x, w.y, me.x, me.y) : -1.0f, gWayAsk,
              sc.x / std::max(1.0f, (float)app.width), sc.y / std::max(1.0f, (float)app.height), atan2d(gWay.local.y, gWay.local.x));
     std::string j = buf;
+    {   // Which cave you are in (-1: none), and the mark's (for a test).
+        const Planet& p = dominantPlanet();
+        int mine = inNaturalCave() ? caveOf(p, me - p.center) : -1;
+        int its = have && !gWay.world ? caveOf(p, w - p.center) : -1;
+        j.pop_back();
+        j += ",\"myCave\":" + std::to_string(mine) + ",\"markCave\":" + std::to_string(its) + "}";
+    }
     EM_ASM({ window.WAY_NOW = JSON.parse(UTF8ToString($0)); window.WAY_NOW.label = UTF8ToString($1); }, j.c_str(), gWay.label.c_str());
 }
 

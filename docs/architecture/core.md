@@ -200,7 +200,8 @@ flowchart TD
   **waypoints** (section "Waypoints": `wayResolve` turns the goal, the
   trader's `gWayAsk` before the task line's, into the nearest thing that
   gives it with `wayNearest` (harvestables, cave props, found ore; one in
-  a cave is first marked at the nearest cave mouth), the
+  a cave is first marked at the nearest cave mouth, unless you are in a
+  cave that has some: then the nearest in it, `caveOf` by its rooms), the
   ship, the nearest post or a whole world; `wayHud` tells the page's tag
   where it is on the screen (`setWay`), `drawWay` draws the mark over the
   dark, `worldMapJson` puts it on the world map; `wayAsk` is the trader's
