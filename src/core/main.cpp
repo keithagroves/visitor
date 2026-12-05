@@ -6634,7 +6634,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void worldMapLook(float angle) {
 // The objective line (decision 14): the next rung of the ladder.
 // ============================================================================
 static constexpr int FIRST_CARBON = 10;     // the carbon the first job asks for (one good plant, or a few small ones and some grass)
-static constexpr int FIRST_FERRITE = 10;    // ...and the ferrite Drill beam I takes
+static constexpr int FIRST_FERRITE = 5;     // ...and the ferrite Drill beam I takes (trade.cpp)
 static constexpr float DIG_STEP_BITES = 12.0f;   // ...and how much digging with it ends its step (the cutter's bites)
 // What the step wants found, for the waypoint (see "Waypoints" below): an
 // item id (the nearest of it), WAY_SHIP, WAY_POST, or -1 for nothing to point

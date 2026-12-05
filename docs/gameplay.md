@@ -175,10 +175,11 @@ cool on their own. Burning ore heats it too. Every level overheats (the user,
 2026-11-30: "overheating should be for all levels of the cutter"), but each
 runs longer and cools faster: Drill beam I, the first purchase, about four
 seconds of digging and 3.5 s to cool; II five and 2.5 s; III six and a half
-and two. Drill beam I should be yours inside ten minutes: it costs 10
-ferrite and 50 credits (150 until 2026-12-05, the user: "The first drill
-beam 1 is too expensive we should make it cheap so the beginner can buy it
-faster... Maybe like 50 credits"). The tool bar at the
+and two. Drill beam I should be yours inside ten minutes: it costs 5
+ferrite and 25 credits (150 and 10 ferrite until 2026-12-05, the user: "The
+first drill beam 1 is too expensive we should make it cheap so the beginner
+can buy it faster... Maybe like 50 credits"; then the same day: "Let's also
+make drill 1 5 ferrite and 25 credits."). The tool bar at the
 foot of the screen shows the heat. The line saying it has overheated shows
 the first time only (the user, 2026-11-30: it was "annoying" every time);
 after that the steam and the bar's "Cooling" say it. (Trade::cutterBurst; CUT_COOL_* in
@@ -1241,8 +1242,8 @@ The objective line walks a new player up the first rungs, one at a time:
 1. Land. → 2. Press E to step out. → 3. Hold the mouse button on a plant
 (n of 10 carbon). → 4. Go back to the ship and board it. → 5. Hold F to
 make fuel. → 6. Walk to the trading post (its trader talks you through it
-the first time). → 7. Sell something. → 8. Take 10 ferrite from rocks,
-and build Drill beam I (50 credits). → 9. Dig with it: press 2, hold the
+the first time). → 7. Sell something. → 8. Take 5 ferrite from rocks,
+and build Drill beam I (25 credits). → 9. Dig with it: press 2, hold the
 mouse button on the ground. → 10. Bring back calcite from a cave, with the
 waypoint at the cave's mouth; in the dark inside, press 3 for the blade.
 → 11. Get Seals I. → 12. Land on the moon. → 13. Bring back moon crystal.

@@ -1,4 +1,6 @@
 # Done:
+Let's also make drill 1 5 ferrite and 25 credits. (said in chat. Done 2026-12-05: Drill beam I is 25 credits and 5 ferrite, and the task line's ferrite step asks for 5)
+
 Let's make it so after you enter the cave to get calcite and recover it. It tells you that it's dark in there. Pull out your blade to light the way and defend against enemies. (said in chat. Done 2026-12-05: in the cave on the calcite step the task line says "It's dark in here. Press 3 to pull out your blade: it lights the way and fends off enemies", with a clip of the blade lighting up a dark cave. Drawn, the line goes back to the calcite; at the calcite with the blade still out, "Press 1 for the collector, and hold the mouse button on the calcite")
 
 Also, the jet pack starts out over powered. We should make it about half of what it is currently. (said in chat. Done 2026-12-05: the starting jetpack climbs about half as high, about 215 where it was 430. Its tank is 70% of what it was: half the tank would climb only a quarter as high, and halving its push would not lift you off at all. The jetpack cells you buy still give what they did)

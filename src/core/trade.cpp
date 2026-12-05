@@ -79,8 +79,9 @@ const UpgradeInfo kUpgrades[UPGRADES] = {
     // the first thing you buy, digs a real tunnel), and II and III bite faster.
     // (I is cheap, 2026-12-05, the user: "The first drill beam 1 is too
     // expensive we should make it cheap so the beginner can buy it faster";
-    // it was 150.)
-    {3, {{50,   {{FERRITE, 10}, {0, 0}, {0, 0}}},
+    // it was 150; then 25 and 5 ferrite, the user: "Let's also make drill 1 5
+    // ferrite and 25 credits.")
+    {3, {{25,   {{FERRITE, 5}, {0, 0}, {0, 0}}},
          {300,  {{CALCITE, 8}, {FERRITE, 10}, {0, 0}}},
          {800,  {{GOLD, 10}, {FERRITE, 10}, {0, 0}}}}},
     // Laser: II mines gold
