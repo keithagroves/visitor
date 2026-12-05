@@ -1509,9 +1509,24 @@
                 if (q !== null && /^\d+$/.test(q)) seed = parseInt(q, 10);
             } catch (e) {}
             // A saved game (main.cpp: saveGame) names its own system.
+            // SAVE_VERSION is main.cpp's: keep the two in step. A save from
+            // an older version is dropped here, with what belongs to it, so
+            // that player starts over (2026-12-05: everyone who played before
+            // the tutorial gets to do it), in the system everyone starts in.
+            var SAVE_VERSION = 2;
             window.SAVE_SEED = 0;
             try {
                 var sv = JSON.parse(localStorage.getItem('visitor:save') || 'null');
+                if (Array.isArray(sv) && sv[0] !== SAVE_VERSION) {
+                    localStorage.removeItem('visitor:save');
+                    localStorage.removeItem('visitor:charms');
+                    localStorage.removeItem('visitor:shopSeen');
+                    for (var i = localStorage.length - 1; i >= 0; i--) {
+                        var k = localStorage.key(i);
+                        if (k && (k.indexOf('visitor:lost:') === 0 || k.indexOf('visitor:explored:') === 0)) localStorage.removeItem(k);
+                    }
+                    sv = null;
+                }
                 if (Array.isArray(sv) && sv[1] > 0) window.SAVE_SEED = sv[1] >>> 0;
             } catch (e) {}
             if (!seed) seed = window.SAVE_SEED;

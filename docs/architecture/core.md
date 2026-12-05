@@ -153,6 +153,11 @@ flowchart TD
   (`saveGame` / `readSave` / `applySave`): a flat JSON array in
   localStorage (`visitor:save`), written on landing, trades, boarding,
   crashes and blackouts; `parkShip` puts you back where you were parked.
+  It starts with `SAVE_VERSION` (2 since 2026-12-05, when everyone was
+  started over for the tutorial). shell.html keeps the same number and drops
+  a save of any other version at boot, with `visitor:lost:*`,
+  `visitor:explored:*`, `visitor:charms` and `visitor:shopSeen`. Bumping both
+  starts every player over.
   The **title screen** holds the simulation still (`titleOpen`) until the
   page calls `gameStart(carryOn)`. It has a name and one button, Play: online
   by default, carrying on from the save, alone if the server does not answer.

@@ -3394,7 +3394,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int invMove(int item, int from, int to, int coun
 // (rememberSystem; shell.html: galaxy), with the names you gave there.
 // What has been dug is not saved; what has been built is.
 // ============================================================================
-static constexpr int SAVE_VERSION = 1;
+// 2 (2026-12-05): every save from before the tutorial is dropped, so the
+// people who played early get to do it (shell.html keeps the same number and
+// clears the old save and what goes with it).
+static constexpr int SAVE_VERSION = 2;
 
 // Where a rescue sets you down: by the last post you traded at, or the home
 // world's first post if you never have — or if that post is on a world with
