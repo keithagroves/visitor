@@ -27,6 +27,12 @@ struct Debug {
     // ~2.5 coming down from the drop, the atmosphere does most of the
     // braking), and F aboard turns carbon into fuel, this much a piece.
     float startFuel = 20.0f;
+    // Coming down faster than this (world units a frame, against the ground)
+    // blows the ship up. A ship that only falls through the home world's air
+    // lands at about 6.7; a dive under power, or a fall onto a world without
+    // air, is faster. (The old limit, 100, was never reached: nothing came down
+    // too fast.)
+    float blowSpeed = 9.0f;
     float fuelPerCarbon = 8.0f;
     float refuelRate = 0.0f;       // fuel per frame regained while landed (0 = off; it was 0.25, free fuel)
     float beamRange = 300.0f;
@@ -118,9 +124,8 @@ struct Debug {
     // `crawlers` scales how many come up at night at once and how often (1 =
     // two to four on screen, one every five to nine seconds; 0 = none).
     // `bats` scales how many of the caves' stalactites have a bat beside them
-    // (1 = about a third; 0 = none). `bite` is the share of a full suit meter
-    // a crawler's bite takes (0.12: about eight bites from full); a bat's is
-    // two thirds of that.
+    // (1 = about a third; 0 = none). `biteHits` is how many hits a crawler's
+    // or a bat's bite takes (a serpent's, one more).
     float crawlers = 1.0f;
     float bats = 1.0f;
     // Minutes before the roost of a bat that was killed has another. (It was
@@ -129,11 +134,17 @@ struct Debug {
     float batBack = 8.0f;
     // Sea serpents: how readily one comes for a swimmer in deep water (0 = never).
     float serpents = 1.0f;
-    float bite = 0.12f;
+    float biteHits = 1.0f;
+    // Health (main.cpp, hurt): hits when full; and, with the air gone, the
+    // seconds between one hit and the next. (The user, 2026-12-04: "a
+    // discrete amound of hits until you're dead", and the air bar "when it
+    // reaches zero it take our discrete". Five and three are my numbers.)
+    float hits = 5.0f;
+    float airHurt = 3.0f;
     // Falling on foot (main.cpp, takeFall). A landing at up to fallSafe
     // (world units a frame) costs nothing: on the home world that is a fall
     // of about 125 units, four times the walker's height (a jump lands at
-    // 3). Past it, a piece of the suit meter that grows fast with the speed.
+    // 3). Past it, hits, more of them fast as the speed grows (fallHits).
     // fallHurt scales that piece (0 = no fall damage).
     float fallSafe = 5.0f;
     float fallHurt = 1.0f;

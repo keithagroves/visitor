@@ -325,6 +325,25 @@
                   background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.09);
                   font-size: 12.5px; line-height: 1.4; color: rgba(232, 238, 245, 0.86); }
         .tp-say .alien { color: #ffd66e; font-style: italic; margin-right: 7px; }
+        /* The first time at a post the trader talks you through it, in this
+           bubble: a page at a time, the tab they are on lit, the rest dimmed. */
+        .tp-say.intro { display: block; font-size: 13.5px; line-height: 1.45; padding: 10px 14px 9px; color: #f1f6fb;
+                        border-color: rgba(255, 214, 110, 0.45); background: rgba(255, 214, 110, 0.07); }
+        .ti-foot { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
+        .ti-dots { display: flex; gap: 4px; margin-right: auto; }
+        .ti-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
+        .ti-dots i.on { background: #ffd66e; }
+        .ti-skip { border: 0; background: none; cursor: pointer; font: 600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                   color: rgba(159, 179, 200, 0.85); }
+        .ti-skip:hover { color: #fff; }
+        #trade.touring .tp-body, #trade.touring .tp-foot { opacity: 0.45; }
+        .tp-tab.tour { color: #ffd66e; border-bottom-color: #ffd66e; animation: tp-tour 1.1s ease-in-out infinite alternate; }
+        @keyframes tp-tour { from { text-shadow: none; } to { text-shadow: 0 0 10px rgba(255, 214, 110, 0.8); } }
+        /* "Show me where": the trader marks the way to what you are short of. */
+        .gd-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; }
+        .gd-ways > span { font-size: 11px; color: rgba(159, 179, 200, 0.85); margin-right: 2px; }
+        .trade-btn.way { padding: 3px 8px; font-size: 11px; }
+        .trade-btn.way.on { background: rgba(120, 255, 220, 0.28); border-color: #8fffe0; color: #fff; }
         .tp-purse { flex: none; align-self: flex-start; text-align: right; }
         .tp-purse .cr { font-size: 20px; }
         .tp-caps { margin-top: 5px; font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; line-height: 1.55;
@@ -332,7 +351,7 @@
         .tp-caps b { font-weight: 600; color: #e8eef5; }
         .tp-caps .full b { color: #ff9a84; }
         .tp-caps .off { opacity: 0.55; }
-        /* The two tabs. */
+        /* The three tabs. */
         .tp-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 20px; border-bottom: 1px solid rgba(255, 255, 255, 0.10); }
         .tp-tab { display: flex; align-items: center; gap: 8px; padding: 9px 15px 10px; margin-bottom: -1px;
                   border: 0; border-bottom: 2px solid transparent; background: none; cursor: pointer;
@@ -350,7 +369,7 @@
         .tp-pane.on { display: block; }
         .tp-foot { padding: 9px 20px 13px; font-size: 11.5px; color: rgba(143, 255, 224, 0.85); }
         .tp-foot.far { color: #ffcf9a; }
-        /* Sell and buy: two rows abreast. */
+        /* Sell, and Buy: two rows abreast. */
         .trade-h { display: flex; align-items: center; gap: 9px; min-height: 26px; margin: 0 0 6px;
                    font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #9fb3c8; }
         .trade-h.gap { margin-top: 14px; }
@@ -448,9 +467,36 @@
         .charm-rule { width: 1px; align-self: stretch; margin: 2px 5px 16px; background: rgba(255, 255, 255, 0.12); }
         .charm-why { align-self: center; max-width: 170px; font-size: 11px; line-height: 1.35; text-align: right; color: #ffb3a3; }
         #inv-packup { margin-left: auto; align-self: center; }
-        #inventory { max-height: calc(100vh - 32px); overflow-y: auto; }
+        /* The inventory: tabs (the trading post's), then the open tab's grid
+           on the left and what is picked on the right. The body is one size
+           whatever is in it: a tab with more than fits scrolls. */
+        #inventory { width: min(800px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0;
+                     display: flex; flex-direction: column; overflow: hidden; }
+        .inv-tabs { padding-top: 8px; }
+        .tp-tabs.inv-tabs .cr { margin-left: auto; align-self: center; font-size: 14px; }
+        .tp-tabs.inv-tabs .inv-hint { margin-left: 14px; }
+        .tab-n { font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0;
+                 color: rgba(159, 179, 200, 0.85); }
+        .tab-n.full { color: #ff9a84; }
+        .tab-n:empty { display: none; }
+        .inv-body { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 18px; padding: 14px 20px 18px;
+                    height: min(420px, calc(100vh - 110px)); min-height: 0; }
+        .inv-main { min-height: 0; overflow-y: auto; padding-right: 2px; }
+        .inv-pane { display: none; }
+        .inv-pane.on { display: block; }
+        .inv-head .inv-hint { margin-left: 4px; }
+        .inv-head .inv-title, .inv-head .inv-sub { white-space: nowrap; }
+        /* (The stones' line: what to do with them goes under the count.) */
+        #inv-charm-head { flex-wrap: wrap; row-gap: 3px; }
+        #inv-charm-head .inv-hint { flex-basis: 100%; margin-left: 0; }
+        #inv-pane-store .inv-head { align-items: center; }
         .inv-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-        #inv-detail-act { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+        #inv-detail-act { margin-top: auto; padding-top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+        #inv-detail-act .charm-why { flex-basis: 100%; max-width: none; text-align: left; }
+        @media (max-width: 640px) {
+            .inv-body { grid-template-columns: 1fr; height: auto; }
+            .inv-main { max-height: 46vh; }
+        }
         .trade-recipe { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
         .trade-recipe .mat { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 3px; border-radius: 5px;
                              font-size: 11px; color: #ffb3a3; background: rgba(255, 110, 80, 0.10); border: 1px solid rgba(255, 110, 80, 0.25); }
@@ -494,6 +540,18 @@
         #hud .gauge.mini { display: inline-block; width: 80px; height: 6px; margin: 0; vertical-align: middle; }
         #hud .gauge.mini .gauge-fill { display: block; background: #f58f33; }
         #hud-suit-label.warn #hud-suit { color: #ff7a6c; animation: blink 0.8s steps(2) infinite; }
+        /* Health: a pip a hit. A lost one goes hollow (with a red flash as it
+           goes); one coming back swells in. */
+        #hud-hits-row { margin: 1px 0 5px; }
+        #hud-hits { display: inline-flex; gap: 4px; align-items: center; }
+        #hud-hits i { display: block; width: 13px; height: 15px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+                      background: #ff6b7a; transition: background 0.2s, transform 0.2s; }
+        #hud-hits i.gone { background: rgba(255, 255, 255, 0.16); }
+        #hud-hits i.lost { animation: hitLost 0.5s ease-out; }
+        #hud-hits i.back { animation: hitBack 0.35s ease-out; }
+        #hud-hits.last i:not(.gone) { animation: blink 0.8s steps(2) infinite; }
+        @keyframes hitLost { 0% { background: #fff; transform: scale(1.5); } 100% { transform: scale(1); } }
+        @keyframes hitBack { 0% { transform: scale(0.3); } 70% { transform: scale(1.25); } 100% { transform: scale(1); } }
         @keyframes blink { 50% { opacity: 0.35; } }
         /* The HUD keeps quiet: only the suit (on foot) and the fuel (aboard)
            always show. A .peek row comes up (.up) when it changes or matters
@@ -506,6 +564,23 @@
         /* The goal says itself, then sits back to one dim line. */
         #hud-obj .label { max-height: 2em; overflow: hidden; transition: max-height 0.4s ease, opacity 0.4s ease; }
         #hud-obj-text { transition: opacity 0.4s ease; }
+        /* A step's clip (assets/tutorial): how it is done, looping, under the words. */
+        #hud-obj-clip { display: none; width: 100%; margin-top: 8px; border-radius: 7px; aspect-ratio: 16 / 9; object-fit: cover;
+                        background: #0b111c; border: 1px solid rgba(143, 255, 224, 0.30); }
+        body.touch #hud-obj-clip { display: none !important; }
+        /* The waypoint (C++ wayHud): a tag over the mark, or at the edge of the
+           screen the mark is past, with an arrow pointing to it. */
+        #way { position: fixed; z-index: 41; display: none; align-items: center; gap: 6px; transform: translate(-50%, -50%);
+               padding: 3px 9px; border-radius: 11px; background: rgba(3, 18, 16, 0.72); border: 1px solid rgba(143, 255, 224, 0.55);
+               color: #dffcf4; white-space: nowrap; pointer-events: none; user-select: none;
+               font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+        #way .way-arrow { display: none; color: #8fffe0; font-size: 12px; line-height: 1; }
+        #way.edge .way-arrow { display: inline-block; }
+        #way .way-far { color: #8fffe0; font-weight: 700; }
+        #way-x { pointer-events: auto; cursor: pointer; margin: 0 -4px 0 2px; padding: 0 3px; border: 0; background: none;
+                 color: rgba(223, 252, 244, 0.7); font: 700 13px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        #way-x:hover { color: #fff; }
+        body.maps-open #way, body.regrowing #way { display: none !important; }
         #hud-obj.quiet { margin-bottom: 6px; padding-bottom: 5px; }
         #hud-obj.quiet .label { max-height: 0; opacity: 0; }
         #hud-obj.quiet #hud-obj-text { opacity: 0.7; font-size: 11.5px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -516,6 +591,22 @@
         #home-edge.left { left: 10px; }
         #home-edge.right { right: 10px; }
         #home-edge b { color: #8fffe0; }
+        /* What you lost where you died, the same way, a little lower. */
+        #lost-edge { position: fixed; top: calc(50% + 30px); transform: translateY(-50%); z-index: 40; display: none; pointer-events: none; user-select: none;
+                     padding: 3px 9px; border-radius: 10px; background: rgba(0, 0, 0, 0.45); color: #ffe2b8; white-space: nowrap;
+                     font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; }
+        #lost-edge.left { left: 10px; }
+        #lost-edge.right { right: 10px; }
+        #lost-edge b { color: #ffc46b; }
+        /* The ship growing you again: a bar filling under the middle of the screen. */
+        #regrow { position: fixed; left: 50%; top: calc(50% - 150px); transform: translateX(-50%); z-index: 45; display: none; pointer-events: none;
+                  user-select: none; text-align: center; color: #d8fff4; font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px;
+                  letter-spacing: 0.12em; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+        #regrow .bar { width: 220px; height: 6px; margin: 6px auto 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.5);
+                       border: 1px solid rgba(143, 255, 224, 0.45); overflow: hidden; }
+        #regrow .fill { height: 100%; width: 0; background: linear-gradient(90deg, #4fe3c1, #b9fff0); }
+        #regrow .code { opacity: 0.6; font-size: 10px; letter-spacing: 0.2em; }
+        body.regrowing #message { display: none !important; }
 
         /* ---- The item bar (on foot): the hand tools 1 / 2 / 3, then the quick things (flares, the scanner) ---- */
         #toolbar {
@@ -578,6 +669,24 @@
 
         /* ---- The galaxy map (J): every star in reach of the drive, and where
            you have been. Drawn on its own canvas over the game. ---- */
+        /* ---- The world map (M on a world): the ground you have seen, all round and close up ---- */
+        #worldmap { position: fixed; inset: 0; z-index: 88; display: none; background: rgba(4, 6, 12, 0.97); touch-action: none;
+                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e8eef5; user-select: none; }
+        #worldmap.open { display: block; }
+        #wm-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+        .wm-head { position: absolute; top: 14px; left: 16px; right: 62px; display: flex; align-items: flex-start; gap: 10px; pointer-events: none; z-index: 2; }
+        .wm-title { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; color: #8fffe0; }
+        .wm-sub { margin-top: 3px; font-size: 13px; color: #cfe3f5; }
+        .wm-stats { margin-top: 3px; font-size: 11.5px; color: rgba(159, 179, 200, 0.9); font-family: 'SFMono-Regular', Menlo, Consolas, monospace; }
+        .wm-head button { pointer-events: auto; font: inherit; font-size: 12px; font-weight: 600; height: 34px; padding: 0 12px;
+                          border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(9, 13, 21, 0.6); color: #cfe3f5; cursor: pointer; }
+        .wm-head button:hover { border-color: #8fffe0; color: #fff; }
+        .wm-head button .k { margin-left: 5px; font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; color: rgba(159, 179, 200, 0.8); }
+        body.touch .wm-head button .k { display: none; }
+        #wm-here { margin-left: auto; }
+        .wm-keys { position: absolute; left: 16px; bottom: 12px; font-size: 11px; color: rgba(159, 179, 200, 0.7); pointer-events: none; }
+        .wm-keys b { color: #cfe3f5; font-weight: 600; }
+        body.touch .wm-keys { display: none; }
         #galaxy { position: fixed; inset: 0; z-index: 90; display: none; background: #04060c; touch-action: none;
                   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e8eef5; user-select: none; }
         #galaxy.open { display: block; }
@@ -588,7 +697,7 @@
         #galaxy::after { bottom: 0; height: 54px; background: linear-gradient(rgba(4, 6, 12, 0), rgba(4, 6, 12, 0.7)); }
         .gx-head, .gx-card, .gx-keys, #gx-mini { z-index: 2; }
         #gx-canvas.drag { cursor: grabbing; }
-        .gx-head { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: flex-start; gap: 14px; pointer-events: none; }
+        .gx-head { position: absolute; top: 14px; left: 16px; right: 62px; display: flex; align-items: flex-start; gap: 14px; pointer-events: none; }
         .gx-title { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; color: #8fffe0; }
         .gx-sub { margin-top: 3px; font-size: 13px; color: #cfe3f5; }
         .gx-stats { margin-top: 3px; font-size: 11.5px; color: rgba(159, 179, 200, 0.85); font-family: 'SFMono-Regular', Menlo, Consolas, monospace; }
@@ -598,8 +707,7 @@
         body.touch #gx-whole .k { display: none; }
         #gx-mini { position: absolute; top: 60px; right: 16px; width: 136px; height: 136px; display: none; cursor: pointer;
                    border-radius: 10px; border: 1px solid rgba(140, 200, 255, 0.22); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
-        #gx-close { pointer-events: auto; font: inherit; font-size: 20px; line-height: 1; width: 34px; height: 34px;
-                    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(9, 13, 21, 0.6); color: #e8eef5; cursor: pointer; }
+        /* (Closed from the map tabs' own button.) */
         .gx-card { position: absolute; right: 16px; bottom: 16px; width: min(320px, calc(100vw - 32px)); padding: 14px 16px 14px;
                    background: rgba(9, 13, 21, 0.9); border: 1px solid rgba(140, 200, 255, 0.20); border-radius: 12px;
                    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45); display: none; }
@@ -731,17 +839,31 @@
             pointer-events: none; user-select: none; opacity: 0; transition: opacity 0.18s ease;
         }
         #prompt.show { opacity: 1; }
-        /* The galaxy map is a step out from the system map: a pill at the top of the chart (a phone has it in its top row). */
-        #map-galaxy { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 58; height: 32px; padding: 0 13px;
-                      border-radius: 16px; border: 1px solid rgba(140, 200, 255, 0.30); background: rgba(9, 13, 21, 0.72); color: #dcecff; cursor: pointer;
-                      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12.5px; font-weight: 600; }
-        #map-galaxy:hover { border-color: #8fffe0; color: #fff; }
-        #map-galaxy .k { margin-left: 6px; font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; color: rgba(159, 179, 200, 0.85); }
-        body.nav:not(.touch) #map-galaxy { display: block; }
+        /* The maps: one menu, three tabs (the user, 2026-12-04: "There's three
+           views and the could all be tabs on the same menu"). The tabs and the
+           close button sit over whichever is up: the world and the galaxy are
+           the page's own overlays, the system is the game's camera. */
+        #maptabs { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 96;
+                   padding: 3px; gap: 2px; border-radius: 11px; background: rgba(9, 13, 21, 0.86); border: 1px solid rgba(140, 200, 255, 0.24);
+                   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        #maptabs.open { display: flex; }
+        #maptabs button { font: inherit; font-size: 12.5px; font-weight: 600; height: 30px; padding: 0 14px; border: 0; border-radius: 8px;
+                          background: transparent; color: #a9bdd2; cursor: pointer; white-space: nowrap; }
+        #maptabs button:hover:not(:disabled) { color: #fff; background: rgba(140, 200, 255, 0.10); }
+        #maptabs button.on, #maptabs button.on:hover { background: #8fffe0; color: #06241f; }
+        #maptabs button:disabled { color: rgba(169, 189, 210, 0.35); cursor: default; }
+        #maptabs .k { margin-left: 6px; font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 10.5px; opacity: 0.7; }
+        body.touch #maptabs .k { display: none; }
+        #map-close { display: none; position: fixed; top: 14px; right: 16px; z-index: 96; width: 36px; height: 36px; padding: 0;
+                     border-radius: 10px; border: 1px solid rgba(140, 200, 255, 0.30); background: rgba(9, 13, 21, 0.86); color: #dcecff;
+                     font-size: 21px; line-height: 1; cursor: pointer; }
+        #map-close:hover { border-color: #8fffe0; color: #fff; }
+        #map-close.open { display: block; }
+        /* (The system map is the game behind the tabs: the HUD keeps clear of them.) */
+        body.maps-open #message { top: auto; bottom: 46px; }
         #prompt .key { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 5px; background: #8fffe0; color: #06241f;
                        display: inline-flex; align-items: center; justify-content: center;
                        font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 12px; font-weight: 800; }
-        #inv-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
         .inv-slot {
             position: relative;
             aspect-ratio: 1 / 1;
@@ -762,15 +884,20 @@
             font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 12px; font-weight: 600; color: #fff;
         }
         #inv-detail {
-            display: flex; gap: 14px; align-items: center;
-            margin-top: 14px; padding-top: 13px; border-top: 1px solid rgba(255, 255, 255, 0.10);
-            min-height: 66px;
+            display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+            padding: 14px 15px; border-radius: 10px;
+            background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.09);
         }
-        #inv-detail-icon { width: 52px; height: 52px; flex: none; }
+        #inv-detail-icon { width: 64px; height: 64px; flex: none; margin-bottom: 8px; }
+        #inv-detail-icon:empty { display: none; }
         #inv-detail-icon svg { width: 100%; height: 100%; }
         #inv-detail-name { font-size: 15px; font-weight: 700; }
         #inv-detail-kind { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8fffe0; margin: 1px 0 3px; }
-        #inv-detail-desc { font-size: 12.5px; line-height: 1.4; color: rgba(232, 238, 245, 0.78); }
+        #inv-detail-desc { font-size: 12.5px; line-height: 1.4; color: rgba(232, 238, 245, 0.78);
+                           flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+        /* (Only the words scroll, in a short window: the buttons stay in sight.) */
+        #inv-detail-act { flex: none; }
+        body.touch #inv-detail-icon { width: 44px; height: 44px; margin-bottom: 4px; }
 
         /* ---- Pickup feed: what you just collected ---- */
         #pickups {
@@ -1056,7 +1183,8 @@
          only show in their mode; the rest always do. Rows marked peek show
          only when they change or matter (window.hudPeek). -->
     <div id="hud" data-mode="fly">
-        <div id="hud-obj" style="display:none"><div class="label">NEXT</div><div id="hud-obj-text"></div></div>
+        <div id="hud-obj" style="display:none"><div class="label">NEXT</div><div id="hud-obj-text"></div>
+            <video id="hud-obj-clip" muted loop playsinline preload="auto" aria-hidden="true"></video></div>
         <!-- A meter that carbon can top up is a button (.can): pressing it
              holds F, which pours fuel aboard and breathes on foot. -->
         <div class="in-ship meter" id="hud-fuel-box">
@@ -1068,9 +1196,10 @@
         <div class="row in-flight peek" id="hud-vel-row"><span class="label">Velocity</span><span id="hud-vel">0.0</span></div>
         <div class="row in-flight" id="hud-warp-row" style="display:none"><span class="label">Warp (T)</span><span id="hud-warp"></span></div>
         <div id="hud-foot" class="on-foot" style="display:none">
+            <div class="row" id="hud-hits-row"><span class="label">HEALTH</span><span id="hud-hits"></span></div>
             <div class="meter" id="hud-suit-box">
-                <div class="row" id="hud-suit-label"><span class="label">SUIT</span><span id="hud-suit"></span></div>
-                <div class="meter-line"><div class="gauge"><div id="hud-suit-fill" class="gauge-fill"></div></div><span class="meter-add"><b>F</b>Breathe</span></div>
+                <div class="row" id="hud-suit-label"><span class="label">AIR</span><span id="hud-suit"></span></div>
+                <div class="meter-line"><div class="gauge"><div id="hud-suit-fill" class="gauge-fill"></div></div><span class="meter-add"><b>F</b>Air</span></div>
             </div>
             <div class="row peek" id="hud-jet-row"><span class="label">Jetpack</span><span class="gauge mini"><span id="hud-jet-fill" class="gauge-fill"></span></span></div>
             <div class="row peek" id="hud-pack-row"><span class="label">Pack</span><span id="hud-pack">0/40</span></div>
@@ -1087,10 +1216,13 @@
         <div class="row in-ship peek" id="hud-charted-row"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row peek" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
         <div class="row peek" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> breathe</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
+        <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> air</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
     </div>
 
     <div id="home-edge"></div>
+    <div id="lost-edge"></div>
+    <div id="way"><span class="way-arrow">&#10148;</span><span class="way-text"></span><span class="way-far"></span><button id="way-x" type="button" title="Take the mark away">&times;</button></div>
+    <div id="regrow"><div>REGENERATING FROM YOUR GENETIC CODE</div><div class="bar"><div class="fill" id="regrow-fill"></div></div><div class="code" id="regrow-code"></div></div>
     <div id="nav-labels"></div>
     <div id="peer-labels"></div>
     <div id="chat">
@@ -1099,50 +1231,65 @@
                placeholder="Transmit to everyone on the server (Enter sends, Esc closes)">
     </div>
 
-    <!-- Inventory: Tab / I opens it. Filled from C++ via window.setInventory. -->
+    <!-- Inventory: Tab / I opens it. Filled from C++ via window.setInventory.
+         A tab for each place things are kept (the suit, the ship's hold, the
+         module you are in), and what is picked, spelled out in a column of its
+         own on the right, so a long description never changes the panel's size. -->
     <div id="inventory" role="dialog" aria-label="Inventory">
-        <div class="inv-head">
-            <span class="inv-title">EXOSUIT</span>
-            <span class="inv-sub">Pack <span id="inv-pack-n"></span></span>
+        <div class="tp-tabs inv-tabs" role="tablist">
+            <button class="tp-tab" type="button" role="tab" data-tab="pack">Suit<span class="tab-n" id="inv-pack-n"></span></button>
+            <button class="tp-tab" type="button" role="tab" data-tab="hold">Ship<span class="tab-n" id="inv-hold-n"></span></button>
+            <button class="tp-tab" type="button" role="tab" data-tab="store" id="inv-tab-store" style="display:none">Module<span class="tab-n" id="inv-store-n"></span></button>
             <span class="cr" id="inv-credits"></span>
             <span class="inv-hint">Tab to close</span>
         </div>
-        <div id="inv-grid"></div>
-        <!-- Galaxy stones (the code says charms): found in the caves' chests, two set in your suit at a time (window.setCharms). There once you have one. -->
-        <div class="inv-head second" id="inv-charm-head" style="display:none">
-            <span class="inv-title">GALAXY STONES</span>
-            <span class="inv-sub" id="inv-charm-n"></span>
-            <span class="inv-hint" id="inv-charm-note"></span>
-        </div>
-        <div id="inv-charms" style="display:none"></div>
-        <div class="inv-head second" id="inv-hold-head">
-            <span class="inv-title">SHIP</span>
-            <span class="inv-sub">Hold <span id="inv-hold-n"></span></span>
-            <span class="inv-hint" id="inv-hold-note"></span>
-        </div>
-        <div id="inv-hold" class="inv-grid"></div>
-        <!-- What you keep in your rooms on this world: opened from inside one of them. -->
-        <div class="inv-head second" id="inv-store-head" style="display:none">
-            <span class="inv-title">MODULE STORE</span>
-            <span class="inv-sub"><span id="inv-store-n"></span></span>
-            <span class="inv-hint" id="inv-store-note"></span>
-            <button class="trade-btn" id="inv-packup" type="button">Pack up this module</button>
-        </div>
-        <div id="inv-store" class="inv-grid" style="display:none"></div>
-        <div id="inv-detail">
-            <div id="inv-detail-icon"></div>
-            <div class="inv-detail-text">
+        <div class="inv-body">
+            <div class="inv-main" id="inv-main">
+                <div class="inv-pane" id="inv-pane-pack">
+                    <div class="inv-head">
+                        <span class="inv-title">PACK</span>
+                        <span class="inv-hint">what your suit carries</span>
+                    </div>
+                    <div id="inv-grid" class="inv-grid"></div>
+                    <!-- Galaxy stones (the code says charms): found in the caves' chests, two set in your suit at a time (window.setCharms). There once you have one. -->
+                    <div class="inv-head second" id="inv-charm-head" style="display:none">
+                        <span class="inv-title">GALAXY STONES</span>
+                        <span class="inv-sub" id="inv-charm-n"></span>
+                        <span class="inv-hint" id="inv-charm-note"></span>
+                    </div>
+                    <div id="inv-charms" style="display:none"></div>
+                </div>
+                <div class="inv-pane" id="inv-pane-hold">
+                    <div class="inv-head">
+                        <span class="inv-title">HOLD</span>
+                        <span class="inv-sub" id="inv-hold-cows"></span>
+                        <span class="inv-hint" id="inv-hold-note"></span>
+                    </div>
+                    <div id="inv-hold" class="inv-grid"></div>
+                </div>
+                <!-- What you keep in your modules on this world: opened from inside one of them. -->
+                <div class="inv-pane" id="inv-pane-store">
+                    <div class="inv-head">
+                        <span class="inv-title">MODULE STORE</span>
+                        <span class="inv-hint" id="inv-store-note"></span>
+                        <button class="trade-btn" id="inv-packup" type="button">Pack up this module</button>
+                    </div>
+                    <div id="inv-store" class="inv-grid"></div>
+                </div>
+            </div>
+            <div id="inv-detail">
+                <div id="inv-detail-icon"></div>
                 <div id="inv-detail-name">Nothing selected</div>
                 <div id="inv-detail-kind"></div>
                 <div id="inv-detail-desc">Point at something you have.</div>
+                <div id="inv-detail-act"></div>
             </div>
-            <div id="inv-detail-act"></div>
         </div>
     </div>
     <!-- Trading post: E beside a trader opens it. Filled from C++ via window.showTrade. -->
     <!-- The trader up top (a portrait of the one behind the stall, what they
-         say, your money and room), then two tabs: what changes hands for
-         credits, and the equipment they build. -->
+         say, your money and room), then three tabs: what you sell them,
+         what they sell you, and the equipment they build. -->
     <div id="trade" role="dialog" aria-label="Trading post">
         <div class="tp-head">
             <div class="tp-face" id="trade-face"></div>
@@ -1156,16 +1303,19 @@
             </div>
         </div>
         <div class="tp-tabs" role="tablist">
-            <button class="tp-tab" type="button" role="tab" data-tab="goods">Sell &amp; buy</button>
+            <button class="tp-tab" type="button" role="tab" data-tab="sell">Sell</button>
+            <button class="tp-tab" type="button" role="tab" data-tab="buy">Buy</button>
             <button class="tp-tab" type="button" role="tab" data-tab="gear">Equipment<span class="tp-badge" id="trade-ready"></span></button>
             <span class="inv-hint">E to leave</span>
         </div>
         <div class="tp-body">
-            <div class="tp-pane" id="trade-pane-goods">
+            <div class="tp-pane" id="trade-pane-sell">
                 <div class="trade-h"><span>You sell</span><span id="trade-sell-note"></span>
                     <button class="trade-btn" id="trade-sell-all" type="button"></button></div>
                 <div class="trade-list" id="trade-sell"></div>
-                <div class="trade-h gap"><span id="trade-goods-h">They sell</span><span id="trade-goods-note"></span></div>
+            </div>
+            <div class="tp-pane" id="trade-pane-buy">
+                <div class="trade-h"><span id="trade-goods-h">They sell</span><span id="trade-goods-note"></span></div>
                 <div class="trade-list" id="trade-goods"></div>
             </div>
             <div class="tp-pane" id="trade-pane-gear">
@@ -1177,14 +1327,32 @@
         <div class="tp-foot" id="trade-holdnote"></div>
     </div>
     <div id="prompt"><span class="key">E</span><span id="prompt-text"></span></div>
-    <!-- On the system map (body.nav): the way out to the galaxy map. -->
-    <button id="map-galaxy" type="button">Galaxy map <span class="k">J</span></button>
+    <!-- The maps' tabs and their close button (window.maps). -->
+    <div id="maptabs" role="tablist" aria-label="Maps">
+        <button type="button" data-tab="world" role="tab" title="The world you are on or over">World<span class="k">1</span></button>
+        <button type="button" data-tab="system" role="tab" title="This star's worlds">System<span class="k">2</span></button>
+        <button type="button" data-tab="galaxy" role="tab" title="The stars, and the jump">Galaxy<span class="k">3</span></button>
+    </div>
+    <button id="map-close" type="button" aria-label="Close the map" title="Close (M or Esc)">&times;</button>
     <!-- The item bar, on foot (window.updateBar fills it; a press on a slot uses it). -->
     <div id="toolbar" role="toolbar" aria-label="Item bar"></div>
     <div id="notice"></div>
     <div id="jumpfx"></div>
 
     <!-- The galaxy map (J). Drawn by window.galaxy, below. -->
+    <!-- The world map (M on a world): see window.worldMap. -->
+    <div id="worldmap" role="dialog" aria-label="World map">
+        <canvas id="wm-canvas"></canvas>
+        <div class="wm-head">
+            <div>
+                <div class="wm-title">WORLD MAP</div>
+                <div class="wm-sub" id="wm-sub"></div>
+                <div class="wm-stats" id="wm-stats"></div>
+            </div>
+            <button id="wm-here" type="button">Back to you <span class="k">H</span></button>
+        </div>
+        <div class="wm-keys"><b>Click</b> the world to look closer there &nbsp; <b>H</b> back to you &nbsp; <b>1 2 3</b> world / system / galaxy &nbsp; <b>M</b> / <b>Esc</b> close</div>
+    </div>
     <div id="galaxy" role="dialog" aria-label="Galaxy map">
         <canvas id="gx-canvas"></canvas>
         <div class="gx-head">
@@ -1194,7 +1362,6 @@
                 <div class="gx-stats" id="gx-stats"></div>
             </div>
             <button id="gx-whole" type="button">Whole galaxy <span class="k">G</span></button>
-            <button id="gx-close" type="button" aria-label="Close">&times;</button>
         </div>
         <canvas id="gx-mini" aria-label="The whole galaxy"></canvas>
         <div class="gx-card" id="gx-card">
@@ -1205,7 +1372,7 @@
             <button id="gx-jump" type="button">Jump</button>
             <div class="gx-why" id="gx-why"></div>
         </div>
-        <div class="gx-keys"><b>Drag</b> pan &nbsp; <b>Wheel</b> zoom &nbsp; <b>Click</b> a star &nbsp; <b>G</b> whole galaxy &nbsp; <b>H</b> back here &nbsp; <b>J</b> / <b>Esc</b> close</div>
+        <div class="gx-keys"><b>Drag</b> pan &nbsp; <b>Wheel</b> zoom &nbsp; <b>Click</b> a star &nbsp; <b>G</b> whole galaxy &nbsp; <b>H</b> back here &nbsp; <b>1 2 3</b> world / system / galaxy &nbsp; <b>M</b> / <b>Esc</b> close</div>
     </div>
 
     <!-- Naming a world you have charted (N). -->
@@ -1240,10 +1407,9 @@
         <button id="t-space" class="t-ship" data-key="32">Beam<span class="k">Space</span></button>
         <!-- Use: only there when it would do something, and it says what (the touch script's sync). -->
         <button id="t-e" data-key="69" style="display:none"><span id="t-e-verb">Use</span><span class="k" id="t-e-who"></span></button>
-        <!-- (The galaxy map is a step out from the system map: its pill shows while the chart is up.) -->
+        <!-- (The galaxy and the system map are tabs of the map, M: see #maptabs.) -->
         <div id="t-row">
             <button class="t-fly" data-key="84">Warp<span class="k">T</span></button>
-            <button class="t-nav" data-key="74">Galaxy<span class="k">J</span></button>
             <button data-key="77">Map<span class="k">M</span></button>
             <button data-act="bag">Bag<span class="k">Tab</span></button>
         </div>
@@ -1262,12 +1428,12 @@
             <div class="title-note" id="title-note"></div>
             <div class="title-keys">
                 <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; hold F to make fuel from carbon &middot; M map &middot; T warp (in open space) &middot; Enter transmit</div>
-                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) collector / drill beam / blade &middot; 4 flare &middot; 5 scan &middot; F breathe carbon &middot; E trade / board &middot; Tab inventory</div>
+                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) collector / drill beam / blade &middot; 4 flare &middot; 5 scan &middot; F air from carbon &middot; E trade / board &middot; Tab inventory</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
             <div class="title-keys touch-keys">
                 <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out &middot; hold the <b>FUEL</b> gauge to make fuel from carbon</div>
-                <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; the bar at the bottom picks the tool, throws a flare, scans &middot; at a stall or the ship a button comes up by your right thumb: <b>Trade</b>, <b>Board</b> &middot; press the <b>SUIT</b> bar to breathe carbon &middot; pinch to zoom</div>
+                <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; the bar at the bottom picks the tool, throws a flare, scans &middot; at a stall or the ship a button comes up by your right thumb: <b>Trade</b>, <b>Board</b> &middot; press the <b>AIR</b> bar to make air from carbon &middot; pinch to zoom</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
         </div>
@@ -1373,7 +1539,7 @@
             var DEFAULTS = {
                 // thrust 0.15 = the original game's tuning: thrust-to-weight
                 // ~1.25 at the home surface, enough to climb out to space.
-                thrust: 0.15, maxFuel: 160, fuelBurn: 0.05, refuelRate: 0, startFuel: 20, fuelPerCarbon: 8,
+                thrust: 0.15, maxFuel: 160, fuelBurn: 0.05, refuelRate: 0, startFuel: 20, blowSpeed: 9, fuelPerCarbon: 8,
                 beamRange: 300, beamWidth: 20,
                 planetDensity: 0.025, atmosphereScale: 0.4, atmosphereDrag: 0.015,
                 atmRayleighH: 1.5, atmRimH: 7.5, atmMieH: 2.0, atmSunIntensity: 44.0, atmExtinction: 4.5,
@@ -1381,7 +1547,7 @@
                 nightDarkness: 0.16, nightSoftness: 0.30,
                 cameraGroundZoom: 1.8, cameraFraming: 0.4, cameraHorizon: 0.14, cameraSpeedLook: 2.2,
                 walkSpeed: 2.4, jumpSpeed: 3.0, jetpackThrust: 0.115, slideGrip: 0.99,
-                crawlers: 1.0, bats: 1.0, bite: 0.12, fallSafe: 5.0, fallHurt: 1.0, plume: 1.0, flameBlue: 0, caveDark: 1.0, nightDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
+                crawlers: 1.0, bats: 1.0, biteHits: 1, hits: 5, airHurt: 3, fallSafe: 5.0, fallHurt: 1.0, plume: 1.0, flameBlue: 0, caveDark: 1.0, nightDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
                 horizonHaze: 0.7, foreground: 1.0, vignette: 0.35, motes: 0, frontVeil: 0.45,
                 holeFloor: 0.34, holeDepth: 150, oreRichness: 1.0, oreBurn: 3.0,
                 waterLevel: 0, waterTint: 0.42,
@@ -1393,6 +1559,7 @@
                 { key: 'fuelBurn',         label: 'Fuel Burn (per frame)', min: 0.01, max: 0.3,  step: 0.01 },
                 { key: 'refuelRate',       label: 'Refuel While Landed (old free fuel)', min: 0, max: 2.0, step: 0.05 },
                 { key: 'startFuel',        label: 'Fuel at the Start',    min: 0,     max: 400,  step: 5 },
+                { key: 'blowSpeed',        label: 'Ship blows up landing faster than', min: 2, max: 40, step: 0.5 },
                 { key: 'fuelPerCarbon',    label: 'Fuel per Carbon (F)',  min: 1,     max: 40,   step: 1 },
                 { key: 'beamRange',        label: 'Beam Range',           min: 50,    max: 800,  step: 10 },
                 { key: 'beamWidth',        label: 'Beam Width',           min: 5,     max: 200,  step: 1 },
@@ -1421,7 +1588,9 @@
                 { key: 'slideGrip',        label: 'Slide: speed kept per frame (walking 0.85)', min: 0.9, max: 1.0, step: 0.001 },
                 { key: 'crawlers',         label: 'Night crawlers (0 = none, 1 = 2-4 at a time)', min: 0.0, max: 3.0, step: 0.1 },
                 { key: 'bats',             label: 'Cave bats (0 = none, 1 = beside a third of the stalactites)', min: 0.0, max: 3.0, step: 0.1 },
-                { key: 'bite',             label: 'Crawler bite, share of the suit meter (a bat: 2/3)', min: 0.0, max: 0.5, step: 0.01 },
+                { key: 'hits',             label: 'Health: hits when full', min: 1, max: 12, step: 1 },
+                { key: 'biteHits',         label: 'Hits a crawler or bat bite takes (a serpent: one more)', min: 0, max: 5, step: 1 },
+                { key: 'airHurt',          label: 'Out of air: seconds between hits', min: 0.5, max: 15, step: 0.5 },
                 { key: 'fallSafe',         label: 'Fall: hardest landing that does no harm (units/frame; a jump lands at 3)', min: 2.0, max: 12.0, step: 0.1 },
                 { key: 'fallHurt',         label: 'Fall damage (0 = none)', min: 0.0, max: 3.0, step: 0.05 },
                 { key: 'plume',            label: 'Exhaust as a fluid (0 = old flame cone)', min: 0.0, max: 2.0, step: 0.05 },
@@ -1857,7 +2026,7 @@
             // on you.
             var ITEMS = [
                 { name: 'Carbon', kind: 'Organic', icon: 'leaf', color: '#6fb05a',
-                  desc: 'Plant matter, gathered from grass, plants and trees with the collector. It is also air and fuel: on foot, five of it tops the suit up by a quarter (F, or press the SUIT bar); aboard, the ship makes fuel from it (hold F, or the FUEL gauge). Boarding the ship leaves it in your pack.' },
+                  desc: 'Plant matter, gathered from grass, plants and trees with the collector. It is also air and fuel: on foot, the suit makes a quarter of a bar of air from five of it (F, or press the AIR bar); aboard, the ship makes fuel from it (hold F, or the FUEL gauge). Boarding the ship leaves it in your pack.' },
                 { name: 'Ferrite', kind: 'Metal', icon: 'rock', color: '#b9ad9c',
                   desc: 'Common metal-bearing rock. Mined from boulders, and from rust-flecked clumps buried a little way under the ground: dig with the drill beam until it stops at one, then take it out with the collector. (Keep the drill beam on a clump and it burns away instead.)' },
                 { name: 'Lumenite', kind: 'Crystal', icon: 'crystal', color: '#8cd9eb',
@@ -1978,8 +2147,11 @@
             // air). At the ship you can move things either way; anywhere, you
             // can drop what you do not want.
             var inv = { pack: [], hold: [], packMax: 40, holdMax: 150, atShip: false, cows: 0, store: [], storeMax: 0, atRoom: false };
-            var invSel = null;            // { id, where: 'pack' | 'hold' | 'store' }
-            var WHERE = { pack: 0, hold: 1, store: 2, drop: -1 };
+            var invSel = null;            // what is picked: { id, where: 'pack' | 'hold' | 'store' }, or a stone { charm }
+            var invTab = 'pack';          // the open tab: 'pack' (the suit) | 'hold' (the ship) | 'store' (a module)
+            var invHeld = { pack: [], hold: [], store: [] };   // what each tab shows, in order
+            // (Not WHERE: the trading post's table of where materials are found has that name, further down.)
+            var INV_PLACE = { pack: 0, hold: 1, store: 2, drop: -1 };
             var GRID_SLOTS = 12;
             // (How full: the materials. Kit takes no room.)
             function sum(a) { var n = 0; for (var i = 0; i < a.length; i++) if (!(ITEMS[i] && ITEMS[i].kit)) n += a[i] || 0; return n; }
@@ -1990,7 +2162,7 @@
                 setTimeout(function () { Module._inputKey(code, 0); }, 120);
             }
             function moveItem(id, from, to, count) {
-                if (window.Module && Module._invMove) Module._invMove(id, WHERE[from], WHERE[to], count);
+                if (window.Module && Module._invMove) Module._invMove(id, INV_PLACE[from], INV_PLACE[to], count);
             }
             function invButton(label, fn) {
                 var b = document.createElement('button');
@@ -2000,22 +2172,32 @@
                 b.addEventListener('click', function () { fn(); b.blur(); });
                 return b;
             }
+            // The column on the right: what is picked, or what the mouse is
+            // over. A click picks; going over something shows it until the
+            // mouse leaves the grid (so on the way to the buttons the column
+            // goes back to what was picked, not the last tile passed).
+            function showSel(sel) {
+                if (sel && sel.charm !== undefined) showCharm(sel.charm);
+                else showDetail(sel);
+            }
+            function pick(sel) { invSel = sel; showSel(sel); }
+            document.getElementById('inv-main').addEventListener('mouseleave', function () { showSel(invSel); });
             function showDetail(sel) {
-                invSel = sel;
                 var item = sel ? ITEMS[sel.id] : null;
                 var have = sel ? (inv[sel.where][sel.id] || 0) : 0;
                 document.getElementById('inv-detail-icon').innerHTML = item ? iconSvg(item) : '';
-                document.getElementById('inv-detail-name').textContent = item ? item.name + '  × ' + have : 'Nothing selected';
+                document.getElementById('inv-detail-name').textContent = item ? item.name + '  × ' + have : 'Nothing here';
                 document.getElementById('inv-detail-kind').textContent = item ? item.kind + (item.kit ? ' · on the item bar' : sel.where === 'hold' ? ' · in the hold'
                     : sel.where === 'store' ? ' · in your store here' : ' · in the pack') : '';
-                document.getElementById('inv-detail-desc').textContent = item ? item.desc : 'Point at something you have.';
+                document.getElementById('inv-detail-desc').textContent = item ? item.desc
+                    : invTab === 'hold' ? 'The hold is empty.' : invTab === 'store' ? 'Nothing is kept here yet.' : 'Your pack is empty.';
                 var act = document.getElementById('inv-detail-act');
                 act.innerHTML = '';
                 if (item && have > 0 && !item.kit) {
                     if (sel.where === 'pack') {
-                        // (Carbon, out on foot: the same breath F takes.)
+                        // (Carbon, out on foot: the same air F makes.)
                         if (sel.id === 0 && hudMode === 'foot') {
-                            var br = invButton('Breathe 5', function () { tapKey(70); });
+                            var br = invButton('Air from 5', function () { tapKey(70); });
                             br.disabled = have < 5;
                             act.appendChild(br);
                         }
@@ -2051,47 +2233,67 @@
                                          '<div class="count">' + counts[held[s]] + '</div>';
                         (function (id2) {
                             slot.addEventListener('mouseenter', function () { showDetail({ id: id2, where: where }); });
-                            slot.addEventListener('click', function () { showDetail({ id: id2, where: where }); });
+                            slot.addEventListener('click', function () { pick({ id: id2, where: where }); });
                         })(held[s]);
                     }
                     grid.appendChild(slot);
                 }
                 return held;
             }
-            function renderInventory() {
-                // (With a room store to show as well, the hold takes one row unless
-                // it needs more; opened in a room of yours, so does the pack, and
-                // the store comes straight after it: that is what you opened.)
-                var withStore = inv.storeMax > 0 || sum(inv.store) > 0;
-                var ph = fillGrid('inv-grid', 'pack', inv.atRoom ? 6 : 0);
-                var hh = fillGrid('inv-hold', 'hold', withStore ? 6 : 0);
-                var panel = document.getElementById('inventory'), sHead = document.getElementById('inv-store-head'),
-                    sGrid = document.getElementById('inv-store');
-                var before = inv.atRoom ? document.getElementById('inv-hold-head') : document.getElementById('inv-detail');
-                if (sHead.nextElementSibling !== sGrid || sGrid.nextElementSibling !== before) {
-                    panel.insertBefore(sHead, before);
-                    panel.insertBefore(sGrid, before);
+            function showInvTab(tab) {
+                invTab = tab;
+                var tabs = document.querySelectorAll('#inventory .tp-tab');
+                for (var i = 0; i < tabs.length; i++) {
+                    var on = tabs[i].dataset.tab === tab;
+                    tabs[i].classList.toggle('on', on);
+                    tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
                 }
-                document.getElementById('inv-pack-n').textContent = sum(inv.pack) + ' / ' + inv.packMax;
-                document.getElementById('inv-hold-n').textContent = sum(inv.hold) + ' / ' + inv.holdMax +
-                    (inv.cows > 0 ? '  ·  ' + inv.cows + (inv.cows === 1 ? ' cow' : ' cows') : '');
-                document.getElementById('inv-hold-note').textContent = inv.atShip ? 'at the ship: move things either way' : 'reach it at the ship';
-                // This world's store: there once you have a room here (or left things in one).
+                ['pack', 'hold', 'store'].forEach(function (t) {
+                    document.getElementById('inv-pane-' + t).classList.toggle('on', tab === t);
+                });
+            }
+            (function () {
+                var tabs = document.querySelectorAll('#inventory .tp-tab');
+                for (var i = 0; i < tabs.length; i++) (function (t) {
+                    t.addEventListener('click', function () {
+                        showInvTab(t.dataset.tab);
+                        renderInventory();
+                        document.getElementById('inv-main').scrollTop = 0;
+                        t.blur();
+                    });
+                })(tabs[i]);
+            })();
+            function renderInventory() {
+                // This world's store: a tab once you have a module here (or left things in one).
                 var stored = sum(inv.store), hasStore = inv.storeMax > 0 || stored > 0;
-                document.getElementById('inv-store-head').style.display = hasStore ? '' : 'none';
-                document.getElementById('inv-store').style.display = hasStore ? '' : 'none';
+                document.getElementById('inv-tab-store').style.display = hasStore ? '' : 'none';
+                if (!hasStore && invTab === 'store') invTab = 'pack';
+                showInvTab(invTab);
+                invHeld.pack = fillGrid('inv-grid', 'pack', 0);
+                invHeld.hold = fillGrid('inv-hold', 'hold', 18);
+                invHeld.store = hasStore ? fillGrid('inv-store', 'store', 18) : [];
+                var count = function (id, n, max) {
+                    var el = document.getElementById(id);
+                    el.textContent = n + '/' + max;
+                    el.classList.toggle('full', n >= max);
+                };
+                count('inv-pack-n', sum(inv.pack), inv.packMax);
+                count('inv-hold-n', sum(inv.hold), inv.holdMax);
+                document.getElementById('inv-hold-cows').textContent = inv.cows > 0 ? inv.cows + (inv.cows === 1 ? ' cow' : ' cows') : '';
+                document.getElementById('inv-hold-note').textContent = inv.atShip ? 'at the ship: move things either way' : 'reach it at the ship';
                 if (hasStore) {
-                    fillGrid('inv-store', 'store', 6);
-                    document.getElementById('inv-store-n').textContent = stored + ' / ' + inv.storeMax;
+                    count('inv-store-n', stored, inv.storeMax);
                     document.getElementById('inv-store-note').textContent = inv.atRoom ? 'in your module: move things either way'
                         : inv.storeMax > 0 ? 'open it from a module of yours on this world' : 'it waits for your next module on this world';
                     document.getElementById('inv-packup').style.display = inv.atRoom ? '' : 'none';
                 }
-                // (A charm is what is picked: it stays so.)
-                if (invSel && invSel.charm !== undefined) { showCharm(invSel.charm); return; }
-                if (invSel && !(inv[invSel.where][invSel.id] > 0)) invSel = null;
-                if (!invSel) invSel = ph.length ? { id: ph[0], where: 'pack' } : (hh.length ? { id: hh[0], where: 'hold' } : null);
-                showDetail(invSel);
+                // What is picked stays picked while it is still in the open tab
+                // (a stone is in the suit's); else the tab's first thing is.
+                if (invSel && invSel.charm !== undefined) {
+                    if (invTab !== 'pack' || !(charms.own & (1 << invSel.charm))) invSel = null;
+                } else if (invSel && (invSel.where !== invTab || !(inv[invSel.where][invSel.id] > 0))) invSel = null;
+                if (!invSel && invHeld[invTab].length) invSel = { id: invHeld[invTab][0], where: invTab };
+                showSel(invSel);
             }
             // "pack,.. | hold,.. | pack size | hold size | at the ship | cows" from main.cpp.
             window.setInventory = function (packed) {
@@ -2115,6 +2317,13 @@
             window.toggleInventory = function (open) {
                 var el = document.getElementById('inventory');
                 var want = open === undefined ? !el.classList.contains('open') : open;
+                // (It opens on the suit, or on the store when you are in a module of yours.)
+                if (want && !el.classList.contains('open')) {
+                    invTab = inv.atRoom ? 'store' : 'pack';
+                    invSel = null;
+                    renderInventory();
+                    document.getElementById('inv-main').scrollTop = 0;
+                }
                 el.classList.toggle('open', want);
             };
             document.addEventListener('keydown', function (e) {
@@ -2144,7 +2353,7 @@
                 { name: 'Lantern', rarity: 0, icon: 'lantern', color: '#ffd98a',
                   desc: 'Your suit lamp lights the cave round you: far brighter than before, and more than twice as far.' },
                 { name: 'Leech', rarity: 1, icon: 'drop', color: '#ff6b7a',
-                  desc: 'Every crawler, bat or serpent you kill gives a little of your suit back.' },
+                  desc: 'Every third crawler, bat or serpent you kill gives you back a hit.' },
                 { name: 'Spines', rarity: 2, icon: 'spines', color: '#c9a3ff',
                   desc: 'Whatever bites you is cut for it, as if by your blade, and thrown back.' },
                 { name: 'Long edge', rarity: 1, icon: 'edge', color: '#e8f4ff',
@@ -2156,7 +2365,7 @@
                 { name: 'Coolant', rarity: 1, icon: 'frost', color: '#80ffe0',
                   desc: 'The drill beam digs longer before it overheats, and cools twice as fast.' },
                 { name: 'Deep breath', rarity: 0, icon: 'lungs', color: '#9be37a',
-                  desc: 'Carbon gives twice the air: one breath of five fills half the suit bar.' }
+                  desc: 'Carbon gives twice the air: five of it fills half the air bar.' }
             ];
             // A round stone: a dark disc, its colour, and its sign.
             function charmSvg(ch) {
@@ -2207,7 +2416,6 @@
             }
             function showCharm(id) {
                 if (!(charms.own & (1 << id))) { invSel = null; renderInventory(); return; }
-                invSel = { charm: id };
                 var ch = CHARMS[id], worn = charms.on.indexOf(id) >= 0, full = charms.on.indexOf(-1) < 0;
                 document.getElementById('inv-detail-icon').innerHTML = charmSvg(ch);
                 document.getElementById('inv-detail-name').textContent = ch.name;
@@ -2258,7 +2466,7 @@
                         if (CHARMS[id].rarity > 0) el.querySelector('.nm').style.color = RARITY[CHARMS[id].rarity].color;
                         el.dataset.charm = id;
                         el.addEventListener('mouseenter', function () { showCharm(id); });
-                        el.addEventListener('click', function () { showCharm(id); });
+                        el.addEventListener('click', function () { pick({ charm: id }); });
                     }
                     row.appendChild(el);
                 };
@@ -2278,7 +2486,7 @@
                 charms.on = (parts[1] || '').split(',').map(Number);
                 charms.can = parts[2] === '1';
                 renderCharms();
-                if (invSel && invSel.charm !== undefined) showCharm(invSel.charm);
+                renderInventory();
             };
             // Kept beside the save ('visitor:charms'): the charms you have and
             // wear, how many chests you have opened anywhere, and the chests
@@ -2371,7 +2579,7 @@
                 { name: 'Star drive', icon: 'drive', color: '#c9a8ff', group: 'Ship',
                   fx: function (v, l) { return l === 0 ? 'not built' : 'jumps to any star ' + v + ' ly away (J: the galaxy map)'; } },
                 { name: 'Seals', icon: 'seal', color: '#7fd3ff', group: 'Suit',
-                  fx: function (v, l) { return l === 0 ? 'stock suit' : 'the suit lasts ' + v + '× as long'; } },
+                  fx: function (v, l) { return l === 0 ? 'stock suit' : 'your air lasts ' + v + '× as long'; } },
                 { name: 'Pack', icon: 'bag', color: '#e3c48f', group: 'Suit',
                   fx: function (v) { return 'carries ' + v + ' items'; } },
                 { name: 'Jetpack cell', icon: 'pack', color: '#f58f33', group: 'Suit',
@@ -2416,7 +2624,7 @@
                 'Everything has a price. Mine are fair.'
             ];
             var tradeOpen = false;
-            var tradeTab = 'goods';        // 'goods' (sell and buy) | 'gear' (equipment)
+            var tradeTab = 'sell';         // 'sell' | 'buy' | 'gear' (equipment)
             var gearSel = -1;              // the upgrade spelled out under the grid
             // The traders offer more as you get further (main.cpp: shopStage). What
             // has been on the shelf while the panel was open is remembered, so
@@ -2430,6 +2638,78 @@
                 try { localStorage.removeItem('visitor:shopSeen'); } catch (e) {}
             };
             var lastTrade = null;          // what the panel is showing (showTrade's d)
+            var tradeLine = '';            // what the trader says, after the bit in their tongue
+            var introPage = -1;            // the welcome's page, or -1 (C++ F_TALKED: once, at your first post)
+            // The welcome: how trading goes, a page at a time, each on the tab
+            // it is about (the user, 2026-12-05: "When you go to the village let
+            // the villagers talk to you and explain everything on your first time").
+            function introPages(d) {
+                return [
+                    { tab: null, text: 'Welcome, sky-walker! I am ' + d.keeper + ', and this is my stall. You are new, so let me show you how we trade here.' },
+                    { tab: 'sell', text: 'SELL: bring me what you gather, rocks and crystals and what you find in the caves, and I pay you credits. \u25b2 means we want it here; what comes from other worlds fetches more. Keep your carbon: it is your fuel and your air.' },
+                    { tab: 'buy', text: 'BUY: a few goods, flares for the dark under the ground, and when your ship is parked far off, we can have it brought here.' },
+                    { tab: 'gear', text: 'EQUIPMENT: bring me materials and credits and I build you better gear. A drill beam that runs longer, seals for worlds without air, a bigger tank. Pick one to see what it takes.' },
+                    { tab: 'gear', text: 'Not sure where to find something? Pick what you want built and press Show me where: I will mark the way to it for you, into the caves too.' },
+                    { tab: null, text: 'One more thing: we shut at dusk, when the crawlers come out. Your ship keeps you safe at night. Now, what have you brought me?' }
+                ];
+            }
+            function endIntro() {
+                introPage = -1;
+                renderSay();
+                showTab('sell');
+                if (window.Module && Module._tradeIntroDone) Module._tradeIntroDone();
+            }
+            // The speech bubble: the welcome while it lasts, else the trader's line.
+            function renderSay() {
+                var say = document.querySelector('#trade .tp-say'), d = lastTrade;
+                var tabs = document.querySelectorAll('#trade .tp-tab');
+                document.getElementById('trade').classList.toggle('touring', introPage >= 0);
+                if (introPage < 0 || !d) {
+                    say.classList.remove('intro');
+                    say.innerHTML = '<span class="alien" id="trade-alien"></span><span id="trade-line"></span>';
+                    if (d) {
+                        document.getElementById('trade-alien').textContent = '\u201c' + d.say + '\u201d';
+                        document.getElementById('trade-line').textContent = tradeLine;
+                    }
+                    for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('tour');
+                    return;
+                }
+                var pages = introPages(d), pg = pages[Math.min(introPage, pages.length - 1)], last = introPage >= pages.length - 1;
+                say.classList.add('intro');
+                say.innerHTML = '';
+                var t = document.createElement('div');
+                if (introPage === 0) {
+                    var a = document.createElement('span');
+                    a.className = 'alien';
+                    a.textContent = '\u201c' + d.say + '\u201d';
+                    t.appendChild(a);
+                }
+                t.appendChild(document.createTextNode(pg.text));
+                say.appendChild(t);
+                var foot = document.createElement('div');
+                foot.className = 'ti-foot';
+                var dots = '<span class="ti-dots">';
+                for (var k = 0; k < pages.length; k++) dots += '<i' + (k === introPage ? ' class="on"' : '') + '></i>';
+                foot.innerHTML = dots + '</span>';
+                if (!last) {
+                    var skip = document.createElement('button');
+                    skip.type = 'button'; skip.className = 'ti-skip'; skip.textContent = 'Skip';
+                    skip.addEventListener('click', function () { endIntro(); });
+                    foot.appendChild(skip);
+                }
+                var next = tradeButton(last ? 'Let\u2019s trade' : 'Next \u25b8', true, function () {
+                    if (last) { endIntro(); return; }
+                    introPage++;
+                    var np = introPages(lastTrade)[introPage];
+                    if (np.tab) showTab(np.tab);
+                    renderSay();
+                });
+                next.className += ' big';
+                next.id = 'ti-next';
+                foot.appendChild(next);
+                say.appendChild(foot);
+                for (var j = 0; j < tabs.length; j++) tabs[j].classList.toggle('tour', !!pg.tab && tabs[j].dataset.tab === pg.tab);
+            }
             var faceOf = '';               // whose portrait is up
             function tradeButton(html, enabled, fn) {
                 var b = document.createElement('button');
@@ -2608,8 +2888,9 @@
                     tabs[i].classList.toggle('on', on);
                     tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
                 }
-                document.getElementById('trade-pane-goods').classList.toggle('on', tab === 'goods');
-                document.getElementById('trade-pane-gear').classList.toggle('on', tab === 'gear');
+                ['sell', 'buy', 'gear'].forEach(function (t) {
+                    document.getElementById('trade-pane-' + t).classList.toggle('on', tab === t);
+                });
             }
             (function () {
                 var tabs = document.querySelectorAll('#trade .tp-tab');
@@ -2674,10 +2955,27 @@
                             html += '<div class="trade-hint">' + ITEMS[m.id].name + ': ' + esc(whereFrom(m.id)) + '</div>';
                         });
                     }
-                    html += '</div>';
+                    html += '</div><div class="gd-ways"></div>';
                 }
                 html += '</div><div class="gd-act"></div>';
                 box.innerHTML = html;
+                // Show me where: the trader marks the way to the nearest of
+                // each thing you are short of (C++ wayAsk); pressed again, the
+                // mark goes.
+                var ways = box.querySelector('.gd-ways');
+                if (ways) {
+                    var short = u.mats.filter(function (m) { return m.have < m.need && ITEMS[m.id]; });
+                    if (short.length) {
+                        ways.innerHTML = '<span>Show me where:</span>';
+                        short.forEach(function (m) {
+                            var on = d.way === m.id;
+                            var b = tradeButton((on ? '\u2713 ' : '\u2316 ') + ITEMS[m.id].name, true, function () { M._wayAsk(m.id, m.need); });
+                            b.className += ' way' + (on ? ' on' : '');
+                            b.title = on ? 'Marked: press again to take the mark away' : 'Mark the way to the nearest ' + ITEMS[m.id].name.toLowerCase();
+                            ways.appendChild(b);
+                        });
+                    }
+                }
                 var act = box.querySelector('.gd-act');
                 if (maxed) {
                     act.innerHTML = '<span class="trade-max">' + (u.max > 1 ? 'MAX' : 'OWNED') + '</span>';
@@ -2715,10 +3013,11 @@
                 document.getElementById('trade-keeper').textContent = d.keeper;
                 document.getElementById('trade-who').textContent = 'Trading post · ' + d.world;
                 window.setCredits(d.credits);
-                document.getElementById('trade-alien').textContent = '“' + d.say + '”';
                 var wantItem = ITEMS[d.want];
-                document.getElementById('trade-line').textContent = LINES[d.line % LINES.length] +
-                    (wantItem ? ' We are short of ' + wantItem.name.toLowerCase() + '.' : '');
+                tradeLine = LINES[d.line % LINES.length] + (wantItem ? ' We are short of ' + wantItem.name.toLowerCase() + '.' : '');
+                // The first time at a post, the trader talks you through it.
+                if (d.intro && opening) introPage = 0;
+                else if (!d.intro) introPage = -1;
                 // Your room: the pack, and the hold when the ship is in reach.
                 var caps = '<div' + (d.pack && d.pack[0] >= d.pack[1] ? ' class="full"' : '') + '>Pack <b>' +
                            (d.pack ? d.pack[0] + '/' + d.pack[1] : '') + '</b></div>';
@@ -2731,7 +3030,7 @@
                     ? 'Your ship is parked close by: trading from the pack and the hold.'
                     : d.fetch && d.fetch.coming
                         ? 'Your ship is on its way: trading from your pack until it is down.'
-                        : 'Your ship is not parked close by: trading from your pack only. Land within a short walk, or have it brought here (Sell & buy), to trade from the hold.';
+                        : 'Your ship is not parked close by: trading from your pack only. Land within a short walk, or have it brought here (Buy), to trade from the hold.';
                 note.classList.toggle('far', !d.hold);
 
                 // What you can sell them.
@@ -2872,7 +3171,8 @@
 
                 // Opening: straight to the equipment when something can be
                 // built, else to the selling. After that the tab is yours.
-                if (opening) showTab(ready.length ? 'gear' : 'goods');
+                if (opening) showTab(ready.length && introPage < 0 ? 'gear' : 'sell');
+                renderSay();
                 tradeOpen = true;
                 document.getElementById('trade').classList.add('open');
             };
@@ -2883,7 +3183,8 @@
                     try { localStorage.setItem('visitor:shopSeen', JSON.stringify(gearSeen)); } catch (e) {}
                 }
                 tradeOpen = false;
-                document.getElementById('trade').classList.remove('open');
+                introPage = -1;
+                document.getElementById('trade').classList.remove('open', 'touring');
             };
             window.notifyUpgrade = function (id, level, value) {
                 var info = UPGRADES[id];
@@ -2915,13 +3216,53 @@
                 clearTimeout(objQuiet);
                 objQuiet = setTimeout(function () { el.classList.add('quiet'); }, 15000);
             };
-            window.setObjective = function (text) {
+            window.setObjective = function (text, clip) {
                 var el = document.getElementById('hud-obj');
                 el.style.display = text ? 'block' : 'none';
                 document.getElementById('hud-obj-text').textContent = text;
                 if (text) window.objectiveLoud();
+                // The step's clip, if it has one (not on a phone: they show a mouse).
+                var v = document.getElementById('hud-obj-clip');
+                var want = clip && !document.body.classList.contains('touch') ? 'tutorial/' + clip + '.mp4' : '';
+                if (want === (v.dataset.clip || '')) return;
+                v.dataset.clip = want;
+                if (want) {
+                    v.src = want;
+                    v.style.display = 'block';
+                    var pr = v.play();
+                    if (pr && pr.catch) pr.catch(function () {});
+                } else {
+                    v.pause();
+                    v.removeAttribute('src');
+                    v.style.display = 'none';
+                }
             };
+            document.getElementById('hud-obj-clip').addEventListener('error', function () { this.style.display = 'none'; });
             var HAZARDS = ['Breathable', 'No air', 'Cold', 'Heat', 'Toxic air'];
+            // Health: a pip a hit (setHits from the game on a change; hitsLost /
+            // hitsGained just before, for the flash on the pip that changes).
+            var hitsNow = -1, hitsMax = 0, hitsFx = '';
+            window.setHits = function (n, max) {
+                var box = document.getElementById('hud-hits');
+                if (!box) return;
+                if (max !== hitsMax) {
+                    box.innerHTML = '';
+                    for (var i = 0; i < max; i++) box.appendChild(document.createElement('i'));
+                    hitsMax = max;
+                }
+                var pips = box.children;
+                for (var k = 0; k < pips.length; k++) {
+                    var gone = k >= n, el = pips[k];
+                    el.classList.toggle('gone', gone);
+                    el.classList.remove('lost', 'back');
+                    if (hitsNow >= 0 && hitsFx === 'lost' && gone && k < hitsNow) { void el.offsetWidth; el.classList.add('lost'); }
+                    if (hitsNow >= 0 && hitsFx === 'back' && !gone && k >= hitsNow) { void el.offsetWidth; el.classList.add('back'); }
+                }
+                box.classList.toggle('last', n === 1 && max > 1);
+                hitsNow = n; hitsFx = '';
+            };
+            window.hitsLost = function () { hitsFx = 'lost'; };
+            window.hitsGained = function () { hitsFx = 'back'; };
             // carbon: all you have, the hold's too (fuel in reserve); packCarbon: what is on you (air).
             var tank = { fuel: 0, max: 0, state: 0 };       // (from updateHUD, for the fuel gauge's button)
             var packWas = null, holdWas = null;
@@ -3103,6 +3444,76 @@
                 var txt = dist < 1000 ? String(Math.round(dist / 10) * 10) : (dist / 1000).toFixed(1) + 'k';
                 el.className = along < 0 ? 'left' : 'right';
                 el.innerHTML = along < 0 ? '<b>\u25c2</b> Your module ' + txt : 'Your module ' + txt + ' <b>\u25b8</b>';
+            };
+
+            // The waypoint (C++ wayHud): over the mark while it is on the
+            // screen, else at the edge it is past, its arrow pointing the way.
+            // nx, ny: where the mark is, 0..1 across and down (off the screen
+            // outside that); far: how far; flags: 1 in a cave, 2 a trader's mark
+            // (which can be taken away: the ×).
+            var wayNow = null;
+            function placeWay() {
+                var el = document.getElementById('way'), s = wayNow;
+                if (!s || !s.show) { el.style.display = 'none'; return; }
+                el.style.display = 'flex';
+                var W = window.innerWidth, H = window.innerHeight;
+                var d = s.far, txt = d < 1000 ? String(Math.round(d / 10) * 10) : (d / 1000).toFixed(1) + 'k';
+                el.querySelector('.way-text').textContent = s.label + (s.have && (s.flags & 1) ? ' (in a cave)' : '');
+                el.querySelector('.way-far').textContent = s.have ? txt : '';
+                document.getElementById('way-x').style.display = s.flags & 2 ? '' : 'none';
+                el.classList.remove('edge');
+                if (!s.have) {           // nothing to point at: just the words, up top
+                    el.style.left = W / 2 + 'px';
+                    el.style.top = '92px';
+                    return;
+                }
+                var px = s.nx * W, py = s.ny * H, mx = 90, my = 60;
+                // On the screen: over the mark (kept inside the screen's sides).
+                if (px > 6 && px < W - 6 && py > 6 && py < H - 6) {
+                    var half = el.offsetWidth / 2 + 8;
+                    el.style.left = Math.max(half, Math.min(W - half, px)) + 'px';
+                    el.style.top = Math.max(16, py - 70) + 'px';
+                    return;
+                }
+                var cx = W / 2, cy = H / 2, dx = px - cx, dy = py - cy;
+                var k = Math.min((W / 2 - mx) / Math.max(1e-6, Math.abs(dx)), (H / 2 - my) / Math.max(1e-6, Math.abs(dy)));
+                el.style.left = cx + dx * k + 'px';
+                el.style.top = cy + dy * k + 'px';
+                el.classList.add('edge');
+                el.querySelector('.way-arrow').style.transform = 'rotate(' + (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1) + 'deg)';
+            }
+            window.setWay = function (show, have, nx, ny, label, far, flags) {
+                wayNow = { show: !!show, have: !!have, nx: nx, ny: ny, label: label, far: far, flags: flags };
+                placeWay();
+            };
+            window.addEventListener('resize', placeWay);
+            document.getElementById('way-x').addEventListener('click', function (e) {
+                e.stopPropagation();
+                this.blur();
+                if (window.Module && Module._wayAsk) Module._wayAsk(-1, 0);
+            });
+            // What you lost where you died (C++ lostHint): a tag at the edge.
+            window.setLostHint = function (along, show) {
+                var el = document.getElementById('lost-edge');
+                el.style.display = show ? 'block' : 'none';
+                if (!show) return;
+                var dist = Math.abs(along);
+                var txt = dist < 1000 ? String(Math.round(dist / 10) * 10) : (dist / 1000).toFixed(1) + 'k';
+                el.className = along < 0 ? 'left' : 'right';
+                el.innerHTML = along < 0 ? '<b>\u25c2</b> What you lost ' + txt : 'What you lost ' + txt + ' <b>\u25b8</b>';
+            };
+            // The ship growing you again (C++ drawRegrow): 0..1, or < 0 when it is done.
+            // Under the bar, a strand of the code it is reading, running by.
+            window.setRegrow = function (k) {
+                var el = document.getElementById('regrow');
+                document.body.classList.toggle('regrowing', k >= 0);
+                if (k < 0) { el.style.display = 'none'; return; }
+                el.style.display = 'block';
+                document.getElementById('regrow-fill').style.width = Math.round(k * 100) + '%';
+                var bases = 'ACGT', code = '';
+                var seed = Math.floor(k * 40);
+                for (var i = 0; i < 18; i++) code += bases.charAt((seed * 7 + i * 13 + (i * i) % 5) % 4);
+                document.getElementById('regrow-code').textContent = code + '  ' + Math.round(k * 100) + '%';
             };
 
             // ---- Rooms: who built what ------------------------------------------
@@ -3321,9 +3732,9 @@
                 // itself after a while either way.
                 if (!spacewalking && wasSpacewalking) hideToast();
                 if (enteredSpacewalk && !spacewalkToastDismissed && document.body.classList.contains('touch')) {
-                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: collector, drill beam or blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. With carbon on you, press the SUIT bar to breathe it.', 10000);
+                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: collector, drill beam or blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. You have five hits: a bite takes one, a long fall more; the ship, a trader or a module heals you. With carbon on you, press the AIR bar to make air from it.', 10000);
                 } else if (enteredSpacewalk && !spacewalkToastDismissed) {
-                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1, 2 and 3 pick it (so does Q, or a click on the bar at the bottom): the collector, which takes plants, rocks, crystals and ore; the drill beam, which digs into the ground (yours overheats after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. Watch the SUIT bar on worlds without good air; F (or a click on the bar) breathes carbon to top it up. E at a stall trades with the locals.', 20000);
+                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1, 2 and 3 pick it (so does Q, or a click on the bar at the bottom): the collector, which takes plants, rocks, crystals and ore; the drill beam, which digs into the ground (yours overheats after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. You have five hits (HEALTH): a bite takes one, a long fall more, and the ship, a trader or a module heals you. On worlds you cannot breathe on, watch the AIR bar: when it is empty you lose a hit every few seconds. F (or a click on the bar) makes air from carbon. E at a stall trades with the locals.', 20000);
                 }
                 wasSpacewalking = !!spacewalking;
                 // On foot the pointer aims the hand tool.
@@ -3371,8 +3782,11 @@
                     statusEl.textContent = 'CRASHED';
                     statusEl.style.color = '#ff7a6c';
                     msgEl.style.display = 'block';
-                    msgEl.innerHTML = onPad ? 'CRASHED<div class="sub">your cargo is lost</div>'
-                                            : 'CRASHED<div class="sub">your cargo is lost &nbsp;&middot;&nbsp; R to be rescued</div>';
+                    // (C++ onCrashed: did it blow up, and does what was aboard wait by the wreck.)
+                    var head = window.WRECK_BLOWN ? 'BLOWN UP' : 'CRASHED';
+                    var lost = window.WRECK_LEFT ? 'what you carried waits by the wreck' : 'your cargo is lost';
+                    msgEl.innerHTML = onPad ? head + '<div class="sub">' + lost + '</div>'
+                                            : head + '<div class="sub">' + lost + ' &nbsp;&middot;&nbsp; R to be rescued</div>';
                 } else if (dryTank) {
                     statusEl.textContent = 'NO FUEL';
                     statusEl.style.color = '#ff7a6c';
@@ -4398,6 +4812,7 @@
                     fetchNames();
                     clearInterval(ticker);
                     ticker = setInterval(refresh, 500);
+                    if (window.maps) window.maps.changed();
                 },
                 close: function () {
                     if (!isOpen) return;
@@ -4406,6 +4821,7 @@
                     el.classList.remove('open');
                     clearInterval(ticker);
                     document.getElementById('canvas').focus();
+                    if (window.maps) window.maps.changed();
                 },
                 isOpen: function () { return isOpen; },
                 // From the game: its table of stars per cell, and the stars in view.
@@ -4519,9 +4935,6 @@
                 else animTo(homeView(), 900);
             }
             document.getElementById('gx-whole').addEventListener('click', function () { this.blur(); wholeOrHome(); });
-            document.getElementById('gx-close').addEventListener('click', function () { api.close(); });
-            // The pill on the system map: the same as J.
-            document.getElementById('map-galaxy').addEventListener('click', function () { this.blur(); api.open(); });
             document.getElementById('gx-jump').addEventListener('click', function () {
                 this.blur();
                 if (sel && M()._galaxyJump(sel)) api.close();
@@ -4537,7 +4950,8 @@
                 var k = e.key, step = 60 / view.scale;
                 function pan(dx, dy) { anim = null; view.cx += dx; view.cy += dy; clampView(); redraw(); clearTimeout(api._wt); api._wt = setTimeout(fetchNames, 300); }
                 function zoom(f) { anim = null; view.scale *= f; clampView(); redraw(); clearTimeout(api._wt); api._wt = setTimeout(fetchNames, 300); }
-                if (k === 'Escape' || k === 'j' || k === 'J') api.close();
+                if (window.maps && (e.repeat ? /^([mMjJ123]|Escape)$/.test(k) : window.maps.key(k))) return;
+                if (k === 'Escape') api.close();
                 else if (k === 'h' || k === 'H' || k === 'Home') animTo(homeView(), 700);
                 else if (k === 'g' || k === 'G') wholeOrHome();
                 else if (k === 'ArrowLeft' || k === 'a' || k === 'A') pan(-step, 0);
@@ -4568,6 +4982,369 @@
                     window.showNotice && window.showNotice(r && r.ok ? 'Name cleared from the Atlas' : 'The Atlas said no (' + ((r && r.why) || 'unreachable') + ')');
                 });
             });
+            return api;
+        })();
+
+        // ---- The world map (M on a world; main.cpp: worldMapJson) ----------
+        // The whole world as a ring, turned so that where you are is at the
+        // top (as on the screen: to the right on the ring is to the right
+        // underfoot). The ground you have seen is in its own colours, the
+        // rest dark; the heights are made more of than they are, so the hills
+        // show at this size. The trading posts, the cave mouths you have
+        // found, your ship, your modules and what you lost round the edge. Under
+        // it, the ground close up, 6,000 units of it, round you or round
+        // wherever on the ring you click.
+        window.worldMap = (function () {
+            var el = document.getElementById('worldmap');
+            var cv = document.getElementById('wm-canvas');
+            var data = null, isOpen = false, ringHit = null;
+            var M = function () { return window.Module; };
+            function rgb(c, k) {
+                k = k === undefined ? 1 : k;
+                return 'rgb(' + Math.round(Math.min(1, c[0] * k) * 255) + ',' + Math.round(Math.min(1, c[1] * k) * 255) + ',' + Math.round(Math.min(1, c[2] * k) * 255) + ')';
+            }
+            var UNSEEN_EDGE = 'rgba(150, 170, 200, 0.45)', SKY = '#070b16';
+            // Ground not yet seen: grey, hatched (a pattern made once).
+            var UNSEEN = (function () {
+                var c = document.createElement('canvas'); c.width = c.height = 8;
+                var x = c.getContext('2d');
+                x.fillStyle = '#272e3c'; x.fillRect(0, 0, 8, 8);
+                x.strokeStyle = 'rgba(150, 165, 190, 0.22)'; x.lineWidth = 1;
+                x.beginPath(); x.moveTo(-2, 10); x.lineTo(10, -2); x.moveTo(-2, 2); x.lineTo(2, -2); x.moveTo(6, 10); x.lineTo(10, 6); x.stroke();
+                return x.createPattern(c, 'repeat') || '#272e3c';
+            })();
+            var COL = { post: '#ffd66e', cave: '#c9b6ff', ship: '#8fffe0', you: '#ffffff', room: '#6fd3ff', lost: '#ffb05c' };
+            function deg(a) { return a * Math.PI / 180; }
+            function wrap(a) { a = a % 360; return a < 0 ? a + 360 : a; }
+            function rel(a, b) { var d = wrap(a - b); return d > 180 ? d - 360 : d; }
+
+            function draw() {
+                if (!data) return;
+                var dpr = window.devicePixelRatio || 1;
+                var W = cv.clientWidth, H = cv.clientHeight;
+                cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+                var g = cv.getContext('2d');
+                g.setTransform(dpr, 0, 0, dpr, 0, 0);
+                g.clearRect(0, 0, W, H);
+                var top = 92, stripH = Math.max(110, Math.min(200, H * 0.28)), stripTop = H - stripH - 34;
+                var cx = W / 2, cy = top + (stripTop - 26 - top) / 2;
+                var R0 = Math.max(40, Math.min((stripTop - 26 - top) / 2 - 22, W * 0.42));
+                var you = data.you.a;
+                var w = data.world, n = w.h.length;
+                var lo = Infinity, hi = -Infinity;
+                for (var i = 0; i < n; i++) { lo = Math.min(lo, w.h[i]); hi = Math.max(hi, w.h[i]); }
+                var span = Math.max(1, hi - lo);
+                var seaH = data.sea > -1e5 ? data.sea : null;
+                function rOf(h) { return R0 * (0.88 + 0.10 * (h - lo) / span); }
+                function pt(a, r) { var t = deg(a - you - 90); return [cx + Math.cos(t) * r, cy + Math.sin(t) * r]; }
+                // The rock under it all, then the ground, a sliver a sample.
+                g.fillStyle = '#0d1119';
+                g.beginPath(); g.arc(cx, cy, R0 * 0.88, 0, Math.PI * 2); g.fill();
+                for (var i = 0; i < n; i++) {
+                    var a0 = i * 360 / n, a1 = (i + 1) * 360 / n + 0.2;
+                    var seen = w.s.charAt(i) === '1';
+                    var r = rOf(w.h[i]);
+                    var p0 = pt(a0, R0 * 0.70), p1 = pt(a0, r), p2 = pt(a1, r), p3 = pt(a1, R0 * 0.70);
+                    g.fillStyle = seen ? rgb(data.tones[+w.t.charAt(i)] || data.tones[2]) : UNSEEN;
+                    g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.lineTo(p3[0], p3[1]); g.closePath(); g.fill();
+                    if (seen && seaH !== null && seaH > w.h[i]) {
+                        var rs = rOf(seaH), q1 = pt(a0, rs), q2 = pt(a1, rs);
+                        g.fillStyle = rgb(data.water);
+                        g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(q1[0], q1[1]); g.lineTo(q2[0], q2[1]); g.lineTo(p2[0], p2[1]); g.closePath(); g.fill();
+                    }
+                }
+                // The unseen edge, dotted, so the dark reads as "not yet".
+                g.strokeStyle = UNSEEN_EDGE; g.lineWidth = 1; g.setLineDash([2, 3]);
+                g.beginPath();
+                for (var i = 0; i < n; i++) {
+                    if (w.s.charAt(i) === '1') continue;
+                    var p1 = pt(i * 360 / n, rOf(w.h[i]) + 0.5), p2 = pt((i + 1) * 360 / n, rOf(w.h[(i + 1) % n]) + 0.5);
+                    g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]);
+                }
+                g.stroke(); g.setLineDash([]);
+                // Night: the side away from the star, shaded.
+                var ts = deg(data.sun - you - 90), sx = Math.cos(ts), sy = Math.sin(ts);
+                var grad = g.createLinearGradient(cx + sx * R0, cy + sy * R0, cx - sx * R0, cy - sy * R0);
+                grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(0.45, 'rgba(0,0,0,0)'); grad.addColorStop(0.6, 'rgba(2,4,10,0.55)'); grad.addColorStop(1, 'rgba(2,4,10,0.65)');
+                g.fillStyle = grad;
+                g.beginPath(); g.arc(cx, cy, R0 * 1.01, 0, Math.PI * 2); g.fill();
+                // The stretch shown close up below, bracketed on the ring.
+                var nr = data.near, half = nr.span / 2;
+                g.strokeStyle = 'rgba(143, 255, 224, 0.75)'; g.lineWidth = 2;
+                g.beginPath();
+                var t0 = deg(nr.a - half - you - 90), t1 = deg(nr.a + half - you - 90);
+                g.arc(cx, cy, R0 + 7, t0, t1); g.stroke();
+                // What is where, round the outside.
+                function mark(a, kind, r) {
+                    var p = pt(a, (r || R0) + 14), q = pt(a, (r || R0) + 2);
+                    g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 1;
+                    g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(p[0], p[1]); g.stroke();
+                    icon(g, p[0], p[1], kind, 1);
+                }
+                data.caves.forEach(function (a) { mark(a, 'cave'); });
+                data.posts.forEach(function (o) { mark(o.a, o.seen ? 'post' : 'post-unseen'); });
+                data.rooms.forEach(function (a) { mark(a, 'room'); });
+                data.lost.forEach(function (a) { mark(a, 'lost'); });
+                if (data.way) mark(data.way.a, 'way');
+                if (data.ship) mark(data.ship.a, data.ship.state === 2 ? 'wreck' : 'ship');
+                var yp = pt(you, R0 + 14);
+                icon(g, yp[0], yp[1], 'you', 1);
+                ringHit = { cx: cx, cy: cy, r0: R0 * 0.55, r1: R0 + 30, you: you };
+
+                // ---- Close up ------------------------------------------------
+                var x0 = 16, x1 = W - 16, sw = x1 - x0;
+                var m = nr.h.length;
+                var nlo = Infinity, nhi = -Infinity;
+                for (var i = 0; i < m; i++) { nlo = Math.min(nlo, nr.h[i]); nhi = Math.max(nhi, nr.h[i]); }
+                if (seaH !== null) { nlo = Math.min(nlo, seaH); nhi = Math.max(nhi, seaH); }
+                var unitsPx = sw / nr.units;                       // across
+                var vk = Math.min(unitsPx * 2.5, (stripH * 0.55) / Math.max(40, nhi - nlo));
+                var base = stripTop + stripH * 0.78;
+                function sy2(h) { return base - (h - nlo) * vk; }
+                function sx2(i) { return x0 + sw * i / (m - 1); }
+                g.save();
+                g.beginPath(); g.rect(x0, stripTop, sw, stripH); g.clip();
+                g.fillStyle = SKY; g.fillRect(x0, stripTop, sw, stripH);
+                for (var i = 0; i < m - 1; i++) {
+                    var seen = nr.s.charAt(i) === '1';
+                    var xa = sx2(i), xb = sx2(i + 1) + 0.6, ya = sy2(nr.h[i]), yb = sy2(nr.h[i + 1]);
+                    if (seen && seaH !== null && seaH > Math.min(nr.h[i], nr.h[i + 1])) {
+                        g.fillStyle = rgb(data.water, 0.9);
+                        g.fillRect(xa, sy2(seaH), xb - xa, stripTop + stripH - sy2(seaH));
+                    }
+                    g.fillStyle = seen ? rgb(data.tones[+nr.t.charAt(i)] || data.tones[2]) : UNSEEN;
+                    g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.lineTo(xb, stripTop + stripH); g.lineTo(xa, stripTop + stripH); g.closePath(); g.fill();
+                }
+                // Deeper down it goes dark (what is under the ground is not on this map).
+                var deep = g.createLinearGradient(0, base, 0, stripTop + stripH);
+                deep.addColorStop(0, 'rgba(4, 6, 12, 0)'); deep.addColorStop(1, 'rgba(4, 6, 12, 0.6)');
+                g.fillStyle = deep;
+                g.fillRect(x0, base, sw, stripTop + stripH - base);
+                var any = nr.s.indexOf('1') >= 0;
+                if (!any) {
+                    g.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+                    g.textAlign = 'center'; g.fillStyle = 'rgba(207, 227, 245, 0.75)';
+                    g.fillText('You have not been here yet', x0 + sw / 2, stripTop + stripH - 16);
+                }
+                g.restore();
+                g.strokeStyle = 'rgba(140, 200, 255, 0.22)'; g.lineWidth = 1;
+                g.strokeRect(x0 + 0.5, stripTop + 0.5, sw - 1, stripH - 1);
+                // Its labels.
+                var perDeg = data.r * Math.PI / 180;
+                function along(a) { return rel(a, nr.a) * perDeg; }
+                var placed = [];   // label boxes so far: a label that would cover one goes up a line
+                function stripMark(a, kind, label) {
+                    var u = along(a);
+                    if (Math.abs(u) > nr.units / 2) return;
+                    var i = Math.round((u / nr.units + 0.5) * (m - 1));
+                    var x = x0 + sw * (u / nr.units + 0.5), y = sy2(nr.h[Math.max(0, Math.min(m - 1, i))]);
+                    icon(g, x, y - 12, kind, 1.15);
+                    if (label) {
+                        g.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+                        g.textAlign = 'center'; g.fillStyle = 'rgba(232, 238, 245, 0.9)';
+                        var w = g.measureText(label).width / 2 + 4, ly = y - 26;
+                        for (var k = 0; k < placed.length; k++) {
+                            var b = placed[k];
+                            if (Math.abs(b.x - x) < b.w + w && Math.abs(b.y - ly) < 13) { ly = b.y - 13; k = -1; }
+                        }
+                        placed.push({ x: x, y: ly, w: w });
+                        g.fillText(label, x, ly);
+                    }
+                }
+                data.caves.forEach(function (a) { stripMark(a, 'cave', 'cave'); });
+                data.posts.forEach(function (o) { stripMark(o.a, o.seen ? 'post' : 'post-unseen', o.seen ? o.keeper + (o.shut ? ' (shut)' : '') : 'trading post'); });
+                data.rooms.forEach(function (a) { stripMark(a, 'room', 'your module'); });
+                data.lost.forEach(function (a) { stripMark(a, 'lost', 'what you lost'); });
+                if (data.way) stripMark(data.way.a, 'way', data.way.label);
+                if (data.ship) stripMark(data.ship.a, data.ship.state === 2 ? 'wreck' : 'ship', data.ship.state === 2 ? 'wreck' : 'your ship');
+                stripMark(you, 'you', data.you.below > 25 ? 'you, ' + Math.round(data.you.below / 10) * 10 + ' down' : 'you');
+                g.font = '11px "SFMono-Regular", Menlo, Consolas, monospace';
+                g.textAlign = 'left'; g.fillStyle = 'rgba(159, 179, 200, 0.75)';
+                g.fillText('CLOSE UP  ·  ' + (Math.abs(rel(nr.a, you)) * perDeg < 300 ? 'round you' : Math.round(Math.abs(rel(nr.a, you)) * perDeg / 100) / 10 + 'k ' + (rel(nr.a, you) < 0 ? 'to your left' : 'to your right')) + '  ·  6,000 across', x0 + 2, stripTop - 6);
+            }
+            // The marks: small and flat, one shape each.
+            function icon(g, x, y, kind, k) {
+                g.save(); g.translate(x, y); g.scale(k, k);
+                g.lineWidth = 1.5;
+                if (kind === 'post' || kind === 'post-unseen') {
+                    g.fillStyle = kind === 'post' ? COL.post : 'rgba(255, 214, 110, 0.25)';
+                    g.strokeStyle = COL.post;
+                    g.beginPath(); g.moveTo(-6, 5); g.lineTo(-6, -1); g.lineTo(0, -7); g.lineTo(6, -1); g.lineTo(6, 5); g.closePath(); g.fill(); g.stroke();
+                } else if (kind === 'cave') {
+                    g.fillStyle = '#120c1e'; g.strokeStyle = COL.cave;
+                    g.beginPath(); g.moveTo(-6, -4); g.lineTo(6, -4); g.lineTo(0, 6); g.closePath(); g.fill(); g.stroke();
+                } else if (kind === 'ship' || kind === 'wreck') {
+                    g.fillStyle = kind === 'ship' ? COL.ship : '#5a4a44'; g.strokeStyle = '#04060c';
+                    g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(0, 2); g.lineTo(-5, 5); g.closePath(); g.fill(); g.stroke();
+                } else if (kind === 'room') {
+                    g.fillStyle = COL.room; g.strokeStyle = '#04060c';
+                    g.fillRect(-5, -4, 10, 8); g.strokeRect(-5, -4, 10, 8);
+                } else if (kind === 'way') {
+                    g.fillStyle = '#8fffe0'; g.strokeStyle = '#04060c'; g.lineWidth = 1.5;
+                    g.beginPath(); g.moveTo(0, 6); g.lineTo(-6, -4); g.lineTo(0, -1); g.lineTo(6, -4); g.closePath(); g.fill(); g.stroke();
+                } else if (kind === 'lost') {
+                    g.strokeStyle = COL.lost; g.lineWidth = 2.5;
+                    g.beginPath(); g.moveTo(-5, -5); g.lineTo(5, 5); g.moveTo(5, -5); g.lineTo(-5, 5); g.stroke();
+                } else if (kind === 'you') {
+                    g.fillStyle = COL.you; g.strokeStyle = '#8fffe0'; g.lineWidth = 2;
+                    g.beginPath(); g.arc(0, 0, 4, 0, Math.PI * 2); g.fill();
+                    g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.stroke();
+                }
+                g.restore();
+            }
+            function header() {
+                document.getElementById('wm-sub').textContent = data.name + '  ·  ' + data.kind;
+                var pct = data.seen * 100;
+                var pctText = pct < 1 && pct > 0 ? 'under 1%' : Math.round(pct) + '%';
+                var caves = data.found === 1 ? '1 cave found' : data.found + ' caves found';
+                document.getElementById('wm-stats').textContent = 'You have seen ' + pctText + ' of its ground  ·  ' + caves +
+                    '  ·  ' + data.posts.length + ' trading posts';
+            }
+            var api = {
+                isOpen: function () { return isOpen; },
+                open: function (json) {
+                    try { data = JSON.parse(json); } catch (e) { return; }
+                    isOpen = true;
+                    el.classList.add('open');
+                    header();
+                    draw();
+                    if (window.maps) window.maps.changed();
+                },
+                update: function (json) {
+                    try { data = JSON.parse(json); } catch (e) { return; }
+                    header();
+                    draw();
+                },
+                close: function (toSystem) {
+                    if (!isOpen) return;
+                    isOpen = false;
+                    el.classList.remove('open');
+                    if (M() && M()._worldMapClosed) M()._worldMapClosed(toSystem ? 1 : 0);
+                    if (window.maps) window.maps.changed();
+                },
+            };
+            function lookAt(a) { if (M() && M()._worldMapLook) M()._worldMapLook(a); }
+            cv.addEventListener('click', function (e) {
+                if (!ringHit || !data) return;
+                var r = cv.getBoundingClientRect(), x = e.clientX - r.left - ringHit.cx, y = e.clientY - r.top - ringHit.cy;
+                var d = Math.sqrt(x * x + y * y);
+                if (d < ringHit.r0 || d > ringHit.r1) return;
+                lookAt(wrap(Math.atan2(y, x) * 180 / Math.PI + 90 + ringHit.you));
+            });
+            document.getElementById('wm-here').addEventListener('click', function () { this.blur(); if (data) lookAt(data.you.a); });
+            // While it is up its keys are its own (as the galaxy map's).
+            window.addEventListener('keydown', function (e) {
+                if (!isOpen || e.metaKey || e.ctrlKey) return;
+                if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+                e.stopPropagation();
+                e.preventDefault();
+                var k = e.key;
+                if (e.repeat) return;
+                if (window.maps && window.maps.key(k)) return;
+                if (k === 'Escape') api.close(false);
+                else if (k === 'h' || k === 'H' || k === 'Home') { if (data) lookAt(data.you.a); }
+            }, true);
+            window.addEventListener('resize', function () { if (isOpen) draw(); });
+            return api;
+        })();
+
+        // ---- The maps: one menu, three tabs ----------------------------------
+        // World (window.worldMap, the page's), System (the game's camera:
+        // Module._mapSetSystem, and the game says when it changes with
+        // maps.systemIs) and Galaxy (window.galaxy). M opens it, on the world
+        // when you are on or over one, else on the system, and M or Esc shuts
+        // it; J opens it on the galaxy; 1 2 3 or a click pick the tab.
+        window.maps = (function () {
+            var bar = document.getElementById('maptabs'), closeBtn = document.getElementById('map-close');
+            var system = false, poll = null;
+            function M() { return window.Module; }
+            function canWorld() { return !!(M() && M()._mapCanWorld && M()._mapCanWorld()); }
+            function current() {
+                if (window.galaxy && window.galaxy.isOpen()) return 'galaxy';
+                if (window.worldMap && window.worldMap.isOpen()) return 'world';
+                return system ? 'system' : '';
+            }
+            function refresh() {
+                var cur = current();
+                bar.classList.toggle('open', !!cur);
+                closeBtn.classList.toggle('open', !!cur);
+                document.body.classList.toggle('maps-open', !!cur);
+                var can = canWorld();
+                Array.prototype.forEach.call(bar.querySelectorAll('[data-tab]'), function (b) {
+                    b.classList.toggle('on', b.getAttribute('data-tab') === cur);
+                    b.setAttribute('aria-selected', b.getAttribute('data-tab') === cur ? 'true' : 'false');
+                    if (b.getAttribute('data-tab') === 'world') {
+                        b.disabled = !can;
+                        b.title = can ? 'The world you are on or over' : 'Out in space: land, or come down into a world\'s air';
+                    }
+                });
+                // (While it is up, the World tab follows you into and out of a world's air.)
+                if (cur && !poll) poll = setInterval(refresh, 700);
+                if (!cur && poll) { clearInterval(poll); poll = null; }
+            }
+            function setSystem(on) {
+                system = !!on;
+                if (M() && M()._mapSetSystem) M()._mapSetSystem(on ? 1 : 0);
+            }
+            function shutBut(keep) {
+                if (keep !== 'galaxy' && window.galaxy && window.galaxy.isOpen()) window.galaxy.close();
+                if (keep !== 'world' && window.worldMap && window.worldMap.isOpen()) window.worldMap.close(false);
+                if (keep !== 'system' && system) setSystem(false);
+            }
+            var api = {
+                show: function (tab) {
+                    var t = document.getElementById('title');
+                    if (t && t.classList.contains('open')) return;
+                    if (tab === 'world' && !canWorld()) return;
+                    if (tab === current()) return;
+                    shutBut(tab);
+                    if (tab === 'world') { if (M() && M()._mapOpenWorld) M()._mapOpenWorld(); }
+                    else if (tab === 'system') setSystem(true);
+                    else if (tab === 'galaxy' && window.galaxy) window.galaxy.open();
+                    refresh();
+                },
+                close: function () { shutBut(''); refresh(); },
+                // M: open on the world (or the system, out in space), or shut it.
+                toggle: function () {
+                    if (current()) api.close();
+                    else api.show(canWorld() ? 'world' : 'system');
+                },
+                // J: open on the galaxy, or shut it from there.
+                galaxy: function () {
+                    if (current() === 'galaxy') api.close();
+                    else api.show('galaxy');
+                },
+                // A key while a map is up: true if it was the maps' own.
+                key: function (k) {
+                    if (!current()) return false;
+                    if (k === 'Escape' || k === 'm' || k === 'M') api.close();
+                    else if (k === 'j' || k === 'J') api.galaxy();
+                    else if (k === '1') api.show('world');
+                    else if (k === '2') api.show('system');
+                    else if (k === '3') api.show('galaxy');
+                    else return false;
+                    return true;
+                },
+                // The game: its system map is up or not (it can end it itself).
+                systemIs: function (on) { system = !!on; refresh(); },
+                changed: refresh,
+                current: current
+            };
+            Array.prototype.forEach.call(bar.querySelectorAll('[data-tab]'), function (b) {
+                b.addEventListener('click', function () { this.blur(); api.show(this.getAttribute('data-tab')); });
+            });
+            closeBtn.addEventListener('click', function () { this.blur(); api.close(); });
+            // On the system map the game keeps its keys (you can fly), all but
+            // the maps' own; the world and galaxy maps take theirs above.
+            window.addEventListener('keydown', function (e) {
+                if (current() !== 'system' || e.metaKey || e.ctrlKey) return;
+                if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+                var k = e.key;
+                if (!(k === 'Escape' || k === 'm' || k === 'M' || k === 'j' || k === 'J' || k === '1' || k === '2' || k === '3')) return;
+                e.stopPropagation();
+                e.preventDefault();
+                if (!e.repeat) api.key(k);
+            }, true);
             return api;
         })();
     </script>

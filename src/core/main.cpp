@@ -1366,7 +1366,7 @@ enum Id { LANTERN = 0, LEECH, SPINES, LONG_EDGE, SOFT_TREAD, UPDRAFT, COOLANT, D
 constexpr int SLOTS = 2;
 constexpr float LANTERN_REACH = 2.2f;   // the suit lamp underground: this many times as far...
 constexpr float LANTERN_BRIGHT = 0.6f;  // ...and this bright at your feet (0..1; it is next to nothing without)
-constexpr float LEECH_SUIT = 0.08f;     // a kill gives this much of the suit meter back
+constexpr int LEECH_KILLS = 3;          // every third kill gives a hit back
 constexpr float EDGE_REACH = 1.35f;     // the blade: this many times as long
 constexpr float TREAD_WAKE = 0.42f;     // bats wake at this share of the usual distance...
 constexpr float TREAD_CRAWLERS = 1.8f;  // ...and crawlers take this many times as long to come up
@@ -1515,16 +1515,28 @@ struct App {
         F_LANDED = 1u, F_POST = 2u, F_SOLD = 4u, F_MOON = 8u, F_PLANET = 16u, F_JUMPED = 32u,
         F_FUELED = 64u,      // made fuel from carbon (F aboard)
         F_ROOMED = 128u,     // has put a room up
+        F_DUG = 256u,        // dug with Drill beam I (the task line's step after it is built)
+        F_TALKED = 512u,     // a trader has told you how trading works (the first time at a post)
+        F_BLADED = 1024u,    // drew the blade in a cave (the task line's step on the way to calcite)
     };
     unsigned int flags = 0;
     unsigned int everHeld = 0;
     int lastPostPlanet = -1, lastPostIdx = -1;
     int jumps = 0;
     Trade::System sys;              // the system's crystals, by role (recipes)
-    // The suit meter (decision 5): 1 = full. Drains on hostile worlds,
-    // refills in the ship and at a trader's stall; at 0 you black out.
+    // The suit's AIR (decision 5; the player reads AIR, the code still says
+    // suit): 1 = full. Drains on worlds you cannot breathe on, refills in the
+    // ship, at a trader's stall and in a module. Empty, it costs a hit every
+    // gDebug.airHurt seconds.
     float suit = 1.0f;
-    int suitWarned = 0;             // 0 none, 1 = the 25% warning shown, 2 = the 10%
+    int suitWarned = 0;             // 0 none, 1 = the 25% warning shown, 2 = out
+    float airOut = 0.0f;            // seconds since the last hit for want of air
+    // Health: a whole number of hits (the user, 2026-12-04: "We should make a
+    // discrete amound of hits until you're dead"). maxHits() when full; at 0
+    // you die. Comes back one at a time where the air does.
+    int hits = 5;
+    float healIn = 0.0f;            // seconds to the next hit coming back
+    int leechKills = 0;             // kills toward the Leech stone's next hit
     bool prevAirKey = false;
     // Making fuel (F held aboard: pourFuel): a pour under way, what it has
     // used and made so far, and when the next piece goes in.
@@ -1606,7 +1618,7 @@ struct App {
     float hurtFlash = 0.0f;         // 1 -> 0: red at the screen's edges after a bite
     float airTime = 0.0f;           // seconds on foot off the ground (see takeFall)
     float lastLanding = 0.0f;       // the last landing from the air: how hard (units a frame)...
-    float lastFall = 0.0f;          // ...and what it cost (a share of the suit meter)
+    float lastFall = 0.0f;          // ...and what it cost (hits)
     bool fellOnce = false;          // the first fall that hurt has been explained
     float hitStop = 0.0f;           // seconds the fight freezes on a sword hit (the world goes on)
     float equipHintIn = 0.0f;       // seconds before "equip the sword" may be said again
@@ -1775,6 +1787,8 @@ struct App {
 };
 
 static App app;
+// Hits when full (Health). Armor, when there is armor, adds to it.
+static int maxHits() { return std::clamp((int)lroundf(gDebug.hits), 1, 20); }
 
 // Is this charm worn?
 static bool wears(int charm) {
@@ -1833,7 +1847,7 @@ static void showEvent(const std::string& title, const std::string& sub) {
 
 static constexpr int KEY_R = 82;
 static constexpr int KEY_M = 77;
-static constexpr int KEY_F = 70;   // on foot: breathe carbon into the suit
+static constexpr int KEY_F = 70;   // on foot: make air from carbon
 static constexpr int KEY_T = 84;   // in open space: warp
 static constexpr int KEY_C = 67;   // on foot: scanner pulse
 static constexpr int KEY_1 = 49;   // on foot: 1, 2, 3 ... the item bar's slots
@@ -1874,7 +1888,7 @@ void op(int kind, double a, double b = 0, double c = 0, double d = 0, double e =
 void ops(const double* v, int n);       // ...one with more to say: kind first, then the rest
 
 // A player's state, as floats (see sendState for the layout).
-constexpr int STATE = 36;
+constexpr int STATE = 37;
 // The other players (filled from what the page hands over: netPeerCommit).
 struct Peer {
     int id = -1;
@@ -1886,6 +1900,7 @@ struct Peer {
     Lander lander;
     Astronaut walker;
     int swingSeen = 0;        // the last of their swings (d[29]) begun here
+    bool blown = false;       // their ship has blown up (d[0] 3), as last seen here
 };
 std::vector<Peer> peers;
 
@@ -1984,46 +1999,143 @@ static void spawnCows() {
 
 static void updateActiveField();   // defined below (lazy destructible fields)
 static Vec2 sunWorldPos();          // defined with the shader passes
+static bool gShipBlown = false;     // my ship is the wreck of one that blew up (see blowUp)
 
-// Where the ship drops in. Everyone shares one universe, so new arrivals are
-// spread out: over one of the home world's trading posts, picked at random, a
-// short walk to one side of it (past the stall and the folk wandering about
-// it), on the levellest dry ground a few looks turn up. Rescues come back to
+// What there is to gather on foot within `reach` units of ground either side
+// of an angle: the carbon in what grows there, how many rocks and crystals
+// stand there, and how far off the nearest thing that grows is (1e9 = none).
+struct Pickings { int carbon = 0, growing = 0, rocks = 0, crystals = 0; float nearest = 1e9f; };
+static Pickings pickingsNear(const Planet& p, float angle, float reach) {
+    Pickings k;
+    const float perDeg = p.baseRadius * DEG2RAD;
+    for (const Planet::Harvestable& h : p.harvest) {
+        float off = std::fabs(std::fmod(h.angle - angle + 900.0f, 360.0f) - 180.0f) * perDeg;
+        if (off > reach || !NearField::alive(h)) continue;
+        if (h.kind == Planet::Harvestable::Rock) k.rocks++;
+        else if (h.kind == Planet::Harvestable::Crystal) k.crystals++;
+        else {
+            k.carbon += NearField::yield(p, h).amount;
+            k.growing++;
+            k.nearest = std::fmin(k.nearest, off);
+        }
+    }
+    return k;
+}
+
+// ---- Where the ship drops in ------------------------------------------------
+// Everyone shares one universe, so new arrivals come down by one of the home
+// world's trading posts, a short walk to one side of it (past the stall and
+// the folk wandering about it). Which post, and where beside it, is chosen
+// for what a new player needs in the first ten minutes: things growing in
+// sight (the first job is to gather plants: carbon is fuel and air), and
+// daylight ahead (the posts shut at night, and the night is dark and has
+// crawlers in it). The user, 2026-12-04, of a first game that began by a post
+// in the snow: "there was no plants in sight because we were on a snow
+// mountain and we had to boringly walk somewhere." Until then it was the post
+// with the highest sun, whatever grew there, and the levellest ground by it.
+//
+// It depends only on the world and the hour, so everyone who arrives about
+// now comes down by the same post and new players meet. Rescues come back to
 // the same post until you trade somewhere else. The home world only: the
 // stock suit and tank are tuned for starting there. The herd stays at the
 // ranch (-90 degrees), beside the home world's first post. The capture rig
 // and the tests (?notitle) drop in at the ranch every time.
+static constexpr float DROP_NEAR = 400.0f, DROP_FAR = 750.0f, DROP_STEP = 50.0f;   // how far to one side of the post
+static constexpr float DROP_SIGHT = 350.0f;        // about what is on screen either way of a parked ship
+static constexpr int   DROP_GREEN = 20;            // carbon growing in sight: plenty for the first job (FIRST_CARBON), twice over
+static constexpr float DROP_DOWN = 1.0f;           // minutes: about what the first landing takes
+static constexpr float DROP_DAY = 10.0f;           // ...and the stretch after it that should be daylight
+
+// How good the hour is for beginning at a post: the minutes its stall is open
+// (it is day there) in the first DROP_DAY after the ship is down, less three
+// times any wait in the dark before it opens, and a little for a high sun
+// now. `turn`: degrees a minute the sun moves round this world's sky (0 = it
+// stands still, or nobody knows: any post in daylight is as good).
+static float dropHour(float postAngle, float sunAngle, float turn) {
+    float d = std::fmod(postAngle - sunAngle + 900.0f, 360.0f) - 180.0f;    // how far round from under the sun the post is
+    const float open = acosd(Outposts::CLOSE_SUN);                          // ...and how far round a post shuts
+    float bright = std::fmin(cosd(d), 0.5f);
+    float rate = std::fabs(turn);
+    if (rate < 0.5f) return (std::fabs(d) < open ? DROP_DAY : 0.0f) + bright;
+    if (turn < 0.0f) d = -d;                                                // + is now the side the sun is coming to
+    float shuts = std::fmod(d + open + 720.0f, 360.0f) / rate - DROP_DOWN;  // minutes after landing
+    float opens = shuts - 2.0f * open / rate;
+    if (shuts <= 0.0f) { shuts += 360.0f / rate; opens += 360.0f / rate; }  // shut by then: its next day
+    float wait = std::fmax(opens, 0.0f);
+    return std::fmax(std::fmin(shuts, DROP_DAY) - wait, 0.0f) - 3.0f * wait + bright;
+}
+
+// The places a ship might come down beside a post: every DROP_STEP from
+// DROP_NEAR to DROP_FAR, to each side. For each one that is dry: its angle,
+// the carbon growing in sight of it, and how uneven a ship's width of ground
+// is there.
+struct DropPlace { float angle; int carbon; float uneven; };
+static std::vector<DropPlace> dropPlaces(const Planet& p, int post) {
+    std::vector<DropPlace> out;
+    const float perDeg = p.baseRadius * DEG2RAD;
+    for (float side = -1.0f; side <= 1.0f; side += 2.0f)
+        for (float off = DROP_NEAR; off <= DROP_FAR + 0.5f; off += DROP_STEP) {
+            float a = p.outposts[post].angle + side * off / perDeg;
+            if (p.overWater(a)) continue;
+            float lo = 1e30f, hi = -1e30f;
+            for (float x = -60.0f; x <= 60.0f; x += 20.0f) {
+                float r = p.surfaceRadius(a + x / perDeg);
+                lo = std::fmin(lo, r); hi = std::fmax(hi, r);
+            }
+            out.push_back({a, pickingsNear(p, a, DROP_SIGHT).carbon, hi - lo});
+        }
+    return out;
+}
+
+// Which of a world's posts to begin by, with the sun at `sunAngle` and
+// turning `turn` degrees a minute: the best hour (dropHour), marked down
+// where little or nothing grows in sight of the ground beside it (a post in
+// the snow, or on bare rock, is a quarter as good as one in the green). -1 =
+// the world has none. `scoreOut`: how good the pick is.
+static int dropPost(const Planet& p, float sunAngle, float turn, float* scoreOut = nullptr) {
+    int best = -1;
+    float bestScore = -1e30f;
+    for (int i = 0; i < (int)p.outposts.size(); i++) {
+        int carbon = 0;
+        for (const DropPlace& d : dropPlaces(p, i)) carbon = std::max(carbon, d.carbon);
+        float score = dropHour(p.outposts[i].angle, sunAngle, turn);
+        if (score > 0.0f) score *= std::clamp((float)carbon / DROP_GREEN, 0.25f, 1.0f);
+        if (score > bestScore) { bestScore = score; best = i; }
+    }
+    if (scoreOut) *scoreOut = bestScore;
+    return best;
+}
+
+// Degrees a minute the sun moves round a world's sky: worlds do not spin, so
+// it is the world going round its star. 0 for a moon (its sky turns with its
+// planet's year; nobody begins on one), and while the debug panel holds the
+// sun still.
+static float sunTurn(const Planet& p) {
+    return p.orbitParent == app.sunIdx && !p.orbitPinned ? p.orbitSpeed * 3600.0f : 0.0f;
+}
+
 static float dropSpot(int& post) {
     post = -1;
     const Planet& p = homePlanet();
     bool fixed = EM_ASM_INT({ return new URLSearchParams(window.location.search).has('notitle') ? 1 : 0; }) != 0;
     if (fixed || p.outposts.empty()) return -90.0f;
     const float perDeg = p.baseRadius * DEG2RAD;
-    // The post where the sun stands highest (they shut at night: a new
-    // player's first job is to sell something there). Not any post in
-    // daylight: everyone who arrives about now comes down by the same one,
-    // so new players meet. Day moves round a world slowly, and the post
-    // changes only when it does.
     Vec2 toSun = (sunWorldPos() - p.center).normalize();
-    float highest = -2.0f;
-    for (int i = 0; i < (int)p.outposts.size(); i++) {
-        float a = p.outposts[i].angle, sun = cosd(a) * toSun.x + sind(a) * toSun.y;
-        if (sun > highest) { highest = sun; post = i; }
-    }
-    float post0 = p.outposts[post].angle;
-    float best = 1e30f, bestA = post0 + 420.0f / perDeg;
-    for (int tries = 0; tries < 16; tries++) {
-        float side = emscripten_random() < 0.5f ? -1.0f : 1.0f;
-        float a = post0 + side * (400.0f + emscripten_random() * 350.0f) / perDeg;
-        if (p.overWater(a)) continue;
-        float lo = 1e30f, hi = -1e30f;              // how uneven a ship's width of ground is
-        for (float x = -60.0f; x <= 60.0f; x += 20.0f) {
-            float r = p.surfaceRadius(a + x / perDeg);
-            lo = std::fmin(lo, r); hi = std::fmax(hi, r);
-        }
-        if (hi - lo < best) { best = hi - lo; bestA = a; }
-    }
-    return bestA;
+    post = dropPost(p, atan2d(toSun.y, toSun.x), sunTurn(p));
+    // Beside it: where the most grows in sight, and of the places about as
+    // green as that, one of the levellest (any of those, so that people who
+    // arrive together are not all set down on one spot).
+    std::vector<DropPlace> places = dropPlaces(p, post);
+    if (places.empty()) return p.outposts[post].angle + 420.0f / perDeg;
+    int most = 0;
+    for (const DropPlace& d : places) most = std::max(most, d.carbon);
+    int enough = std::min(most, DROP_GREEN);
+    float level = 1e30f;
+    for (const DropPlace& d : places) if (d.carbon >= enough) level = std::fmin(level, d.uneven);
+    std::vector<float> good;
+    for (const DropPlace& d : places) if (d.carbon >= enough && d.uneven <= level + 8.0f) good.push_back(d.angle);
+    float a = good[std::min((int)(emscripten_random() * good.size()), (int)good.size() - 1)];
+    return a + (emscripten_random() - 0.5f) * 40.0f / perDeg;
 }
 
 // My colour (livery.h): the ship's lights and the suit's trim match.
@@ -2037,6 +2149,7 @@ static void setMyHue(int hue) {
 // or arriving in a new system after a jump. Moves things; owns nothing.
 static void startRun() {
     app.lander.reset();
+    gShipBlown = false;
     app.lander.fuel = std::min(gDebug.startFuel, maxFuel());     // enough to get down, no more
     int post;
     float drop = dropSpot(post);
@@ -2068,6 +2181,7 @@ static void startRun() {
     app.spacewalking      = false;
     app.astronaut.active  = false;
     app.suit = 1.0f;
+    app.hits = maxHits();
 
     app.view.focusX = app.lander.pos.x;
     app.view.focusY = app.lander.pos.y;
@@ -2125,6 +2239,12 @@ static void splashDown(const Planet& p, Vec2 at, Vec2 vel, float size);   // def
 
 static void onLanded();    // progress: first landings, the save (defined below)
 static void onCrashed();   // progress: what a crash costs (defined below)
+static void blowUp(const Planet& p, float speed);   // the ship came down too fast (defined with dying)
+static void loadLost();           // what you lost where you died, kept between visits (defined with dying)
+static void clearLost();
+static void saveExplored();       // what you have seen of each world (defined with the world map)
+static void loadExplored();
+static void clearExplored();
 
 // Track altitude every frame; while PLAYING, judge ground contact as a safe
 // landing (slow, upright, flat) or a crash.
@@ -2146,7 +2266,7 @@ static void updateContact() {
     if (alt <= l.radius && !l.clearingGround()) {
         // Speed is judged relative to the body — landing on an orbiting moon
         // means matching its velocity, not the world frame's.
-        bool speedSafe = (l.vel - p.orbitVel).length() < Lander::LANDING_MAX_SPEED;
+        bool speedSafe = (l.vel - p.orbitVel).length() < std::min(gDebug.blowSpeed, Lander::LANDING_MAX_SPEED);
         bool upright = l.isUpright(p);
         bool flat = water || terrainFlat(p, angle);   // water is always level
         app.stuckIdx = app.dominantIdx;
@@ -2156,6 +2276,9 @@ static void updateContact() {
             app.state = LANDED;
             onLanded();
         } else {
+            // Too fast, and it blows up; slow enough but tipped over, or on
+            // ground too steep, and it is wrecked whole, as before.
+            if (!speedSafe) blowUp(p, (l.vel - p.orbitVel).length());
             l.crash();
             l.landingOffset = l.pos - p.center;   // the wreck stays on the body
             app.state = CRASHED;
@@ -2948,6 +3071,19 @@ static bool shipToFetch(int post) {
     return app.spacewalking && app.state == LANDED && app.stuckIdx == app.dominantIdx && app.fetchT <= 0.0f &&
            !holdAtPost(post);
 }
+// What a trader has marked for you ("Show me where": see Waypoints), and
+// how many of it you were short of; -1 for nothing.
+static int gWayAsk = -1, gWayNeed = 0;
+// ...and where the waypoint is now (resolved there).
+struct WayFix {
+    int goal = -1;
+    int planet = -1;        // the world it is on (-1: nothing to point at)
+    Vec2 local;             // where on it, planet-local
+    bool world = false;     // the whole world: fly there
+    bool cave = false;      // in a cave, or under the ground
+    std::string label;      // what the tag says
+};
+static WayFix gWay;
 // Send the open panel its contents: who you are dealing with, whether the
 // hold is in reach, what they pay for each thing you have, the equipment
 // they can build (recipes with have / need), the goods they sell, and where
@@ -3006,6 +3142,7 @@ static void pushTrade() {
              "\",\"kind\":\"" + (bp ? bp->kind : std::string("")) + "\"}";
     }
     j += "],\"room\":" + num(packRoom() + (hold ? holdRoom() : 0));
+    j += ",\"way\":" + num(gWayAsk) + ",\"intro\":" + num((app.flags & App::F_TALKED) ? 0 : 1);
     if (flaresOffered()) {
         j += ",\"flares\":{\"n\":" + num(app.pack[Items::FLARE]) + ",\"max\":" + num(Items::def(Items::FLARE).carry) + ",\"make\":" +
              num(FLARE_MAKE) + ",\"carbon\":" + num(FLARE_CARBON) + ",\"ferrite\":" + num(FLARE_FERRITE) +
@@ -3048,6 +3185,13 @@ static void openTrade(int post) {
     pushTrade();
 }
 
+// The page: the trader's welcome has been heard out (or skipped).
+extern "C" EMSCRIPTEN_KEEPALIVE void tradeIntroDone() {
+    if (app.flags & App::F_TALKED) return;
+    app.flags |= App::F_TALKED;
+    saveGame();
+    if (app.tradePost >= 0) pushTrade();
+}
 static void closeTrade() {
     if (app.tradePost < 0) return;
     app.tradePost = -1;
@@ -3338,6 +3482,7 @@ static void saveGame() {
     std::string s = saveText(app.system.seed, false);
     EM_ASM({ try { localStorage.setItem('visitor:save', UTF8ToString($0)); } catch (e) {} }, s.c_str());
     rememberSystem();
+    saveExplored();
 }
 
 // Read the stored save into window.SAVE_ARR; true when there is one for
@@ -3361,6 +3506,7 @@ static void parkShip(int idx, float angle, float fuel) {
     if (idx < 0 || idx >= (int)app.planets.size() || app.planets[idx].isSun) { idx = app.homeIdx; angle = -90.0f; }
     Planet& p = app.planets[idx];
     Vec2 out(cosd(angle), sind(angle));
+    gShipBlown = false;
     closeTrade();
     app.fetchT = 0.0f;
     app.spacewalking = false;
@@ -3382,6 +3528,7 @@ static void parkShip(int idx, float angle, float fuel) {
     app.crawlers.clear();
     app.bats.clear();
     app.suit = 1.0f;
+    app.hits = maxHits();
     app.view.focusX = app.lander.pos.x;
     app.view.focusY = app.lander.pos.y;
     app.view.scale = gDebug.cameraGroundZoom;
@@ -3397,6 +3544,9 @@ static void applySave() {
     app.jumps = (int)at(i++);
     app.credits = (int)at(i++);
     app.flags = (unsigned int)at(i++);
+    // (A save from before the traders' welcome, 2026-12-05: one who has sold
+    // at a post knows how it goes.)
+    if (app.flags & App::F_SOLD) app.flags |= App::F_TALKED;
     app.everHeld = (unsigned int)at(i++);
     app.lastPostPlanet = (int)at(i++);
     app.lastPostIdx = (int)at(i++);
@@ -3466,9 +3616,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void gameStart(int carryOn) {
     if (carryOn && app.hasSave) {
         applySave();
         loadCharms();
+        loadLost();
+        loadExplored();
     } else {
         newGame();
         clearCharms();
+        clearLost();
+        clearExplored();
         EM_ASM({
             try { localStorage.removeItem('visitor:save'); } catch (e) {}
             if (window.shopForget) window.shopForget();     // (a new game: nothing at the traders has been seen)
@@ -3501,6 +3655,493 @@ static void onLanded() {
     saveGame();
 }
 
+// ============================================================================
+// Dying, and coming back. From the user's board (notes.md, High, 2026-12-04):
+//   "When you die you should drop your stuff but you can go back and pick it
+//    up where you died."
+//   "When you die your ship should regenerate you from your genetic code."
+//   "We need to make ships blow up when they land at too high of a velocity."
+// The rest is my call, unconfirmed: dying is the suit giving out on foot (a
+// fall or a crawler takes the suit, so they end here too) and a ship coming
+// down too fast. A ship that comes down slowly but tipped over, or on ground
+// too steep, is wrecked whole as before (no one dies). Running dry and
+// calling a rescue is not dying: the cargo is still lost then.
+// ============================================================================
+
+// ---- What you lost, where you lost it -----------------------------------------
+// What you carried when you died stays where you fell: a capsule with a light
+// over it, yours alone (the other players do not see it), kept between visits
+// (in the browser, one list a system), until you walk up to it: what fits in
+// the pack comes back to you, the rest waits. A ship's tractor beam (Space)
+// over it takes it all into the hold, as far as the hold has room. A ship
+// that blew up leaves its hold there too, and the pack.
+struct Lost {
+    int planet = -1;
+    Vec2 local;                      // where it lies, from the world's center
+    int items[Items::MATERIALS] = {0};
+};
+static std::vector<Lost> gLost;
+static constexpr int   LOST_MAX = 6;          // the oldest goes when there would be more
+static constexpr float LOST_REACH = 34.0f;    // walk this close and it is yours again
+static constexpr float LOST_HEAP = 80.0f;     // dying this close to one of them adds to it
+static float gLostFullAt = -100.0f;           // (when "the pack is full" was last said there)
+
+static int lostTotal(const Lost& d) {
+    int n = 0;
+    for (int i = 0; i < Items::MATERIALS; i++) n += d.items[i];
+    return n;
+}
+static void saveLost() {
+    std::string s = "[";
+    for (size_t k = 0; k < gLost.size(); k++) {
+        const Lost& d = gLost[k];
+        char buf[80];
+        snprintf(buf, sizeof(buf), "%s%d,%.1f,%.1f", k ? "," : "", d.planet, d.local.x, d.local.y);
+        s += buf;
+        for (int i = 0; i < Items::MATERIALS; i++) s += "," + std::to_string(d.items[i]);
+    }
+    s += "]";
+    EM_ASM({ try { localStorage.setItem('visitor:lost:' + ($0 >>> 0), UTF8ToString($1)); } catch (e) {} },
+           app.system.seed, s.c_str());
+}
+static void loadLost() {
+    gLost.clear();
+    int n = EM_ASM_INT({
+        var a = null;
+        try { a = JSON.parse(localStorage.getItem('visitor:lost:' + ($0 >>> 0)) || 'null'); } catch (e) {}
+        window.LOST_MEM = Array.isArray(a) ? a : null;
+        return window.LOST_MEM ? window.LOST_MEM.length : 0;
+    }, app.system.seed);
+    auto at = [](int i) {
+        return EM_ASM_DOUBLE({ var a = window.LOST_MEM; return a && $0 < a.length ? (+a[$0] || 0) : 0; }, i);
+    };
+    const int per = 3 + Items::MATERIALS;
+    for (int k = 0; k + per <= n && (int)gLost.size() < LOST_MAX; k += per) {
+        Lost d;
+        d.planet = (int)at(k);
+        d.local = Vec2((float)at(k + 1), (float)at(k + 2));
+        for (int i = 0; i < Items::MATERIALS; i++) d.items[i] = std::max(0, (int)at(k + 3 + i));
+        if (d.planet < 0 || d.planet >= (int)app.planets.size() || app.planets[d.planet].isSun || lostTotal(d) <= 0) continue;
+        gLost.push_back(d);
+    }
+    EM_ASM({ window.LOST_MEM = null; });
+}
+// A new game: nothing lost anywhere.
+static void clearLost() {
+    gLost.clear();
+    EM_ASM({
+        try {
+            for (var i = localStorage.length - 1; i >= 0; i--) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf('visitor:lost:') === 0) localStorage.removeItem(k);
+            }
+        } catch (e) {}
+    });
+}
+// Where something let go of at `world` comes to rest: on the rock straight
+// below it (looked for 600 units down), else where it is.
+static Vec2 restingPoint(const Planet& p, Vec2 world) {
+    Vec2 up = (world - p.center).normalize();
+    for (float k = 0.0f; k <= 600.0f; k += 2.0f)
+        if (p.rockAt(world - up * k) > 0.0f) return world - up * std::max(0.0f, k - 3.0f);
+    return world;
+}
+// Leave `a` (and `b`, if given) at a point of a world. False if there was
+// nothing to leave.
+static bool leaveLost(int planet, Vec2 world, const int* a, const int* b) {
+    if (planet < 0 || planet >= (int)app.planets.size() || app.planets[planet].isSun) return false;
+    Lost d;
+    d.planet = planet;
+    d.local = world - app.planets[planet].center;
+    for (int i = 0; i < Items::MATERIALS; i++) d.items[i] = a[i] + (b ? b[i] : 0);
+    if (lostTotal(d) <= 0) return false;
+    for (Lost& o : gLost)
+        if (o.planet == planet && (o.local - d.local).length() < LOST_HEAP) {
+            for (int i = 0; i < Items::MATERIALS; i++) o.items[i] += d.items[i];
+            saveLost();
+            return true;
+        }
+    if ((int)gLost.size() >= LOST_MAX) gLost.erase(gLost.begin());
+    gLost.push_back(d);
+    saveLost();
+    return true;
+}
+// Each frame: on foot beside one of them, take back what fits; the ship's
+// beam over one takes it into the hold.
+static void updateLost() {
+    if (gLost.empty() || app.titleOpen) return;
+    const Planet& p = dominantPlanet();
+    bool changed = false;
+    for (size_t k = 0; k < gLost.size();) {
+        Lost& d = gLost[k];
+        if (d.planet != app.dominantIdx) { k++; continue; }
+        Vec2 world = p.center + d.local;
+        int took = 0, before = lostTotal(d);
+        if (app.spacewalking && (app.astronaut.pos - world).length() < LOST_REACH) {
+            for (int i = 0; i < Items::MATERIALS; i++) {
+                int n = addItem(i, d.items[i]);
+                d.items[i] -= n;
+                took += n;
+            }
+            if (lostTotal(d) > 0 && app.playTime - gLostFullAt > 6.0f) {
+                gLostFullAt = app.playTime;
+                notice("Your pack is full: the rest waits here (the ship's beam takes it all)");
+            }
+        } else if (!app.spacewalking && app.lander.beamOn && app.state == PLAYING &&
+                   (pointInTriangle(world, app.lander.beamA, app.lander.beamB, app.lander.beamC) ||
+                    (app.lander.pos - world).length() < 60.0f)) {
+            for (int i = 0; i < Items::MATERIALS; i++) {
+                int n = addItem(i, d.items[i], true);
+                d.items[i] -= n;
+                took += n;
+            }
+            if (lostTotal(d) > 0 && app.playTime - gLostFullAt > 6.0f) {
+                gLostFullAt = app.playTime;
+                notice("The hold is full: the rest waits here");
+            }
+        }
+        if (took > 0) {
+            changed = true;
+            const float col[3] = {app.astronaut.livery.glow[0], app.astronaut.livery.glow[1], app.astronaut.livery.glow[2]};
+            for (int j = 0; j < 14; j++) {
+                float a = fxRand() * 360.0f, sp = 1.0f + 2.5f * fxRand();
+                spawnParticle(world, Vec2(cosd(a), sind(a)) * sp, 0.4f + 0.4f * fxRand(), 1.2f + fxRand(), col, 0);
+            }
+        }
+        if (lostTotal(d) <= 0) {
+            if (before > 0) notice("You have it all back");
+            gLost.erase(gLost.begin() + k);
+            changed = true;
+        } else {
+            k++;
+        }
+    }
+    if (changed) saveLost();
+}
+// The HUD: a tag at the edge of the screen the nearest of them on this world
+// is past, while it is off the screen ("What you lost 1.2k >").
+static int gLostHudKey = -2;
+static void lostHint() {
+    float along = 0.0f;
+    bool show = false;
+    const Planet& p = dominantPlanet();
+    if (!app.titleOpen && !p.isSun && !app.mapMode && (app.spacewalking || app.state != PLAYING || app.lander.altitude < 6000.0f)) {
+        Vec2 at = playerPos() - p.center;
+        float here = atan2d(at.y, at.x), best = 1e12f;
+        for (const Lost& d : gLost) {
+            if (d.planet != app.dominantIdx) continue;
+            float da = atan2d(d.local.y, d.local.x) - here;
+            da -= 360.0f * roundf(da / 360.0f);
+            float dd = da * DEG2RAD * p.baseRadius;
+            Vec2 sc = worldToScreen(p.center + d.local);
+            bool seen = fabsf(sc.x - app.width * 0.5f) < app.width * 0.5f - 20.0f && fabsf(sc.y - app.height * 0.5f) < app.height * 0.5f;
+            if (fabsf(dd) < best) { best = fabsf(dd); along = dd; show = !seen; }
+        }
+    }
+    float ad = fabsf(along);
+    int bucket = ad < 1000.0f ? (int)(ad / 10.0f) : 100 + (int)(ad / 100.0f);
+    int key = show ? bucket * 2 + (along > 0.0f ? 1 : 0) : -1;
+    if (key == gLostHudKey) return;
+    gLostHudKey = key;
+    EM_ASM({ if (window.setLostHint) window.setLostHint($0, $1); }, along, show ? 1 : 0);
+}
+// Draw them: a capsule in your colours on the ground, a soft light pulsing
+// round it, and a thin shaft of light straight up, to be seen from far off.
+// Drawn over the dark (it is a light), inside an active world-space batch.
+static void drawLost(Renderer2D& r, float time) {
+    const Planet& p = dominantPlanet();
+    const Livery& lv = app.astronaut.livery;
+    float px = 1.0f / std::max(app.view.scale, 1e-4f);
+    for (const Lost& d : gLost) {
+        if (d.planet != app.dominantIdx) continue;
+        Vec2 at = p.center + d.local, up = d.local.normalize(), side(-up.y, up.x);
+        float pulse = 0.5f + 0.5f * sinf(time * 3.0f + d.local.x * 0.01f);
+        r.setBlend(Renderer2D::Blend::Additive);
+        using Color = Renderer2D::Color;
+        Color base{lv.glow[0], lv.glow[1], lv.glow[2], 0.22f + 0.10f * pulse}, top{lv.glow[0], lv.glow[1], lv.glow[2], 0.0f};
+        float w = std::max(1.5f, 1.5f * px);
+        Vec2 a0 = at + side * w, a1 = at - side * w, tip = at + up * 900.0f;
+        r.triangleV(a0, base, a1, base, tip, top);
+        r.fill(lv.glow[0], lv.glow[1], lv.glow[2], 0.07f + 0.06f * pulse);
+        r.circle(at.x + up.x * 6.0f, at.y + up.y * 6.0f, 16.0f + 4.0f * pulse, 20);
+        r.setBlend(Renderer2D::Blend::Normal);
+        // The capsule: a rounded box standing on end, the trim round its middle.
+        Vec2 c = at + up * 7.0f;
+        r.fill(0.92f, 0.93f, 0.95f, 1.0f);
+        r.circle(c.x + up.x * 3.5f, c.y + up.y * 3.5f, 4.5f, 12);
+        r.circle(c.x - up.x * 3.5f, c.y - up.y * 3.5f, 4.5f, 12);
+        Vec2 q0 = c + side * 4.5f + up * 3.5f, q1 = c - side * 4.5f + up * 3.5f, q2 = c - side * 4.5f - up * 3.5f, q3 = c + side * 4.5f - up * 3.5f;
+        r.quad(q0.x, q0.y, q1.x, q1.y, q2.x, q2.y, q3.x, q3.y);
+        r.fill(lv.dye[0], lv.dye[1], lv.dye[2], 1.0f);
+        Vec2 b0 = c + side * 4.6f + up * 1.2f, b1 = c - side * 4.6f + up * 1.2f, b2 = c - side * 4.6f - up * 1.2f, b3 = c + side * 4.6f - up * 1.2f;
+        r.quad(b0.x, b0.y, b1.x, b1.y, b2.x, b2.y, b3.x, b3.y);
+        r.setBlend(Renderer2D::Blend::Additive);
+        r.fill(lv.hot[0], lv.hot[1], lv.hot[2], 0.6f + 0.4f * pulse);
+        r.circle(c.x + up.x * 5.0f, c.y + up.y * 5.0f, 1.6f, 8);
+        r.setBlend(Renderer2D::Blend::Normal);
+    }
+}
+
+// ---- The ship blows up -----------------------------------------------------------
+// Too fast onto the ground (or the water), and the ship goes up: a flash that
+// lights the land round it, a fireball in the exhaust's own fire and smoke,
+// burning pieces and bits of hull thrown out, the view shaken. What is left
+// is a scorch mark and a few black pieces, smouldering. R calls the rescue as
+// before. The other players see it go up too.
+struct Boom {
+    int planet = -1;
+    Vec2 local;            // from the world's center
+    float t = 0.0f;        // seconds since
+    float size = 1.0f;     // 1 = at the landing limit; more, the faster it came down
+    bool mine = false;     // (only mine feeds the exhaust's grid: it is round my ship)
+};
+static std::vector<Boom> gBooms;
+static constexpr float BOOM_TIME = 3.0f;      // flash, fire and shake are over by then
+
+static void startBoom(const Planet& p, Vec2 world, float size, bool mine, const Livery& lv) {
+    int planet = (int)(&p - &app.planets[0]);
+    if (gBooms.size() >= 4) gBooms.erase(gBooms.begin());
+    Boom b;
+    b.planet = planet;
+    b.local = world - p.center;
+    b.size = size;
+    b.mine = mine;
+    gBooms.push_back(b);
+    if (planet != app.dominantIdx) return;
+    Vec2 up = b.local.normalize(), side(-up.y, up.x);
+    auto dirUp = [&](float spread) {           // a way out from the ground: up, give or take `spread` degrees
+        float a = (fxRand() - 0.5f) * 2.0f * spread;
+        return up * cosd(a) + side * sind(a);
+    };
+    for (int i = 0; i < 46; i++) {             // burning bits
+        const float hot[3] = {1.0f, 0.55f + 0.35f * fxRand(), 0.15f + 0.2f * fxRand()};
+        spawnParticle(world + up * 6.0f, dirUp(95.0f) * ((2.0f + 6.0f * fxRand()) * size), 0.6f + 1.0f * fxRand(),
+                      1.6f + 2.2f * fxRand(), hot, 2);
+    }
+    for (int i = 0; i < 20; i++) {             // the hull, in pieces
+        const float* c = i % 3 == 0 ? lv.crown : lv.wing;
+        const float col[3] = {c[0] * 0.8f, c[1] * 0.8f, c[2] * 0.8f};
+        spawnParticle(world + up * 6.0f, dirUp(80.0f) * ((1.8f + 4.5f * fxRand()) * size), 1.4f + 1.2f * fxRand(),
+                      1.5f + 1.8f * fxRand(), col, 7);
+    }
+    for (int i = 0; i < 26; i++) {             // smoke
+        const float col[3] = {0.16f, 0.15f, 0.15f};
+        spawnParticle(world + up * (4.0f + 20.0f * fxRand()), dirUp(120.0f) * (0.3f + 1.4f * fxRand()),
+                      2.5f + 2.5f * fxRand(), 9.0f + 9.0f * fxRand(), col, 3);
+    }
+}
+static void blowUp(const Planet& p, float speed) {
+    gShipBlown = true;
+    float size = std::clamp(speed / std::max(gDebug.blowSpeed, 0.5f), 1.0f, 2.2f);
+    startBoom(p, app.lander.pos, size, true, app.lander.livery);
+}
+// The exhaust's grid takes the fireball (updatePlume calls it each frame):
+// a ring of fire thrown out and up for the first part of a second.
+static bool boomFeedsPlume() {
+    for (const Boom& b : gBooms) if (b.mine && b.t < 1.2f) return true;
+    return false;
+}
+static void boomPlume(Plume& pl, float timeScale) {
+    for (const Boom& b : gBooms) {
+        if (!b.mine || b.t > 0.35f || b.planet != app.dominantIdx) continue;
+        Vec2 up = b.local.normalize(), side(-up.y, up.x);
+        Vec2 at = pl.openAbove(b.local + up * 4.0f, up, Plume::CELL * 4.0f);
+        for (int k = 0; k < 10; k++) {
+            float a = -85.0f + 170.0f * (k + fxRand()) / 10.0f;
+            Vec2 dir = up * cosd(a) + side * sind(a);
+            float sp = (1.6f + 1.4f * fxRand()) * b.size;
+            pl.inject(at, at + dir * (Plume::CELL * 3.0f), dir * sp, 16.0f * b.size, 2.6f * timeScale, 0.9f * timeScale, 0.9f);
+        }
+    }
+}
+// Each frame: the clocks, the shake, and the smoulder over my wreck.
+static void updateBooms(float dt) {
+    for (size_t i = 0; i < gBooms.size();) {
+        gBooms[i].t += dt;
+        if (gBooms[i].t > BOOM_TIME && !(gBooms[i].mine && gShipBlown)) gBooms.erase(gBooms.begin() + i);
+        else i++;
+    }
+    if (gShipBlown && app.state == CRASHED && app.stuckIdx == app.dominantIdx && fxRand() < 6.0f * dt) {
+        const Planet& p = dominantPlanet();
+        Vec2 up = (app.lander.pos - p.center).normalize();
+        const float col[3] = {0.2f, 0.19f, 0.19f};
+        spawnParticle(app.lander.pos + up * 4.0f + Vec2(up.y, -up.x) * ((fxRand() - 0.5f) * 30.0f),
+                      up * (0.4f + 0.4f * fxRand()), 3.0f + 2.0f * fxRand(), 6.0f + 6.0f * fxRand(), col, 3);
+    }
+}
+// How hard the view shakes now, in pixels.
+static float boomShake() {
+    float s = 0.0f;
+    for (const Boom& b : gBooms) {
+        if (b.planet != app.dominantIdx || b.t > 0.9f) continue;
+        Vec2 at = app.planets[b.planet].center + b.local;
+        float near = 1.0f - std::min(1.0f, (at - playerPos()).length() / 1500.0f);
+        float k = 1.0f - b.t / 0.9f;
+        s = std::max(s, 14.0f * b.size * k * k * near);
+    }
+    return s;
+}
+// What is left: a scorch on the ground and a few black pieces, at `world`
+// (where the ship stood). Inside an active world-space batch.
+static void drawWreck(Renderer2D& r, const Planet& p, Vec2 world, const Livery& lv) {
+    // On the ground where the ship's shadow lay (drawBlobShadow: below the
+    // silhouette line, the ground seen from a little above).
+    float ang = atan2d(world.y - p.center.y, world.x - p.center.x);
+    Vec2 up(cosd(ang), sind(ang)), side(-up.y, up.x);
+    const float RX = 50.0f, RY = RX * 0.64f;
+    Vec2 foot = p.center + up * (p.visibleRadius(ang) - 30.0f * 0.64f);
+    unsigned int h = (unsigned int)(int)(world.x * 7.0f) * 2654435761u ^ (unsigned int)(int)(world.y * 3.0f);
+    auto rnd = [&h]() { h = h * 1664525u + 1013904223u; return (h >> 8) * (1.0f / 16777216.0f); };
+    // The scorch: a dark core fading out to its rim.
+    using Color = Renderer2D::Color;
+    Color dark{0.04f, 0.035f, 0.03f, 0.62f}, clear{0.04f, 0.035f, 0.03f, 0.0f};
+    const int SEG = 24;
+    for (int i = 0; i < SEG; i++) {
+        float a0 = (float)i / SEG * 6.2831853f, a1 = (float)(i + 1) / SEG * 6.2831853f;
+        Vec2 i0 = foot + side * (cosf(a0) * RX * 0.5f) + up * (sinf(a0) * RY * 0.5f);
+        Vec2 i1 = foot + side * (cosf(a1) * RX * 0.5f) + up * (sinf(a1) * RY * 0.5f);
+        Vec2 o0 = foot + side * (cosf(a0) * RX) + up * (sinf(a0) * RY);
+        Vec2 o1 = foot + side * (cosf(a1) * RX) + up * (sinf(a1) * RY);
+        r.triangleV(foot, dark, i0, dark, i1, dark);
+        r.triangleV(i0, dark, o0, clear, o1, clear);
+        r.triangleV(i0, dark, o1, clear, i1, dark);
+    }
+    // The pieces: bent plates, charred, lying about in it.
+    for (int i = 0; i < 7; i++) {
+        float x = (rnd() - 0.5f) * 1.5f * RX, y = (rnd() - 0.5f) * RY;
+        float s = 4.0f + 6.0f * rnd(), tilt = (rnd() - 0.5f) * 100.0f;
+        Vec2 c = foot + side * x + up * (y + s * 0.3f);
+        Vec2 d0 = side * cosd(tilt) + up * sind(tilt), d1(-d0.y, d0.x);
+        float k = 0.35f + 0.3f * rnd();
+        r.fill(lv.wing[0] * k, lv.wing[1] * k, lv.wing[2] * k, 1.0f);
+        Vec2 p0 = c + d0 * s + d1 * (s * 0.3f), p1 = c - d0 * (s * 0.7f) + d1 * (s * 0.5f), p2 = c - d0 * s - d1 * (s * 0.2f);
+        r.triangle(p0.x, p0.y, p1.x, p1.y, p2.x, p2.y);
+    }
+}
+// The flash and the ring of the blast, over the dark (they are light).
+// Inside an active world-space batch.
+static void drawBoomFx(Renderer2D& r) {
+    const Planet& p = dominantPlanet();
+    r.setBlend(Renderer2D::Blend::Additive);
+    for (const Boom& b : gBooms) {
+        if (b.planet != app.dominantIdx || b.t > 1.2f) continue;
+        Vec2 at = p.center + b.local + b.local.normalize() * 10.0f;
+        float k = 1.0f - b.t / 1.2f;
+        float flash = b.t < 0.12f ? 1.0f : std::max(0.0f, 1.0f - (b.t - 0.12f) / 0.5f);
+        r.fill(1.0f, 0.78f, 0.45f, 0.40f * flash);
+        r.circle(at.x, at.y, (30.0f + 80.0f * std::min(1.0f, b.t / 0.25f)) * b.size, 28);
+        r.fill(1.0f, 0.95f, 0.80f, 0.75f * flash);
+        r.circle(at.x, at.y, (14.0f + 26.0f * std::min(1.0f, b.t / 0.2f)) * b.size, 20);
+        // The ring: out along the ground and up, thinning.
+        float ring = (30.0f + 420.0f * sqrtf(b.t / 1.2f)) * b.size, px = 1.0f / std::max(app.view.scale, 1e-4f);
+        r.fill(1.0f, 0.8f, 0.6f, 0.35f * k * k);
+        const int SEG = 40;
+        Vec2 prev = at + Vec2(ring, 0.0f);
+        for (int i = 1; i <= SEG; i++) {
+            float a = (float)i / SEG * 6.2831853f;
+            Vec2 next = at + Vec2(cosf(a), sinf(a)) * ring;
+            r.line(prev.x, prev.y, next.x, next.y, std::max(2.0f * px, 5.0f * k));
+            prev = next;
+        }
+    }
+    r.setBlend(Renderer2D::Blend::Normal);
+}
+
+// ---- Grown again from your genetic code -------------------------------------------
+// When you die, the ship makes you again beside it: a strand of light from
+// the hull to the ground, a double helix spinning up out of it as tall as
+// you, a glow filling out round it, a flash, and you are standing there with
+// a full suit. Nothing answers the keys meanwhile (a couple of seconds).
+static constexpr float REGROW_TIME = 2.6f;
+static float gRegrowT = -1.0f;      // seconds into it (-1 = not)
+static Vec2 gRegrowLocal;           // where you will stand, from the world's center
+static int gRegrowPlanet = -1;
+
+static void startRegrow() {
+    if (app.state != LANDED) return;
+    const Planet& p = app.planets[app.stuckIdx];
+    float ang = atan2d(app.lander.pos.y - p.center.y, app.lander.pos.x - p.center.x);
+    ang += 38.0f / (p.baseRadius * DEG2RAD);
+    float surfR = p.visibleRadius(ang);
+    gRegrowLocal = Vec2(cosd(ang), sind(ang)) * (surfR + Astronaut::RADIUS + 2.0f);
+    gRegrowPlanet = app.stuckIdx;
+    gRegrowT = 0.0f;
+    app.spacewalking = false;
+    app.astronaut.active = false;
+}
+static void updateRegrow(float dt) {
+    static bool shown = false;
+    if (gRegrowT < 0.0f) {
+        if (shown) { shown = false; EM_ASM({ if (window.setRegrow) window.setRegrow(-1); }); }
+        return;
+    }
+    if (app.state != LANDED || gRegrowPlanet != app.stuckIdx) { gRegrowT = -1.0f; return; }
+    gRegrowT += dt;
+    // (The page's loading bar, as the user asked on the board: "Maybe it
+    // shows an animation of a double helix and a loading bar type thing.")
+    shown = true;
+    EM_ASM({ if (window.setRegrow) window.setRegrow($0); }, std::min(1.0f, gRegrowT / REGROW_TIME));
+    if (gRegrowT < REGROW_TIME) return;
+    gRegrowT = -1.0f;
+    const Planet& p = app.planets[gRegrowPlanet];
+    Vec2 at = p.center + gRegrowLocal;
+    app.astronaut.spawn(at);
+    app.spacewalking = true;
+    app.suit = 1.0f;
+    app.hits = maxHits();
+    app.airOut = 0.0f;
+    const float col[3] = {app.astronaut.livery.hot[0], app.astronaut.livery.hot[1], app.astronaut.livery.hot[2]};
+    for (int i = 0; i < 24; i++) {
+        float a = fxRand() * 360.0f, sp = 1.0f + 3.0f * fxRand();
+        spawnParticle(at, Vec2(cosd(a), sind(a)) * sp, 0.3f + 0.4f * fxRand(), 1.0f + fxRand(), col, 0);
+    }
+}
+static bool regrowing() { return gRegrowT >= 0.0f; }
+// Over the dark (it is light), inside an active world-space batch.
+static void drawRegrow(Renderer2D& r, float time) {
+    if (gRegrowT < 0.0f || gRegrowPlanet != app.dominantIdx) return;
+    const Planet& p = dominantPlanet();
+    const Livery& lv = app.astronaut.livery;
+    Vec2 up = gRegrowLocal.normalize(), side(-up.y, up.x);
+    // (Where the figure will be drawn: on the walking line, below its body.)
+    Vec2 feet = p.center + gRegrowLocal - up * (Astronaut::RADIUS + NearField::WALK_DROP);
+    Vec2 stand = feet + up * 20.0f;
+    float k = gRegrowT / REGROW_TIME;
+    float in = std::min(1.0f, gRegrowT / 0.4f);
+    float px = 1.0f / std::max(app.view.scale, 1e-4f);
+    r.setBlend(Renderer2D::Blend::Additive);
+    // The strand from the hull.
+    Vec2 hull = app.lander.pos + up * 4.0f;
+    r.fill(lv.glow[0], lv.glow[1], lv.glow[2], 0.45f * in * (1.0f - 0.5f * k));
+    r.line(hull.x, hull.y, feet.x + up.x * 4.0f, feet.y + up.y * 4.0f, std::max(1.5f * px, 2.0f));
+    // The helix, climbing as it goes.
+    float tall = 44.0f * std::min(1.0f, k / 0.7f);
+    const int N = 24;
+    for (int j = 0; j < N; j++) {
+        float y = tall * j / (N - 1);
+        float ph = j * 0.62f + time * 7.0f;
+        float w = 10.0f * (0.6f + 0.4f * sinf(j * 0.3f + 1.0f));
+        Vec2 a = feet + up * y + side * (sinf(ph) * w), b = feet + up * y - side * (sinf(ph) * w);
+        float front = 0.5f + 0.5f * cosf(ph);
+        r.fill(lv.bright[0], lv.bright[1], lv.bright[2], (0.35f + 0.55f * front) * in);
+        r.circle(a.x, a.y, 1.9f + 0.9f * front, 8);
+        r.fill(lv.glow[0], lv.glow[1], lv.glow[2], (0.35f + 0.55f * (1.0f - front)) * in);
+        r.circle(b.x, b.y, 1.9f + 0.9f * (1.0f - front), 8);
+        if (j % 2 == 0) {
+            r.fill(lv.hot[0], lv.hot[1], lv.hot[2], 0.25f * in);
+            r.line(a.x, a.y, b.x, b.y, std::max(1.0f * px, 0.8f));
+        }
+    }
+    // The body filling out round it, and the flash at the end.
+    float fill = smoothstepf(0.35f, 0.95f, k);
+    r.fill(lv.glow[0], lv.glow[1], lv.glow[2], 0.28f * fill);
+    r.ellipse(stand.x, stand.y, 12.0f * fill + 2.0f, 22.0f * fill + 2.0f, 20);
+    float flash = smoothstepf(0.88f, 1.0f, k);
+    r.fill(lv.hot[0], lv.hot[1], lv.hot[2], 0.55f * flash);
+    r.circle(stand.x, stand.y, 8.0f + 22.0f * flash, 20);
+    r.setBlend(Renderer2D::Blend::Normal);
+}
+
 // Lose the pack, the hold and the cows in it. (Your kit is kept.)
 static void loseCargo() {
     for (int i = 0; i < Items::MATERIALS; i++) app.pack[i] = app.hold[i] = 0;
@@ -3511,7 +4152,15 @@ static void loseCargo() {
 static void onCrashed() {
     closeTrade();
     app.warp = 1;
+    // What was aboard stays by the wreck (not in the star: that is the end of it).
+    bool left = false;
+    if (app.stuckIdx >= 0 && !app.planets[app.stuckIdx].isSun) {
+        const Planet& p = app.planets[app.stuckIdx];
+        Vec2 up = (app.lander.pos - p.center).normalize(), side(-up.y, up.x);
+        left = leaveLost(app.stuckIdx, restingPoint(p, app.lander.pos + side * 46.0f + up * 20.0f), app.pack, app.hold);
+    }
     loseCargo();
+    EM_ASM({ window.WRECK_BLOWN = $0; window.WRECK_LEFT = $1; }, gShipBlown ? 1 : 0, left ? 1 : 0);
     saveGame();          // saved where the rescue will set you down: no reloading out of it
 }
 
@@ -3564,18 +4213,35 @@ static void drawFetchBeam(Renderer2D& r) {
 // lift off: set down by the last post you traded at, on a world where carbon
 // grows, with fuel enough for a hop.
 static void rescue() {
-    if (app.state != CRASHED) { loseCargo(); app.lander.crash(); }
+    bool crashed = app.state == CRASHED, blown = crashed && gShipBlown;
+    int wreckAt = app.stuckIdx;
+    if (!crashed) { loseCargo(); app.lander.crash(); }
     int planet;
     float angle;
     rescueSpot(planet, angle);
     parkShip(planet, angle, gDebug.startFuel);
     const Planet& p = app.planets[planet];
-    showEvent("Rescued", "The locals set you down on " + displayName(p) + ". Your cargo is gone; your equipment is not.");
+    bool waiting = false;
+    for (const Lost& d : gLost) waiting = waiting || (crashed && d.planet == wreckAt);
+    std::string where = wreckAt == planet ? std::string("by the wreck") : "by the wreck on " + displayName(app.planets[wreckAt]);
+    if (blown) {
+        // You went up with the ship: the new one grows you again.
+        startRegrow();
+        showEvent("Rescued", "The locals brought a new ship to " + displayName(p) + ", and it grew you a new body from your genetic code." +
+                             (waiting ? " What you carried lies " + where + ": go back for it." : ""));
+    } else {
+        showEvent("Rescued", "The locals set you down on " + displayName(p) + "." +
+                             (waiting ? " What you carried lies " + where + ": go back for it." : " Your cargo is gone; your equipment is not."));
+    }
     saveGame();
 }
 
-// The suit ran out: you black out and wake in the ship without your pack.
-static void blackout() {
+// The last hit is gone: you die, and the ship grows you a new body. What
+// you carried stays where you fell. `cause` says what did it.
+enum Death { DIED_HURT = 0, DIED_FALL, DIED_AIR };
+static void blackout(int cause = DIED_HURT) {
+    // What you carried stays where you fell.
+    bool left = leaveLost(app.dominantIdx, restingPoint(dominantPlanet(), app.astronaut.pos), app.pack, nullptr);
     for (int i = 0; i < Items::MATERIALS; i++) app.pack[i] = 0;
     app.inventoryDirty = true;
     closeTrade();
@@ -3583,8 +4249,24 @@ static void blackout() {
     app.astronaut.active = false;
     app.suit = 1.0f;
     app.suitWarned = 0;
-    showEvent("Your suit gave out", "You woke up in the ship. Everything you were carrying is gone.");
+    app.airOut = 0.0f;
+    app.hits = maxHits();
+    startRegrow();
+    showEvent(cause == DIED_AIR ? "You ran out of air" : cause == DIED_FALL ? "The fall killed you" : "You were killed",
+              std::string("The ship grew you a new body from your genetic code.") +
+              (left ? " What you carried lies where you fell: go back for it." : ""));
     saveGame();
+}
+
+// Take `n` hits (a bite, a fall, no air); the last one kills.
+static void hurt(int n, int cause) {
+    if (n <= 0 || !app.spacewalking) return;
+    app.hits = std::max(0, app.hits - n);
+    app.hurtFlash = 1.0f;
+    app.healIn = 0.0f;
+    EM_ASM({ if (window.hitsLost) window.hitsLost(); });
+    if (app.hits <= 0) { blackout(cause); return; }
+    if (app.hits == 1) notice("One hit left: the ship, a trader or a module heals you");
 }
 
 // ============================================================================
@@ -3620,15 +4302,16 @@ static float suitRate(int* hazard) {
     return r / Trade::suitScale(app.upgrades[Trade::Seals]);
 }
 
-// F: breathe carbon — five of it tops the suit up by a quarter.
+// F on foot: the suit makes air from carbon — five of it fills a quarter of
+// the air bar. (Air only: it never heals a hit.)
 static void useCarbon() {
     if (!app.spacewalking) return;
-    if (app.suit > 0.97f) { notice("The suit is full"); return; }
+    if (app.suit > 0.97f) { notice("Your air is full"); return; }
     if (app.pack[Trade::CARBON] < 5) { notice("Needs 5 carbon (gather plants with the collector)"); return; }
     app.pack[Trade::CARBON] -= 5;
     app.inventoryDirty = true;
     app.suit = std::min(1.0f, app.suit + 0.25f * (wears(Charm::DEEP_BREATH) ? Charm::BREATH : 1.0f));
-    notice("Suit recharged with carbon");
+    notice("Made air from 5 carbon");
 }
 
 // F held aboard (or a press held on the fuel gauge): the ship makes fuel from
@@ -3692,24 +4375,46 @@ static bool landedDry() {
 }
 
 static void updateSuit(float dt) {
-    // Full again in a couple of seconds aboard the ship, at a trader's stall,
-    // or in a room (anyone's).
+    // Air full again in a couple of seconds aboard the ship, at a trader's
+    // stall, or in a room (anyone's); hits come back there one at a time.
     bool refill = !app.spacewalking || app.nearPost >= 0 || app.inRoom >= 0;
     if (refill) {
         app.suit = std::min(1.0f, app.suit + dt / 2.0f);
+        app.airOut = 0.0f;
+        if (app.hits < maxHits()) {
+            app.healIn -= dt;
+            if (app.healIn <= 0.0f) {
+                app.hits++;
+                app.healIn = 0.45f;
+                EM_ASM({ if (window.hitsGained) window.hitsGained(); });
+            }
+        }
     } else {
-        app.suit -= suitRate(nullptr) * dt;
+        app.suit = std::max(0.0f, app.suit - suitRate(nullptr) * dt);
+        app.healIn = 0.0f;
     }
     if (app.suit > 0.5f) app.suitWarned = 0;
     if (!app.spacewalking) return;
-    if (app.suit < 0.25f && app.suitWarned < 1) {
+    if (app.suit < 0.25f && app.suitWarned < 1 && suitRate(nullptr) > 0.0f) {
         app.suitWarned = 1;
-        showEvent("Suit at 25%", "Head back to the ship or a trader, or press F to breathe carbon.");
-    } else if (app.suit < 0.10f && app.suitWarned < 2) {
-        app.suitWarned = 2;
-        showEvent("Suit at 10%", "When it runs out you lose everything you are carrying.");
+        showEvent("Air at 25%", "Head back to the ship, a trader or a module, or press F to make air from carbon.");
     }
-    if (app.suit <= 0.0f) blackout();
+    // (Where the air can be breathed, an empty bar does no harm.)
+    if (app.suit <= 0.0f && suitRate(nullptr) > 0.0f) {
+        if (app.suitWarned < 2) {
+            app.suitWarned = 2;
+            app.airOut = 0.0f;
+            showEvent("Out of air", "You lose a hit every " + std::to_string((int)lroundf(gDebug.airHurt)) +
+                                    " seconds until you get back to the ship, a trader or a module.");
+        }
+        app.airOut += dt;
+        if (app.airOut >= std::max(0.5f, gDebug.airHurt)) {
+            app.airOut = 0.0f;
+            hurt(1, DIED_AIR);
+        }
+    } else {
+        app.airOut = 0.0f;
+    }
 }
 
 // ============================================================================
@@ -3747,10 +4452,14 @@ static constexpr float HIT_STOP = 0.06f;            // seconds the fight freezes
 static constexpr float CRAWLER_POST_CLEAR = 450.0f; // none come up this near a post (along the ground)
 static constexpr int CRAWLER_CARBON = 2;            // what one leaves
 static constexpr int BAT_CARBON = 1;
-static constexpr float BAT_BITE = 0.67f;            // a bat's bite, as a share of a crawler's
 static constexpr float BAT_ROOST_RANGE = 520.0f;    // roosts this near someone underground get a bat
 static constexpr int SERPENT_CARBON = 6;            // what a sea serpent leaves
-static constexpr float SERPENT_BITE = 1.25f;        // its bite, as a share of a crawler's
+// Hits a bite takes: a crawler's and a bat's gDebug.biteHits, a serpent's
+// one more. (kind: 0 crawler, 1 bat, 2 serpent)
+static int biteHits(int kind) {
+    int n = (int)lroundf(gDebug.biteHits);
+    return n <= 0 ? 0 : kind == 2 ? n + 1 : n;
+}
 static constexpr float SERPENT_DEEP = 110.0f;       // water this deep can hide one (a sea or a lake, not a pond)
 static constexpr float SERPENT_BACK = 300.0f;       // seconds before another comes, once one is killed
 // (The names the player reads changed on 2026-11-30 and the code's did not:
@@ -3851,11 +4560,14 @@ static bool spawnCrawler(const Planet& p, Vec2 playerLocal) {
     return false;
 }
 
-// Charm::LEECH: a kill gives a little of the suit back (motes of it come to
-// you from where the thing died, `at`, as drawn).
+// Charm::LEECH: every LEECH_KILLS-th kill gives a hit back (motes of it come
+// to you from where the thing died, `at`, as drawn).
 static void leechKill(Vec2 at) {
-    if (!wears(Charm::LEECH) || app.suit >= 1.0f) return;
-    app.suit = std::min(1.0f, app.suit + Charm::LEECH_SUIT);
+    if (!wears(Charm::LEECH) || app.hits >= maxHits()) return;
+    if (++app.leechKills < Charm::LEECH_KILLS) return;
+    app.leechKills = 0;
+    app.hits++;
+    EM_ASM({ if (window.hitsGained) window.hitsGained(); });
     const Charm::Def& d = Charm::def(Charm::LEECH);
     const float col[3] = {d.r, d.g, d.b};
     for (int i = 0; i < 7; i++)
@@ -3865,10 +4577,13 @@ static void leechKill(Vec2 at) {
 // The blade (the hand tool's third mode). Drawn, it is carried at a
 // guard and you turn to face the cursor; a click cuts across the line to
 // the cursor, and the blade stays pointed at it for a while afterwards.
+static bool inNaturalCave();
 static void updateSword(float dt, bool live) {
     Astronaut& a = app.astronaut;
     bool click = Input::takeClick();     // (taken every frame: a click made with the laser out is not saved up)
     a.swordOut = app.spacewalking && app.toolMode == TOOL_SWORD && !app.placing;
+    // (Drawn in a cave: the task line's step for it is done.)
+    if (a.swordOut && !(app.flags & App::F_BLADED) && inNaturalCave()) app.flags |= App::F_BLADED;
     a.bladeScale = wears(Charm::LONG_EDGE) ? Charm::EDGE_REACH : 1.0f;
     a.faceAim = false;
     if (!a.swordOut) app.swordQueued = false;
@@ -4073,25 +4788,24 @@ static void updateSword(float dt, bool live) {
     }
 }
 
-// A bite (from a crawler or a bat whose body is at `from`): a piece of the
-// suit meter, a red flash, and a shove away from it.
-static void takeBite(Vec2 from, float share) {
+// A bite (from a crawler or a bat whose body is at `from`): `n` hits, a red
+// flash, and a shove away from it.
+static void takeBite(Vec2 from, int n) {
     Astronaut& a = app.astronaut;
     const Planet& p = dominantPlanet();
     Vec2 me = a.pos - p.center, up = me.normalize();
     Vec2 rel = me + up * Astronaut::BODY_UP - from;
     float d = rel.length();
-    app.biteCooldown = 0.9f;
-    app.hurtFlash = 1.0f;
-    app.suit = std::max(0.0f, app.suit - share);
+    app.biteCooldown = 1.2f;
     Vec2 away = d > 1.0f ? rel * (1.0f / d) : up;
     a.vel = a.vel + away * 2.2f + up * 1.2f;
     a.jumpGrace = 6.0f;
     a.grounded = false;
     if (!app.bittenOnce) {
         app.bittenOnce = true;
-        notice("Bitten! Each bite takes a piece of the suit meter: watch for the tell, then cut");
+        notice("Bitten! Each bite takes a hit: watch for the tell, then cut");
     }
+    hurt(n, DIED_HURT);
 }
 
 // ============================================================================
@@ -4114,6 +4828,13 @@ static float fallShare(float speed) {
     if (over <= 0.0f) return 0.0f;
     return (0.06f * over + 0.03f * over * over) * gDebug.fallHurt;
 }
+// ...in hits: a share of a whole life of five, rounded so that the bumps the
+// old meter barely felt (under a twentieth) cost nothing. On the home world
+// a fall of about 190 units is the first hit, 330 two, 420 three, 550 all five.
+static int fallHits(float share) {
+    if (share <= 0.0f) return 0;
+    return std::max(0, (int)floorf(share * 5.0f + 0.75f));
+}
 static void takeFall(float dt, float downWas) {
     Astronaut& a = app.astronaut;
     float speed = a.landed;
@@ -4127,7 +4848,8 @@ static void takeFall(float dt, float downWas) {
     if (speed <= 0.0f || air < 0.15f) return;
     app.lastLanding = speed;
     float share = fallShare(speed) * (1.0f - a.wet);
-    app.lastFall = share;
+    int lose = fallHits(share);
+    app.lastFall = (float)lose;
     const Planet& p = dominantPlanet();
     Vec2 up = (a.pos - p.center).normalize(), side(-up.y, up.x);
     // The ground kicked up, out to both sides of the boots: a little for any
@@ -4146,13 +4868,12 @@ static void takeFall(float dt, float downWas) {
                           0.35f + 0.3f * fxRand(), 0.8f + 0.8f * fxRand(), col, 7);
         }
     }
-    if (share <= 0.002f) return;
-    app.suit = std::max(0.0f, app.suit - share);
-    app.hurtFlash = std::max(app.hurtFlash, std::min(1.0f, 0.45f + 2.0f * share));
+    if (lose <= 0) return;
     if (!app.fellOnce) {
         app.fellOnce = true;
-        notice("A hard landing! A long fall takes a piece of the suit meter: the jetpack slows you on the way down");
+        notice("A hard landing! A long fall takes hits: the jetpack slows you on the way down");
     }
+    hurt(lose, DIED_FALL);
 }
 
 // Charm::SPINES: what has just bitten you takes a cut for it, as from the
@@ -4280,6 +5001,9 @@ static void roostBats(const Planet& p, Vec2 me) {
 
 // Bring them out — crawlers after dark, bats in the caves — move them, and
 // let them bite.
+// When something last came for you (seconds of world time): the task line
+// does not ask you to put the blade away while it might again.
+static double gEngagedAt = -1e9;
 static void updateEnemies(float dt, float timeScale, bool live) {
     Planet& p = dominantPlanet();
     if (app.crawlerPlanet != app.dominantIdx) {
@@ -4410,7 +5134,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if (!pouncing || !app.spacewalking || app.biteCooldown > 0.0f) continue;
         if ((chest - c.bodyCenter()).length() > c.radius() + 11.0f) continue;
         c.bit();
-        takeBite(c.bodyCenter(), gDebug.bite);
+        takeBite(c.bodyCenter(), biteHits(0));
         if (c.hittable()) spines(p, c.bodyCenter(), CRAWLER_CARBON, [&](Vec2 push) { return c.hit(push); });
     }
     Planet::roomsShut = false;
@@ -4437,7 +5161,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if (!diving || !app.spacewalking || app.biteCooldown > 0.0f || sheltered) continue;
         if ((chest - b.local).length() > b.radius() + 11.0f) continue;
         b.bit();
-        takeBite(b.local, gDebug.bite * BAT_BITE);
+        takeBite(b.local, biteHits(1));
         if (b.hittable())
             spines(p, b.local, BAT_CARBON, [&](Vec2 push) {
                 bool killed = b.hit(push);
@@ -4460,7 +5184,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if (!lunging || !app.spacewalking || app.biteCooldown > 0.0f || sheltered) continue;
         if ((chest - q.local).length() > q.radius() + 12.0f) continue;
         q.bit();
-        takeBite(q.local, gDebug.bite * SERPENT_BITE);
+        takeBite(q.local, biteHits(2));
         if (q.hittable())
             spines(p, q.local, SERPENT_CARBON, [&](Vec2 push) {
                 bool killed = q.hit(push);
@@ -4483,7 +5207,8 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     eachFoeHere([&](Net::Foe& f) {
         bool attack = false, alive = false;
         Vec2 at;
-        float reach = 0.0f, share = gDebug.bite;
+        float reach = 0.0f;
+        int share = biteHits(0);
         if (f.kind == Net::CRAWLER) {
             attack = f.c.state == Crawler::State::Leaping;
             alive = f.c.alive() && f.c.state != Crawler::State::Burrowing;
@@ -4494,13 +5219,13 @@ static void updateEnemies(float dt, float timeScale, bool live) {
             alive = f.b.awake();
             at = f.b.local;
             reach = f.b.radius() + 11.0f;
-            share *= BAT_BITE;
+            share = biteHits(1);
         } else {
             attack = f.s.state == Serpent::State::Lunging;
             alive = f.s.alive() && swimming;
             at = f.s.local;
             reach = f.s.radius() + 12.0f;
-            share *= SERPENT_BITE;
+            share = biteHits(2);
         }
         if (alive && (at - me).length() < 380.0f) engaged = true;
         if (!attack) { f.bitMe = false; return; }
@@ -4530,6 +5255,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
                    });
     });
 
+    if (engaged) gEngagedAt = app.worldFrames / 60.0;
     // The sword is not out and something is coming: say how to draw it.
     if (engaged && app.spacewalking && app.toolMode != TOOL_SWORD && app.equipHintIn <= 0.0f) {
         notice("Something is coming for you: Q (or 3) draws the blade");
@@ -5638,23 +6364,396 @@ static void offerName(int i) {
 }
 
 // ============================================================================
+// The world map (M on a world). From the user's board (notes.md, High,
+// 2026-12-04): "We need some kind of world map that show you what you
+// explored so far. e.g. show the caves where the trading posts are and how
+// much of the planet is still unexplored to you."
+//
+// What you have seen of each world's ground is kept, a strip of it at a
+// time: whatever has been on your screen from close enough to make it out
+// (on foot, parked, or flying in the lower air), in bins of EXPLORE_BIN
+// units of ground. The map (the page's, shell.html: worldMap) draws the
+// whole world as a ring, what you have seen in its own colours and the rest
+// dark, with the trading posts, the cave mouths you have found, your ship,
+// your modules and what you lost where you died; under it the ground near
+// you, close up. My calls, unconfirmed: M on a world opens it first (M
+// again: the system map, then off); the posts are on it from the start, as
+// the HUD's trader line already knows them; it does not draw the tunnels
+// underground (the user, 2026-12-03, of the deep caves: "We don't really
+// need a map or trail"); it is kept in the browser, one record a system.
+// ============================================================================
+static constexpr float EXPLORE_BIN = 100.0f;     // units of ground a bin
+struct Explored {
+    std::vector<uint8_t> bins;   // 1 = seen
+    int seen = 0;
+};
+static std::vector<Explored> gExplored;          // one a world of this system
+static bool gExploredDirty = false;
+static float gExploredSaved = 0.0f;
+static bool gWorldMapOpen = false;
+
+static int exploreBins(const Planet& p) {
+    return std::max(64, (int)ceilf(360.0f * DEG2RAD * p.baseRadius / EXPLORE_BIN));
+}
+static Explored& exploredOf(int idx) {
+    if ((int)gExplored.size() != (int)app.planets.size()) gExplored.resize(app.planets.size());
+    Explored& e = gExplored[idx];
+    int n = exploreBins(app.planets[idx]);
+    if ((int)e.bins.size() != n) { e.bins.assign(n, 0); e.seen = 0; }
+    return e;
+}
+static int exploreBinAt(const Planet& p, float angleDeg) {
+    int n = exploreBins(p);
+    float a = std::fmod(angleDeg, 360.0f);
+    if (a < 0.0f) a += 360.0f;
+    return std::min(n - 1, (int)(a / 360.0f * n));
+}
+static float exploredShare(int idx) {
+    if (idx < 0 || idx >= (int)app.planets.size() || app.planets[idx].isSun) return 0.0f;
+    Explored& e = exploredOf(idx);
+    return e.bins.empty() ? 0.0f : (float)e.seen / (float)e.bins.size();
+}
+static void saveExplored() {
+    if (!gExploredDirty || gExplored.empty()) return;
+    gExploredDirty = false;
+    gExploredSaved = app.playTime;
+    std::string s = "{";
+    bool first = true;
+    static const char* HEX = "0123456789abcdef";
+    for (int i = 0; i < (int)gExplored.size(); i++) {
+        const Explored& e = gExplored[i];
+        if (e.seen <= 0) continue;
+        s += (first ? "\"" : ",\"") + std::to_string(i) + "\":\"";
+        first = false;
+        for (size_t b = 0; b < e.bins.size(); b += 4) {
+            int v = 0;
+            for (int k = 0; k < 4; k++) if (b + k < e.bins.size() && e.bins[b + k]) v |= 1 << k;
+            s += HEX[v];
+        }
+        s += "\"";
+    }
+    s += "}";
+    EM_ASM({ try { localStorage.setItem('visitor:explored:' + ($0 >>> 0), UTF8ToString($1)); } catch (e) {} },
+           app.system.seed, s.c_str());
+}
+static void loadExplored() {
+    gExplored.assign(app.planets.size(), Explored());
+    for (int i = 0; i < (int)app.planets.size(); i++) {
+        if (app.planets[i].isSun) continue;
+        Explored& e = exploredOf(i);
+        int len = EM_ASM_INT({
+            var o = null;
+            try { o = JSON.parse(localStorage.getItem('visitor:explored:' + ($0 >>> 0)) || 'null'); } catch (e) {}
+            var t = o && typeof o[$1] === 'string' ? o[$1] : String();
+            window.EXPLORED_MEM = t;
+            return t.length;
+        }, app.system.seed, i);
+        for (int c = 0; c < len; c++) {
+            int v = EM_ASM_INT({ var t = window.EXPLORED_MEM || String(); return parseInt(t.charAt($0), 16) || 0; }, c);
+            for (int k = 0; k < 4; k++) {
+                size_t b = (size_t)c * 4 + k;
+                if (b < e.bins.size() && ((v >> k) & 1) && !e.bins[b]) { e.bins[b] = 1; e.seen++; }
+            }
+        }
+    }
+    EM_ASM({ window.EXPLORED_MEM = null; });
+    gExploredDirty = false;
+}
+static void clearExplored() {
+    gExplored.assign(app.planets.size(), Explored());
+    gExploredDirty = false;
+    EM_ASM({
+        try {
+            for (var i = localStorage.length - 1; i >= 0; i--) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf('visitor:explored:') === 0) localStorage.removeItem(k);
+            }
+        } catch (e) {}
+    });
+}
+// Each frame: the ground on the screen, if it is close enough to make out.
+static void updateExplored() {
+    if (app.titleOpen || app.mapMode || app.jumpTime >= 0.0f) return;
+    const Planet& p = dominantPlanet();
+    if (p.isSun) return;
+    bool close = app.spacewalking || app.state == LANDED ||
+                 (app.state == PLAYING && climbRamp() < 0.35f && app.view.scale > 0.18f);
+    if (!close) return;
+    Explored& e = exploredOf(app.dominantIdx);
+    float span = std::min(3000.0f, 0.5f * app.width / std::max(app.view.scale, 1e-4f));
+    float center = atan2d(app.view.focusY - p.center.y, app.view.focusX - p.center.x);
+    float perDeg = p.baseRadius * DEG2RAD;
+    int n = (int)e.bins.size();
+    int b0 = exploreBinAt(p, center - span / perDeg), cnt = (int)ceilf(2.0f * span / EXPLORE_BIN) + 1;
+    for (int k = 0; k <= cnt && k < n; k++) {
+        int b = (b0 + k) % n;
+        if (!e.bins[b]) { e.bins[b] = 1; e.seen++; gExploredDirty = true; }
+    }
+    if (gExploredDirty && app.playTime - gExploredSaved > 15.0f) saveExplored();
+}
+// Is there a world under you to map: one you are on, parked on, or in the
+// air of?
+static bool onAWorld() {
+    const Planet& p = dominantPlanet();
+    if (p.isSun || app.titleOpen) return false;
+    return app.spacewalking || app.state != PLAYING || climbRamp() < 1.0f;
+}
+
+// The map's numbers for the page: the world's ground all round (WORLD_SAMPLES
+// heights, and for each the tone of its ground and whether it has been seen),
+// the ground near `nearAngle` close up (NEAR_SAMPLES over NEAR_SPAN units),
+// and where everything on the map is. Angles in degrees round the world.
+static constexpr int WORLD_SAMPLES = 720, NEAR_SAMPLES = 480;
+static constexpr float NEAR_SPAN = 6000.0f;
+static std::string worldMapJson(float nearAngle) {
+    const int idx = app.dominantIdx;
+    const Planet& p = app.planets[idx];
+    Explored& e = exploredOf(idx);
+    auto seenAt = [&](float a) { return e.bins[exploreBinAt(p, a)] != 0; };
+    auto num = [](float v) { char b[32]; snprintf(b, sizeof(b), "%.2f", v); return std::string(b); };
+    auto str = [](const std::string& t) {
+        std::string o = "\"";
+        for (char c : t) { if (c == '"' || c == '\\') o += '\\'; o += c; }
+        return o + "\"";
+    };
+    auto ground = [&](int n, float a0, float step, std::string& heights, std::string& tones, std::string& seen) {
+        for (int i = 0; i < n; i++) {
+            float a = a0 + step * i;
+            float r = p.surfaceRadius(a);
+            heights += (i ? "," : "") + num(r - p.baseRadius);
+            Vec2 at = p.center + Vec2(cosd(a), sind(a)) * r;
+            tones += (char)('0' + p.groundBand(at));
+            seen += seenAt(a) ? '1' : '0';
+        }
+    };
+    Vec2 pp = playerPos() - p.center;
+    float you = atan2d(pp.y, pp.x);
+    Vec2 toSun = (sunWorldPos() - p.center).normalize();
+    std::string j = "{\"name\":" + str(displayName(p)) + ",\"kind\":" + str(p.kind) + ",\"r\":" + num(p.baseRadius) +
+                    ",\"seen\":" + num(exploredShare(idx)) + ",\"sea\":" + num(p.sea ? p.seaRadius() - p.baseRadius : -1e6f) +
+                    ",\"sun\":" + num(atan2d(toSun.y, toSun.x)) + ",\"air\":" + std::to_string(p.atmosphere ? 1 : 0);
+    j += ",\"tones\":[";
+    for (int k = 0; k < 5; k++)
+        j += (k ? ",[" : "[") + num(p.look.tones[k][0]) + "," + num(p.look.tones[k][1]) + "," + num(p.look.tones[k][2]) + "]";
+    j += "],\"water\":[" + num(p.look.water[0]) + "," + num(p.look.water[1]) + "," + num(p.look.water[2]) + "]";
+    {
+        std::string h, t, s;
+        ground(WORLD_SAMPLES, 0.0f, 360.0f / WORLD_SAMPLES, h, t, s);
+        j += ",\"world\":{\"h\":[" + h + "],\"t\":\"" + t + "\",\"s\":\"" + s + "\"}";
+    }
+    {
+        float span = NEAR_SPAN / (p.baseRadius * DEG2RAD);
+        std::string h, t, s;
+        ground(NEAR_SAMPLES, nearAngle - span * 0.5f, span / (NEAR_SAMPLES - 1), h, t, s);
+        j += ",\"near\":{\"a\":" + num(nearAngle) + ",\"span\":" + num(span) + ",\"units\":" + num(NEAR_SPAN) +
+             ",\"h\":[" + h + "],\"t\":\"" + t + "\",\"s\":\"" + s + "\"}";
+    }
+    // You (and how far under the ground), your ship.
+    float below = p.surfaceRadius(you) - pp.length();
+    j += ",\"you\":{\"a\":" + num(you) + ",\"below\":" + num(app.spacewalking ? below : 0.0f) + ",\"foot\":" + std::to_string(app.spacewalking ? 1 : 0) + "}";
+    if (app.stuckIdx == idx || app.state == PLAYING) {
+        Vec2 sl = app.lander.pos - p.center;
+        j += ",\"ship\":{\"a\":" + num(atan2d(sl.y, sl.x)) + ",\"state\":" + std::to_string((int)app.state) + "}";
+    }
+    j += ",\"posts\":[";
+    for (int i = 0; i < (int)p.outposts.size(); i++) {
+        const Planet::Outpost& o = p.outposts[i];
+        j += (i ? ",{" : "{") + std::string("\"a\":") + num(o.angle) + ",\"keeper\":" + str(o.keeper) + ",\"seen\":" +
+             std::to_string(seenAt(o.angle) ? 1 : 0) + ",\"shut\":" + std::to_string(o.closed ? 1 : 0) + ",\"met\":" +
+             std::to_string(o.met ? 1 : 0) + "}";
+    }
+    j += "],\"caves\":[";
+    bool first = true;
+    int found = 0;
+    for (const Planet::CaveMouth& m : p.caveMouths) {
+        float perDeg = p.baseRadius * DEG2RAD;
+        bool seen = seenAt(m.angle) || seenAt(m.angle - m.half / perDeg) || seenAt(m.angle + m.half / perDeg);
+        if (!seen) continue;
+        found++;
+        j += (first ? "" : ",") + num(m.angle);
+        first = false;
+    }
+    j += "],\"found\":" + std::to_string(found);
+    j += ",\"rooms\":[";
+    first = true;
+    for (const Planet::Room& rm : p.rooms) {
+        if (!rm.mine) continue;
+        j += (first ? "" : ",") + num(atan2d(rm.local.y, rm.local.x));
+        first = false;
+    }
+    {
+        // The waypoint's mark, when it is on this world.
+        if (gWay.planet == idx && !gWay.world && !gWay.label.empty())
+            j += "],\"way\":{\"a\":" + num(atan2d(gWay.local.y, gWay.local.x)) + ",\"label\":" + str(gWay.label) + "}";
+        else
+            j += "],\"way\":null";
+        j += ",\"lost\":[";
+    }
+    first = true;
+    for (const Lost& d : gLost) {
+        if (d.planet != idx) continue;
+        j += (first ? "" : ",") + num(atan2d(d.local.y, d.local.x));
+        first = false;
+    }
+    j += "]}";
+    return j;
+}
+static void openWorldMap() {
+    Vec2 pp = playerPos() - dominantPlanet().center;
+    std::string j = worldMapJson(atan2d(pp.y, pp.x));
+    gWorldMapOpen = true;
+    Input::releaseAll();
+    EM_ASM({ if (window.worldMap) window.worldMap.open(UTF8ToString($0)); }, j.c_str());
+}
+// The page: the map is shut; `toSystem`: and the system map is wanted.
+extern "C" EMSCRIPTEN_KEEPALIVE void worldMapClosed(int toSystem) {
+    gWorldMapOpen = false;
+    Input::releaseAll();
+    if (toSystem) app.mapMode = true;
+}
+// The page's map tabs (window.maps): is there a world to map; open its map
+// (1 if it opened); the system map on or off.
+extern "C" EMSCRIPTEN_KEEPALIVE int mapCanWorld() { return onAWorld() ? 1 : 0; }
+extern "C" EMSCRIPTEN_KEEPALIVE int mapOpenWorld() {
+    if (!onAWorld()) return 0;
+    openWorldMap();
+    return 1;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void mapSetSystem(int on) {
+    app.mapMode = on != 0;
+    Input::releaseAll();
+}
+// The page: the close-up wanted round another angle (a click on the ring).
+extern "C" EMSCRIPTEN_KEEPALIVE void worldMapLook(float angle) {
+    if (!gWorldMapOpen) return;
+    std::string j = worldMapJson(angle);
+    EM_ASM({ if (window.worldMap) window.worldMap.update(UTF8ToString($0)); }, j.c_str());
+}
+
+// ============================================================================
 // The objective line (decision 14): the next rung of the ladder.
 // ============================================================================
+static constexpr int FIRST_CARBON = 10;     // the carbon the first job asks for (one good plant, or a few small ones and some grass)
+static constexpr int FIRST_FERRITE = 10;    // ...and the ferrite Drill beam I takes
+static constexpr float DIG_STEP_BITES = 12.0f;   // ...and how much digging with it ends its step (the cutter's bites)
+// What the step wants found, for the waypoint (see "Waypoints" below): an
+// item id (the nearest of it), WAY_SHIP, WAY_POST, or -1 for nothing to point
+// at. Set by objective() with the text.
+static constexpr int WAY_SHIP = 1000, WAY_POST = 1001, WAY_WORLD = 2000;   // (WAY_WORLD + a world's index: fly there)
+static int gObjGoal = -1;
+// The short clip shown under the task line for a step (assets/tutorial/<name>.mp4), or "".
+static const char* gObjClip = "";
+// The step is the blade's, in the dark of a cave (the flare hint waits for it).
+static bool gObjBlade = false;
+// In one of the world's own caves (not down a hole of your own): under the
+// ground, and in one of its rooms. (Not merely near a mouth: at the foot
+// of a mesa you are under its slope's line, out in the daylight.)
+// Once in, you stay in until you are back up out of the ground (so the
+// line does not flicker at a room's edge).
+static bool inNaturalCave() {
+    static bool in = false;
+    if (!app.spacewalking || app.inHole < 0.5f || app.inRoom >= 0) return in = false;
+    if (in) return true;
+    const Planet& p = dominantPlanet();
+    Vec2 me = app.astronaut.pos - p.center;
+    for (const Planet::CaveRoom& r : p.caveRooms) {
+        Vec2 mid = r.local + Vec2(cosd(r.dir), sind(r.dir)) * (0.5f * r.height);
+        if ((me - mid).length() < 0.5f * std::max(r.width, r.height) + 120.0f) return in = true;
+    }
+    return false;
+}
+// The task line. The first jobs (land, gather carbon, make fuel, walk to the
+// post, sell, the first upgrade) are one action a step, each pointing the
+// way (the user, 2026-12-05: "We need a more simplified tutorial. Select the
+// harvester tool and harvest some carbon - This will show a mini video
+// snippet so they understand." and "For the tutorial we need way points. E.g.
+// havest carbon shows you where you need to go"). After that, the steps are
+// the ladder's, and a trader marks the way to what they need on request.
 static std::string objective() {
+    gObjGoal = -1;
+    gObjClip = "";
+    gObjBlade = false;
     auto name = [](int id) {
         return std::string(id >= 0 && id < App::ITEM_COUNT ? Items::def(id).name : "?");
+    };
+    auto to = [](int goal, std::string text, const char* clip = "") {
+        gObjGoal = goal;
+        gObjClip = clip;
+        return text;
     };
     // Out past the last world without a drive: the way back comes first.
     if (app.beyondSystem && app.upgrades[Trade::StarDrive] < 1)
         return "Turn back: there is nothing out here (M shows the system)";
     int moon = homeMoon();
     std::string moonName = moon >= 0 ? displayName(app.planets[moon]) : std::string("the moon");
-    if (!(app.flags & App::F_LANDED)) return "Land the ship: slow, upright, on level ground";
-    if (!(app.flags & App::F_POST)) return "Step out (E) and walk to the trading post";
-    if (!(app.flags & App::F_SOLD)) return "Sell something at the trading post";
-    if (!(app.flags & App::F_FUELED)) return "Make fuel: gather plants for carbon, then F in the ship";
-    if (app.upgrades[Trade::Cutter] < 1) return "Build Drill beam I, which runs longer before it overheats (10 ferrite: take rocks with the collector)";
-    if (!((app.everHeld >> Trade::CALCITE) & 1u)) return "Bring back calcite from a cave (under a mesa)";
+    const bool pad = Input::sticksUsed();
+    // (A ship that a rescue set down is down too: a first landing that went
+    // wrong must not leave the line asking for one while you sit parked.)
+    if (!(app.flags & App::F_LANDED) && app.state != LANDED && !app.spacewalking)
+        return "Land the ship: slow, upright, on level ground";
+    // The first job is the one everything else runs on: what grows is carbon,
+    // and carbon is fuel and air. (The user, 2026-12-04, watching a first
+    // game: "the first task was to sell something at the store but it should
+    // probably to collect carbon.") It counts, so each plant taken is seen to
+    // be a step.
+    if (!(app.flags & App::F_FUELED)) {
+        int have = haveItem(Trade::CARBON, true);
+        if (have < FIRST_CARBON) {
+            if (!app.spacewalking) return to(-1, pad ? "Press Out to step out of the ship" : "Press E to step out of the ship");
+            if (app.toolMode != 0)
+                return to(Trade::CARBON, pad ? "Tap the collector on the bar at the bottom" : "Press 1 to take the collector", "gather");
+            std::string count = " (" + std::to_string(have) + " of " + std::to_string(FIRST_CARBON) + " carbon)";
+            return to(Trade::CARBON, (pad ? "Aim the right stick at a plant and push it over to gather it"
+                                          : "Hold the mouse button on a plant to gather it") + count, "gather");
+        }
+        if (app.spacewalking)
+            return to(WAY_SHIP, pad ? "Go back to the ship and press Board" : "Go back to the ship and press E to board it");
+        return to(-1, pad ? "Hold the FUEL gauge to make fuel from your carbon" : "Hold F to make fuel from your carbon", "fuel");
+    }
+    if (!(app.flags & App::F_POST)) return to(WAY_POST, "Walk to the trading post. It buys rocks and crystals");
+    if (!(app.flags & App::F_SOLD)) return to(WAY_POST, "Sell something at the trading post");
+    if (app.upgrades[Trade::Cutter] < 1) {
+        int have = haveItem(Trade::FERRITE, true);
+        if (have < FIRST_FERRITE)
+            return to(Trade::FERRITE, "Take ferrite from rocks with the collector, for Drill beam I (" + std::to_string(have) +
+                                          " of " + std::to_string(FIRST_FERRITE) + ")");
+        return to(WAY_POST, "Build Drill beam I at a trader: it runs longer before it overheats");
+    }
+    // Drill beam I built: how to dig with it (the user, 2026-12-05: "once we
+    // buy the drill beam 1 it should show us a little tutorial on how to use
+    // it"), then the caves, with the way to calcite in one shown ("That's a
+    // cool way to introduce caves to the user").
+    if (!(app.flags & App::F_DUG) && !((app.everHeld >> Trade::CALCITE) & 1u)) {
+        if (!app.spacewalking) return to(-1, pad ? "Press Out to step out, then dig with the drill beam" : "Press E to step out, then dig with the drill beam");
+        if (app.toolMode != 1)
+            return to(-1, pad ? "Tap the drill beam on the bar at the bottom" : "Press 2 to take the drill beam", "drill");
+        return to(-1, pad ? "Push the right stick at the ground to dig into it. Let it cool when it steams"
+                          : "Hold the mouse button on the ground to dig into it. Let it cool when it steams", "drill");
+    }
+    if (!((app.everHeld >> Trade::CALCITE) & 1u)) {
+        // Into the cave: it is dark, and the blade is the light (the user,
+        // 2026-12-05: "It tells you that it's dark in there. Pull out your
+        // blade to light the way and defend against enemies."). Then, at
+        // the calcite with the blade still out, the collector is what takes it.
+        if (inNaturalCave()) {
+            if (!(app.flags & App::F_BLADED)) {
+                gObjBlade = true;
+                return to(Trade::CALCITE, pad ? "It's dark in here. Tap the blade on the bar: it lights the way and fends off enemies"
+                                              : "It's dark in here. Press 3 to pull out your blade: it lights the way and fends off enemies",
+                          "blade");
+            }
+            bool near = false;
+            if (gWay.goal == Trade::CALCITE && gWay.cave && gWay.planet >= 0 && gWay.planet < (int)app.planets.size()) {
+                Vec2 w = app.planets[gWay.planet].center + gWay.local, me = app.astronaut.pos;
+                near = dist(w.x, w.y, me.x, me.y) < 160.0f;
+            }
+            bool calm = app.worldFrames / 60.0 - gEngagedAt > 4.0;   // (nothing has come for you for a while)
+            if (app.toolMode != 0 && near && calm)
+                return to(Trade::CALCITE, pad ? "Tap the collector on the bar, and aim it at the calcite"
+                                              : "Press 1 for the collector, and hold the mouse button on the calcite", "gather");
+        }
+        return to(Trade::CALCITE, "Bring back calcite from a cave: the white rock that hangs and stands in them");
+    }
     if (app.upgrades[Trade::Seals] < 1) return "Get Seals I at a trader, for worlds without air";
     if (!(app.flags & App::F_MOON)) return "Fly to " + moonName + " and land on it";
     if (!((app.everHeld >> app.sys.moon) & 1u)) return "Mine " + name(app.sys.moon) + " on " + moonName;
@@ -5670,6 +6769,243 @@ static std::string objective() {
         return "Build the star drive at a trader";
     }
     return "Fly clear of every world, J for the galaxy map: pick a star";
+}
+
+// ============================================================================
+// Waypoints: the way to something, as a mark where it is and a tag that
+// points to it from the edge of the screen while it is off it. One at a
+// time: what the task line's step wants (gObjGoal), unless a trader has
+// marked something for you (the user, 2026-12-05: "when you need to collect
+// mushrooms it show you where they are in the cave. When a new player comes
+// they can get waypoints from the trading post until they're up to speed").
+// A goal is resolved a few times a second to the nearest such thing: an item
+// to the nearest plant, rock, cave formation, patch of glowcaps, vein or
+// clump that gives it on the world you are on (or, where it is not found
+// there, the world it is found on); the ship; the nearest trading post.
+// ============================================================================
+static constexpr float WAY_HERE = 70.0f;    // nearer than this to the ship or a post, you are there: the tag goes (the mark stays)
+static constexpr float WAY_HERE_ITEM = 22.0f;   // ...or to a thing to take (the tag says what it is till you are on it)
+static int wayGoal() { return gWayAsk >= 0 ? gWayAsk : gObjGoal; }
+// The nearest thing on world `p` that gives `item`, from `me` (a world point).
+// What a plant or a stone gives counts too: of two near ones, the one that
+// gives more.
+static bool wayNearest(int item, const Planet& p, Vec2 me, Vec2& at, bool& cave) {
+    float best = 1e30f;
+    auto consider = [&](Vec2 w, int amount, bool under) {
+        float d = dist(w.x, w.y, me.x, me.y) / (float)std::clamp(amount, 1, 4);
+        if (d < best) { best = d; at = w; cave = under; }
+    };
+    for (const Planet::Harvestable& h : p.harvest) {
+        if (!NearField::alive(h)) continue;
+        NearField::Yield y = NearField::yield(p, h);
+        if (resourceItem(p, y.resource) == item) consider(NearField::center(p, h), y.amount, false);
+    }
+    for (const Planet::CaveProp& q : p.caveProps) {
+        if (!CaveField::alive(q)) continue;
+        NearField::Yield y = CaveField::yield(q);
+        if (resourceItem(p, y.resource) == item) consider(CaveField::center(p, q), y.amount, q.inside);
+    }
+    for (const Planet::Ore& o : p.ores) {
+        if (o.mined) continue;
+        int it = o.kind == Planet::Ore::Ferrite ? Trade::FERRITE : o.kind == Planet::Ore::Gold ? Trade::GOLD : 2 + p.archetype;
+        if (it == item) consider(p.center + o.local, 2, true);
+    }
+    return best < 1e29f;
+}
+static void wayResolve() {
+    WayFix f;
+    f.goal = wayGoal();
+    if (f.goal < 0 || app.titleOpen) { gWay = f; return; }
+    const Planet& p = dominantPlanet();
+    const int here = app.dominantIdx;
+    const bool onWorld = onAWorld();
+    Vec2 me = playerPos();
+    auto worldName = [](int idx) {
+        const Planet& w = app.planets[idx];
+        return w.discovered ? displayName(w) : std::string("an uncharted world");
+    };
+    if (f.goal == WAY_SHIP) {
+        if (app.spacewalking) {
+            int at = app.stuckIdx >= 0 && app.stuckIdx < (int)app.planets.size() ? app.stuckIdx : here;
+            const Planet& sp = app.planets[at];
+            f.planet = at;
+            f.local = app.lander.pos - sp.center;
+            f.label = "Your ship";
+        }
+    } else if (f.goal == WAY_POST) {
+        if (onWorld && !p.outposts.empty()) {
+            float best = 1e30f;
+            for (const Planet::Outpost& o : p.outposts) {
+                Vec2 g = Outposts::ground(p, o);
+                float d = dist(g.x, g.y, me.x, me.y);
+                if (d < best) {
+                    best = d;
+                    f.planet = here;
+                    f.local = g - p.center;
+                    f.label = o.met ? o.keeper + "'s trading post" : std::string("Trading post");
+                    if (o.closed) f.label += " (shut till dawn)";
+                }
+            }
+        }
+    } else if (f.goal >= WAY_WORLD) {
+        int idx = f.goal - WAY_WORLD;
+        if (idx >= 0 && idx < (int)app.planets.size() && !(idx == here && onWorld)) {
+            f.planet = idx;
+            f.world = true;
+            f.label = worldName(idx);
+        }
+    } else if (f.goal < App::ITEM_COUNT) {
+        std::string what = Items::def(f.goal).name;
+        if (!what.empty()) what[0] = (char)toupper((unsigned char)what[0]);
+        if (gWayAsk == f.goal && gWayNeed > 0)
+            what += " " + std::to_string(std::min(haveItem(f.goal, true), gWayNeed)) + "/" + std::to_string(gWayNeed);
+        Vec2 at;
+        bool cave = false;
+        int b = bodyWith(f.goal);
+        if (onWorld && wayNearest(f.goal, p, me, at, cave)) {
+            f.planet = here;
+            f.local = at - p.center;
+            f.cave = cave;
+            f.label = what;
+            // In a cave: first the way in, the cave's mouth nearest it, until
+            // you are underground and nearer to it than the mouth is (in the
+            // cave, not down a hole of your own somewhere else).
+            if (cave && !p.caveMouths.empty()) {
+                float ta = atan2d(f.local.y, f.local.x), best = 1e30f, mouth = ta;
+                for (const Planet::CaveMouth& m : p.caveMouths) {
+                    float d = std::fabs(std::fmod(m.angle - ta + 900.0f, 360.0f) - 180.0f);
+                    if (d < best) { best = d; mouth = m.angle; }
+                }
+                Vec2 ml = Vec2(cosd(mouth), sind(mouth)) * p.surfaceRadius(mouth), mw = p.center + ml;
+                bool inside = app.inHole >= 0.5f && dist(me.x, me.y, at.x, at.y) < dist(mw.x, mw.y, at.x, at.y);
+                if (!inside) {
+                    f.local = ml;
+                    f.cave = false;
+                    f.label = "Cave: " + what + " inside";
+                }
+            }
+        } else if (b >= 0 && !(b == here && onWorld)) {
+            f.planet = b;
+            f.world = true;
+            f.label = what + " is on " + worldName(b);
+        } else {
+            f.label = what + (b < 0 && f.goal >= Trade::CRYSTAL0 && f.goal < Trade::CALCITE ? ": not found in this system" : ": none in reach here");
+        }
+    }
+    gWay = f;
+}
+// The mark's world point (a whole world: its middle), or false if there is none.
+static bool wayPoint(Vec2& w) {
+    if (gWay.planet < 0 || gWay.planet >= (int)app.planets.size()) return false;
+    w = gWay.world ? app.planets[gWay.planet].center : app.planets[gWay.planet].center + gWay.local;
+    return true;
+}
+// A trader's mark is done with once you have what was wanted.
+static void wayCheckAsk() {
+    if (gWayAsk < 0 || gWayAsk >= App::ITEM_COUNT || gWayNeed <= 0) return;
+    if (haveItem(gWayAsk, true) < gWayNeed) return;
+    notice("You have the " + std::to_string(gWayNeed) + " " + std::string(Items::def(gWayAsk).name) +
+           " you needed: the mark is gone");
+    gWayAsk = -1;
+    gWayNeed = 0;
+    if (app.tradePost >= 0) pushTrade();
+}
+// The page's tag: where the mark is on the screen (0..1 across and down; off
+// it, the tag goes to the edge it is past), how far, and what it is. Told
+// when any of that changes.
+static void wayHud() {
+    static float next = 0.0f;
+    if (app.playTime >= next || app.playTime < next - 1.0f) {
+        next = app.playTime + 0.25f;
+        wayCheckAsk();
+        wayResolve();
+    }
+    Vec2 w;
+    bool show = !app.titleOpen && !app.mapMode && !gWorldMapOpen && !gWay.label.empty();
+    float far = 0.0f, nx = 0.5f, ny = 0.5f;
+    bool have = wayPoint(w);
+    if (show && have) {
+        Vec2 me = playerPos();
+        far = dist(w.x, w.y, me.x, me.y);
+        if (gWay.world) far = std::max(0.0f, far - app.planets[gWay.planet].surfaceRadius(0.0f));
+        else if (far < (gWay.goal < App::ITEM_COUNT ? WAY_HERE_ITEM : WAY_HERE)) show = false;
+        Vec2 sc = worldToScreen(w);
+        nx = sc.x / std::max(1.0f, (float)app.width);
+        ny = sc.y / std::max(1.0f, (float)app.height);
+    }
+    static std::string told = "-";
+    char key[160];
+    int bucket = far < 1000.0f ? (int)(far / 10.0f) : 100 + (int)(far / 100.0f);
+    snprintf(key, sizeof(key), "%d|%d|%d|%d|%d|%d", show ? 1 : 0, have ? 1 : 0, (int)lroundf(nx * 800.0f), (int)lroundf(ny * 800.0f),
+             bucket, gWay.cave ? 1 : 0);
+    std::string k = std::string(key) + gWay.label + (gWayAsk >= 0 ? "|asked" : "");
+    if (k == told) return;
+    told = k;
+    EM_ASM({ if (window.setWay) window.setWay($0, $1, $2, $3, UTF8ToString($4), $5, $6); },
+           show ? 1 : 0, have ? 1 : 0, nx, ny, gWay.label.c_str(), far, (gWay.cave ? 1 : 0) | (gWayAsk >= 0 ? 2 : 0));
+}
+// The mark: a ring on the spot, a light standing over it, and a point
+// coming down onto it, in the HUD's mint. Drawn over the dark (a light).
+static void drawWay(Renderer2D& r, float time) {
+    Vec2 w;
+    if (gWay.world || gWay.planet != app.dominantIdx || !wayPoint(w)) return;
+    const Planet& p = app.planets[gWay.planet];
+    Vec2 up = (w - p.center).normalize(), side(-up.y, up.x);
+    float px = 1.0f / std::max(app.view.scale, 1e-4f);
+    float k = std::max(1.0f, px * 0.9f);                 // (no smaller than a few pixels, zoomed far out)
+    float pulse = 0.5f + 0.5f * sinf(time * 4.0f);
+    float bob = sinf(time * 2.6f) * 4.0f * k;
+    const float mint[3] = {0.56f, 1.0f, 0.88f};
+    using Color = Renderer2D::Color;
+    r.setBlend(Renderer2D::Blend::Additive);
+    Color base{mint[0], mint[1], mint[2], 0.20f + 0.08f * pulse}, top{mint[0], mint[1], mint[2], 0.0f};
+    float sw = 2.0f * k;
+    r.triangleV(w + side * sw, base, w - side * sw, base, w + up * (420.0f * k), top);
+    r.fill(mint[0], mint[1], mint[2], 0.10f + 0.10f * pulse);
+    r.circle(w.x, w.y, (14.0f + 6.0f * pulse) * k, 24);
+    r.setBlend(Renderer2D::Blend::Normal);
+    // The point: a chevron over the spot, bobbing.
+    Vec2 tip = w + up * (24.0f * k + bob), l = tip + up * (14.0f * k) + side * (10.0f * k), rr = tip + up * (14.0f * k) - side * (10.0f * k);
+    Vec2 notch = tip + up * (8.0f * k);
+    r.fill(0.02f, 0.10f, 0.09f, 0.85f);
+    r.triangle(tip.x - up.x * 2.0f * k, tip.y - up.y * 2.0f * k, l.x + side.x * 2.0f * k, l.y + side.y * 2.0f * k,
+               rr.x - side.x * 2.0f * k, rr.y - side.y * 2.0f * k);
+    r.fill(mint[0], mint[1], mint[2], 1.0f);
+    r.triangle(tip.x, tip.y, l.x, l.y, notch.x, notch.y);
+    r.triangle(tip.x, tip.y, notch.x, notch.y, rr.x, rr.y);
+}
+// The page: "Show me where" at a trader (the item, how many are wanted), or
+// a press on a mark that is already there takes it away (item < 0, or the
+// tag's ×).
+extern "C" EMSCRIPTEN_KEEPALIVE void wayAsk(int item, int need) {
+    if (item < 0 || item >= App::ITEM_COUNT || item == gWayAsk) {
+        gWayAsk = -1;
+        gWayNeed = 0;
+    } else {
+        gWayAsk = item;
+        gWayNeed = need;
+        wayResolve();
+        if (gWay.world) notice(gWay.label + ": fly there, and the mark will lead you to it");
+        else if (gWay.planet >= 0) notice("Marked: the nearest " + std::string(Items::def(item).name) + (gWay.cave ? ", in a cave" : ""));
+        else notice("None of it is in reach on this world");
+    }
+    wayResolve();
+    if (app.tradePost >= 0) pushTrade();
+}
+// For a test: what the mark is now, where it is on the screen (0..1), and its angle round the world.
+// Module._debugWay() -> window.WAY_NOW.
+extern "C" EMSCRIPTEN_KEEPALIVE void debugWay() {
+    wayResolve();
+    Vec2 w;
+    bool have = wayPoint(w);
+    Vec2 me = playerPos();
+    Vec2 sc = have ? worldToScreen(w) : Vec2(-1.0f, -1.0f);
+    char buf[360];
+    snprintf(buf, sizeof(buf), "{\"goal\":%d,\"planet\":%d,\"world\":%d,\"cave\":%d,\"dist\":%.0f,\"ask\":%d,\"sx\":%.4f,\"sy\":%.4f,\"a\":%.3f}",
+             gWay.goal, gWay.planet, gWay.world ? 1 : 0, gWay.cave ? 1 : 0, have ? dist(w.x, w.y, me.x, me.y) : -1.0f, gWayAsk,
+             sc.x / std::max(1.0f, (float)app.width), sc.y / std::max(1.0f, (float)app.height), atan2d(gWay.local.y, gWay.local.x));
+    std::string j = buf;
+    EM_ASM({ window.WAY_NOW = JSON.parse(UTF8ToString($0)); window.WAY_NOW.label = UTF8ToString($1); }, j.c_str(), gWay.label.c_str());
 }
 
 // The herd grows back, one cow at a time, out of sight.
@@ -5702,6 +7038,8 @@ static void updateHerd(float dt) {
 // Positions on the wire are relative to the world the player is at: worlds
 // move tens of units a frame along their orbits.
 // ============================================================================
+static void slideDust(const Astronaut& a, Vec2 vel, float timeScale);   // (defined with the astronaut's step)
+
 namespace Net {
 
 // (ROOM and ROOM_GONE carry more than the others: see sendRoom / netRoom.)
@@ -5747,7 +7085,7 @@ void sendState(float dt) {
     const Astronaut& a = app.astronaut;
     Vec2 al = a.pos - p.center, av = a.vel, aim = a.aimWorld - p.center, le = app.laserEnd - p.center;
     float v[STATE] = {
-        (float)(app.state == PLAYING ? 0 : (app.state == LANDED ? 1 : 2)),      // 0 ship: flying / landed / wreck
+        (float)(app.state == PLAYING ? 0 : (app.state == LANDED ? 1 : (gShipBlown ? 3 : 2))),   // 0 ship: flying / landed / wreck / blown up
         sl.x, sl.y, sv.x, sv.y, app.lander.rotation, app.lander.thrustLevel,     // 1-6
         (float)(app.spacewalking ? 1 : 0), al.x, al.y, av.x, av.y,             // 7-11 on foot
         (float)a.facing, a.walkAnim, a.stride, a.air, a.aim, aim.x, aim.y,      // 12-18 the pose
@@ -5757,6 +7095,7 @@ void sendState(float dt) {
         (float)(a.swordOut ? 1 : 0), (float)(app.swingId % 1000), a.swing,     // 28-30 the blade: out, which swing, how far
         (float)a.swingDir, a.swingAng, a.swordAng, a.swordPoint,               // 31-34
         (float)(a.faceAim ? 1 : 0),                                            // 35
+        a.slidePose,                                                           // 36 how far into the slide's pose (0 = not sliding)
     };
     // What the others do not use is sent as 0, so a player standing still
     // sends the same state (and the page can skip it): the parked ship's
@@ -5963,6 +7302,11 @@ void update(float timeScale, float dt) {
         if (q.d[0] >= 1.0f) ship = Vec2(q.d[1], q.d[2]);              // parked or wrecked: it stays put
         Vec2 astro(q.d[8] + q.d[10] * age, q.d[9] + q.d[11] * age);
         if (!q.placed) q.swingSeen = (int)q.d[29];      // (a swing made before I saw them is not played)
+        // Their ship going up, seen here (not one that went up before I came).
+        bool blown = q.d[0] > 2.5f;
+        if (blown && !q.blown && q.placed && q.planet == app.dominantIdx)
+            startBoom(dominantPlanet(), dominantPlanet().center + ship, 1.3f, false, q.lander.livery);
+        q.blown = blown;
         float k = std::min(1.0f, 0.3f * std::max(timeScale, 0.1f));
         if (!q.placed || (q.ship - ship).length() > 400.0f) q.ship = ship; else q.ship += (ship - q.ship) * k;
         if (!q.placed || (q.astro - astro).length() > 200.0f) q.astro = astro; else q.astro += (astro - q.astro) * k;
@@ -5987,6 +7331,13 @@ void update(float timeScale, float dt) {
         }
         if (!out) w.swing = -1.0f;
         q.swingSeen = swing;
+        // The dust off their slide, as off mine.
+        if (q.planet == app.dominantIdx && q.d[7] > 0.5f && q.d[36] > 0.5f) {
+            w.pos = dominantPlanet().center + q.astro;
+            w.facing = q.d[12] < 0.0f ? -1 : 1;
+            w.sliding = true;
+            slideDust(w, Vec2(q.d[10], q.d[11]), timeScale);
+        }
     }
     updateFoes(dt, timeScale);
 }
@@ -6018,7 +7369,8 @@ void draw(Renderer2D& r) {
         // Landed with the engine lit: burning on the pad before lift-off.
         l.ignition = (!l.active && !l.crashed && q.d[6] > 0.01f) ? 30.0f : 0.0f;
         l.bob = Vec2(0, 0);
-        l.draw(r);
+        if (q.d[0] > 2.5f) drawWreck(r, p, l.pos, l.livery);
+        else l.draw(r);
         if (q.d[7] < 0.5f) continue;
         Astronaut& a = q.walker;
         a.active = true;
@@ -6033,6 +7385,10 @@ void draw(Renderer2D& r) {
         a.swimPose = q.d[20];
         a.swimAnim = q.d[21];
         a.swimGo = q.d[22];
+        // Their slide (notes.md, 2026-12-04: "Multiplayer could not see the
+        // slide": the pose was never sent). An older game sends 0.
+        a.slidePose = q.d[36];
+        a.sliding = q.d[36] > 0.5f;
         a.swordOut = q.d[28] > 0.5f;
         if (a.swordOut) {
             a.swordAng = q.d[33];
@@ -6144,7 +7500,8 @@ static void updatePlume(float timeScale) {
     bool burning = l.burning();
     bool others = false;
     if (app.online) Net::eachBurning([&](Vec2, float, float, bool) { others = true; });
-    if (!burning && !others && !pl.live()) { app.plumeNozzleSet = false; return; }
+    bool boom = boomFeedsPlume();
+    if (!burning && !others && !boom && !pl.live()) { app.plumeNozzleSet = false; return; }
 
     const Planet& p = dominantPlanet();
     Vec2 ship = l.pos - p.center;
@@ -6245,6 +7602,7 @@ static void updatePlume(float timeScale) {
         });
     }
 
+    if (boom) boomPlume(pl, timeScale);
     // While the engine flares (the pad burn) its fire lasts longer: the big
     // flames.
     pl.tune.fireLife = 3.4f * (burning ? 1.0f + 1.5f * (l.flameBoost() - 1.0f) : 1.0f);
@@ -7157,7 +8515,7 @@ static std::string barState() {
 static void updateFlares(float dt, float timeScale) {
     // Down a hole without a flare, the first time: say how to get some.
     // (Not in a module: its lamp is on.)
-    if (app.spacewalking && app.inHole > 0.9f && !app.darkHinted && gDebug.caveDark > 0.0f && app.inRoom < 0) {
+    if (app.spacewalking && app.inHole > 0.9f && !app.darkHinted && gDebug.caveDark > 0.0f && app.inRoom < 0 && !gObjBlade) {
         app.darkHinted = true;
         notice(app.pack[Items::FLARE] <= 0 ? "It is dark down here. Traders make flares"
                : Input::sticksUsed() ? "It is dark down here: Flare, on the bar, throws one"
@@ -7478,6 +8836,18 @@ static void drawDark() {
     // The jetpack's light eases in and out with the burn rather than snapping.
     app.jetGlow += ((a.jetting ? 1.0f : 0.0f) - app.jetGlow) * (a.jetting ? 0.35f : 0.18f);
     if (app.spacewalking) walker(a, app.jetGlow, true);
+    // A ship going up lights everything round it; the ship growing you
+    // again, the ground by it; what you lost, a little round it.
+    for (const Boom& b : gBooms) {
+        if (b.planet != app.dominantIdx || b.t > 1.6f) continue;
+        float k = 1.0f - b.t / 1.6f;
+        add(p.center + b.local, 700.0f * b.size * (0.5f + 0.5f * k), std::min(1.0f, 1.4f * k), 1.0f, 0.62f, 0.30f);
+    }
+    if (regrowing() && gRegrowPlanet == app.dominantIdx)
+        add(p.center + gRegrowLocal, 170.0f, 0.85f, a.livery.glow[0], a.livery.glow[1], a.livery.glow[2]);
+    for (const Lost& d : gLost)
+        if (d.planet == app.dominantIdx && (p.center + d.local - focus).length() < viewReach + 200.0f)
+            add(p.center + d.local, 120.0f, 0.7f, a.livery.glow[0], a.livery.glow[1], a.livery.glow[2]);
     if (night > 0.0f) ship(app.lander);
     for (const App::Flare& f : app.thrown) {
         if (f.planet != app.dominantIdx) continue;
@@ -8070,6 +9440,12 @@ static void updateLaser(float dt, float time) {
     auto heatUp = [&](float bites) {
         int burst = Trade::cutterBurst(app.upgrades[Trade::Cutter]);
         if (burst <= 0) return;
+        // (The task line's dig step: done once Drill beam I has dug a while.)
+        if (app.upgrades[Trade::Cutter] >= 1 && !(app.flags & App::F_DUG)) {
+            static float dug = 0.0f;
+            dug += bites;
+            if (dug >= DIG_STEP_BITES) app.flags |= App::F_DUG;
+        }
         app.cutWarm = 0.0f;
         app.cutHeat += bites / (float)burst * (wears(Charm::COOLANT) ? Charm::COOL_HEAT : 1.0f);
         if (app.cutHeat < 1.0f) return;
@@ -9340,10 +10716,9 @@ static void pollInputAstronaut(float timeScale) {
 }
 
 // Sliding fast kicks up the ground in front of the boots (clods of it, in its colour).
-static void slideDust(float timeScale) {
-    const Astronaut& a = app.astronaut;
+static void slideDust(const Astronaut& a, Vec2 vel, float timeScale) {
     if (!a.sliding) return;
-    float speed = a.vel.length();
+    float speed = vel.length();
     if (speed < 0.8f || fxRand() > std::min(1.0f, (speed - 0.6f) * 0.35f) * timeScale) return;
     const Planet& p = dominantPlanet();
     Vec2 up = (a.pos - p.center).normalize(), fwd = Vec2(-up.y, up.x) * (float)a.facing;
@@ -9354,6 +10729,7 @@ static void slideDust(float timeScale) {
     Vec2 v = fwd * (speed * (0.7f + 0.5f * fxRand())) + up * (0.35f + 0.6f * fxRand());
     spawnParticle(at, v, 0.35f + 0.25f * fxRand(), 0.7f + 0.7f * fxRand(), col, 7);
 }
+static void slideDust(float timeScale) { slideDust(app.astronaut, app.astronaut.vel, timeScale); }
 
 // One step for the herd; a cow that reaches the hatch is cargo.
 static void updateCows(float timeScale) {
@@ -9873,7 +11249,8 @@ static void drawEntityShadows() {
     }
     const Planet& dom = dominantPlanet();
     Vec2 toSunDom = (sunW - dom.center).normalize();
-    drawBlobShadow(dom, app.lander.pos, app.lander.radius * SHIP_SHADOW, 650.0f, toSunDom);
+    if (!(gShipBlown && app.state == CRASHED))       // (nothing is left standing to cast one)
+        drawBlobShadow(dom, app.lander.pos, app.lander.radius * SHIP_SHADOW, 650.0f, toSunDom);
     if (app.spacewalking) {
         // Not when they are down a hole: the shadow is projected onto the
         // terrain's outline, which would put it on the ground above them.
@@ -11267,6 +12644,7 @@ static void syncDebugFromJS() {
     gDebug.fuelBurn         = EM_ASM_DOUBLE({ return window.DBG.fuelBurn !== undefined ? window.DBG.fuelBurn : $0; }, gDebug.fuelBurn);
     gDebug.refuelRate       = EM_ASM_DOUBLE({ return window.DBG.refuelRate !== undefined ? window.DBG.refuelRate : $0; }, gDebug.refuelRate);
     gDebug.startFuel        = EM_ASM_DOUBLE({ return window.DBG.startFuel !== undefined ? window.DBG.startFuel : $0; }, gDebug.startFuel);
+    gDebug.blowSpeed        = EM_ASM_DOUBLE({ return window.DBG.blowSpeed !== undefined ? window.DBG.blowSpeed : $0; }, gDebug.blowSpeed);
     gDebug.fuelPerCarbon    = EM_ASM_DOUBLE({ return window.DBG.fuelPerCarbon !== undefined ? window.DBG.fuelPerCarbon : $0; }, gDebug.fuelPerCarbon);
     gDebug.cameraHorizon    = EM_ASM_DOUBLE({ return window.DBG.cameraHorizon !== undefined ? window.DBG.cameraHorizon : $0; }, gDebug.cameraHorizon);
     gDebug.horizonHaze      = EM_ASM_DOUBLE({ return window.DBG.horizonHaze !== undefined ? window.DBG.horizonHaze : $0; }, gDebug.horizonHaze);
@@ -11287,7 +12665,9 @@ static void syncDebugFromJS() {
     gDebug.slideGrip        = EM_ASM_DOUBLE({ return window.DBG.slideGrip !== undefined ? window.DBG.slideGrip : $0; }, gDebug.slideGrip);
     gDebug.crawlers         = EM_ASM_DOUBLE({ return window.DBG.crawlers !== undefined ? window.DBG.crawlers : $0; }, gDebug.crawlers);
     gDebug.bats             = EM_ASM_DOUBLE({ return window.DBG.bats !== undefined ? window.DBG.bats : $0; }, gDebug.bats);
-    gDebug.bite             = EM_ASM_DOUBLE({ return window.DBG.bite !== undefined ? window.DBG.bite : $0; }, gDebug.bite);
+    gDebug.biteHits         = EM_ASM_DOUBLE({ return window.DBG.biteHits !== undefined ? window.DBG.biteHits : $0; }, gDebug.biteHits);
+    gDebug.hits             = EM_ASM_DOUBLE({ return window.DBG.hits !== undefined ? window.DBG.hits : $0; }, gDebug.hits);
+    gDebug.airHurt          = EM_ASM_DOUBLE({ return window.DBG.airHurt !== undefined ? window.DBG.airHurt : $0; }, gDebug.airHurt);
     gDebug.fallSafe         = EM_ASM_DOUBLE({ return window.DBG.fallSafe !== undefined ? window.DBG.fallSafe : $0; }, gDebug.fallSafe);
     gDebug.fallHurt         = EM_ASM_DOUBLE({ return window.DBG.fallHurt !== undefined ? window.DBG.fallHurt : $0; }, gDebug.fallHurt);
     gDebug.plume            = EM_ASM_DOUBLE({ return window.DBG.plume !== undefined ? window.DBG.plume : $0; }, gDebug.plume);
@@ -11723,6 +13103,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugProgress(int flags, float suit) {
     app.flags = (unsigned int)flags;
     if (suit >= 0.0f) app.suit = suit;
 }
+// Dev hook: Module._debugHits(n) sets the hits left (0 kills you, on foot).
+extern "C" EMSCRIPTEN_KEEPALIVE void debugHits(int n) {
+    if (n <= 0) { app.hits = 1; hurt(1, DIED_HURT); return; }
+    app.hits = std::min(n, maxHits());
+}
 // Kind and depth below the ground line of prop `idx` (kind * 10000 + depth),
 // or -1: lets a test pick out, say, the deepest crystal.
 extern "C" EMSCRIPTEN_KEEPALIVE int debugPropInfo(int idx) {
@@ -11748,6 +13133,40 @@ static float dbgBelowLine() {
     const Planet& p = dominantPlanet();
     Vec2 a = app.astronaut.pos;
     return p.surfaceRadius(atan2d(a.y - p.center.y, a.x - p.center.x)) - dist(a.x, a.y, p.center.x, p.center.y);
+}
+
+// Dev: where new players come down on the home world (window.DROP_SURVEY).
+// `posts`: each post, the sun over it now, whether it stands in the snow, and
+// the most carbon growing in sight of a place beside it. `hours`: for the sun
+// at each degree round the sky, the post dropSpot would pick and how good the
+// pick is (dropPost), and the post with the highest sun (the rule before
+// 2026-12-04). `turn`: degrees a minute the sun moves.
+extern "C" EMSCRIPTEN_KEEPALIVE void debugDropSurvey() {
+    const Planet& p = homePlanet();
+    Vec2 toSun = (sunWorldPos() - p.center).normalize();
+    float turn = p.orbitParent == app.sunIdx ? p.orbitSpeed * 3600.0f : 0.0f;
+    char buf[200];
+    snprintf(buf, sizeof(buf), "{\"turn\":%.3f,\"sun\":%.2f,\"posts\":[", turn, atan2d(toSun.y, toSun.x));
+    std::string out = buf;
+    for (int i = 0; i < (int)p.outposts.size(); i++) {
+        const Planet::Outpost& o = p.outposts[i];
+        int carbon = 0, places = 0;
+        for (const DropPlace& d : dropPlaces(p, i)) { carbon = std::max(carbon, d.carbon); places += d.carbon >= DROP_GREEN; }
+        snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"angle\":%.2f,\"snow\":%d,\"sun\":%.2f,\"carbon\":%d,\"green\":%d}", i ? "," : "", i, o.angle,
+                 o.snow ? 1 : 0, cosd(o.angle) * toSun.x + sind(o.angle) * toSun.y, carbon, places);
+        out += buf;
+    }
+    out += "],\"hours\":[";
+    for (int deg = 0; deg < 360; deg++) {
+        float score = 0.0f;
+        int pick = dropPost(p, (float)deg, turn, &score), high = 0;
+        for (int i = 1; i < (int)p.outposts.size(); i++)
+            if (cosd(p.outposts[i].angle - deg) > cosd(p.outposts[high].angle - deg)) high = i;
+        snprintf(buf, sizeof(buf), "%s[%d,%.2f,%d]", deg ? "," : "", pick, score, high);
+        out += buf;
+    }
+    out += "]}";
+    EM_ASM({ window.DROP_SURVEY = JSON.parse(UTF8ToString($0)); }, out.c_str());
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
@@ -11877,7 +13296,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     // Trading: the money, the upgrade levels, which post is in reach / open,
     // and every post of the world you are at — how far along the ground it
     // is (+ = right) and where its stall is on screen.
-    items += ",\"suit\":" + std::to_string(app.suit) + ",\"flags\":" + std::to_string(app.flags) +
+    items += ",\"suit\":" + std::to_string(app.suit) + ",\"hits\":" + std::to_string(app.hits) + ",\"flags\":" + std::to_string(app.flags) +
              ",\"everHeld\":" + std::to_string(app.everHeld) + ",\"warp\":" + std::to_string(app.warp) +
              ",\"jumps\":" + std::to_string(app.jumps) + ",\"seed\":" + std::to_string(app.system.seed) +
              ",\"jumpTime\":" + std::to_string(app.jumpTime) + ",\"jumpTarget\":" + std::to_string(app.jumpTarget) +
@@ -11995,6 +13414,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
         }
     }
     items += "],\"peers\":" + std::to_string((int)Net::peers.size());
+    {
+        float slide = 0.0f;     // how far into their slide the other players are, at most (Net: d[36])
+        for (const Net::Peer& q : Net::peers) slide = std::max(slide, q.walker.slidePose);
+        items += ",\"peerSlide\":" + std::to_string(slide);
+    }
     items += ",\"inWater\":" + std::to_string(app.astronaut.wet) + ",\"inHole\":" + std::to_string(app.inHole) +
              ",\"hitStop\":" + std::to_string(app.hitStop) +
              ",\"fall\":[" + std::to_string(app.lastLanding) + "," + std::to_string(app.lastFall) + "]" +
@@ -12004,6 +13428,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              ",\"fish\":[" + std::to_string(app.fishSeen) + "," + std::to_string(app.fishAir) + "," +
              std::to_string(app.fishNear) + "]";
     items += ",\"night\":" + std::to_string(app.nightShown);
+    // What you lost where you died ([world, x, y (from its center), how much]),
+    // the ship growing you (seconds in, -1 = not), and a ship that blew up.
+    items += ",\"lost\":[";
+    for (size_t k = 0; k < gLost.size(); k++) {
+        char buf[96];
+        snprintf(buf, sizeof(buf), "%s[%d,%.1f,%.1f,%d]", k ? "," : "", gLost[k].planet, gLost[k].local.x, gLost[k].local.y, lostTotal(gLost[k]));
+        items += buf;
+    }
+    items += "],\"regrow\":" + std::to_string(gRegrowT) + ",\"blown\":" + std::to_string(gShipBlown ? 1 : 0) +
+             ",\"booms\":" + std::to_string(gBooms.size());
     items += ",\"sunHere\":" + std::to_string(sunHeight(dominantPlanet(), playerPos() - dominantPlanet().center)) +
              ",\"sword\":" + std::to_string(app.swordT) +
              ",\"swordAng\":" + std::to_string(app.astronaut.swordAng) +
@@ -12178,20 +13612,37 @@ static void mainLoop() {
     }
 
     // Edge-triggered keys: thrust (lift off from a landing) and R (restart).
-    bool thrustKey = live && (Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP));
+    // (Not while the ship is growing you again: a couple of seconds.)
+    const bool hands = live && !regrowing();
+    bool thrustKey = hands && (Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP));
     bool restartKey = live && Input::isKeyDown(KEY_R);
     bool thrustPressed = thrustKey && !app.prevThrustKey;
     bool restartPressed = restartKey && !app.prevRestartKey;
     app.prevThrustKey = thrustKey;
     app.prevRestartKey = restartKey;
 
-    // M — toggle the system map (the camera frames every orbit; you keep flying).
+    // M — the maps (the page's window.maps: tabs for the world, the system
+    // and the galaxy). It opens on the world you are on or over, else on the
+    // system map (the camera frames every orbit; you keep flying); M again
+    // shuts it. (Up, the page takes M itself; this is for the phone's Map
+    // button too.)
     bool mapKey = live && Input::isKeyDown(KEY_M);
-    if (mapKey && !app.prevMapKey) app.mapMode = !app.mapMode;
+    if (mapKey && !app.prevMapKey) {
+        EM_ASM({ if (window.maps) window.maps.toggle(); });
+    }
     app.prevMapKey = mapKey;
+    // The page's tabs follow the system map, which the game can end itself
+    // (a new run, a rescue, a jump).
+    {
+        static int told = -1;
+        if ((int)app.mapMode != told) {
+            told = (int)app.mapMode;
+            EM_ASM({ if (window.maps) window.maps.systemIs($0); }, told);
+        }
+    }
 
     // E — exit ship (when landed) or re-enter (when close enough on foot).
-    bool exitKey     = live && Input::isKeyDown(Input::KEY_E);
+    bool exitKey     = hands && Input::isKeyDown(Input::KEY_E);
     bool exitPressed = exitKey && !app.prevExitKey;
     app.prevExitKey  = exitKey;
 
@@ -12232,7 +13683,7 @@ static void mainLoop() {
 
     // F held aboard makes fuel from carbon (on foot the same key breathes it).
     {
-        bool fuelKey = live && !app.spacewalking && Input::isKeyDown(KEY_F);
+        bool fuelKey = hands && !app.spacewalking && Input::isKeyDown(KEY_F);
         pourFuel(fuelKey, dt);
         if (!app.spacewalking) app.prevAirKey = fuelKey;
     }
@@ -12497,6 +13948,19 @@ static void mainLoop() {
             notice(keeper + " is shutting up for the night");
         }
         if (app.nearPost >= 0) app.flags |= App::F_POST;
+        // The first time you come up to a stall that is open, its trader
+        // talks to you: the panel opens and they explain how it all works
+        // (the user, 2026-12-05: "When you go to the village let the
+        // villagers talk to you and explain everything on your first time").
+        // Once each time you come into reach, until they have had their say.
+        static int calledFrom = -1;
+        if (app.nearPost < 0) calledFrom = -1;
+        else if (calledFrom != app.nearPost && !(app.flags & App::F_TALKED) && app.tradePost < 0 && wouldTrade() &&
+                 !dp.outposts[app.nearPost].closed && !app.titleOpen && !gWorldMapOpen) {
+            calledFrom = app.nearPost;
+            Input::releaseAll();
+            openTrade(app.nearPost);
+        }
         // What E does here, for the page: its hint ("Trade with Zuvi"), and
         // for a phone's Use button, which is only there when E would do
         // something, the word for it and who with ("Trade", "Zuvi"; "Board").
@@ -12539,7 +14003,7 @@ static void mainLoop() {
         // J: the galaxy map (the jump is picked there: galaxyJump). N: name
         // the world just charted, or the one you are at.
         bool jumpKey = Input::isKeyDown(KEY_J);
-        if (jumpKey && !app.prevJumpKey && app.jumpTime < 0.0f) EM_ASM({ if (window.galaxy) window.galaxy.open(); });
+        if (jumpKey && !app.prevJumpKey && app.jumpTime < 0.0f) EM_ASM({ if (window.maps) window.maps.galaxy(); else if (window.galaxy) window.galaxy.open(); });
         app.prevJumpKey = jumpKey;
         bool nameKey = Input::isKeyDown(KEY_N);
         if (nameKey && !app.prevNameKey) requestName();
@@ -12587,6 +14051,11 @@ static void mainLoop() {
     }
     updateFlares(dt, timeScale);
     updateRooms(dt);
+    updateBooms(dt);
+    updateRegrow(dt);
+    updateExplored();
+    updateLost();
+    lostHint();
     for (App::Burn& b : app.burns) {
         if (b.heat > 0.0f) b.heat -= dt / 1.7f;       // cools in under two seconds
     }
@@ -12627,6 +14096,19 @@ static void mainLoop() {
     bool steering = Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP) ||
                     Input::isKeyDown(Input::KEY_A) || Input::isKeyDown(Input::KEY_LEFT) ||
                     Input::isKeyDown(Input::KEY_D) || Input::isKeyDown(Input::KEY_RIGHT);
+
+    // A ship blowing up shakes the view, for this frame's drawing only (the
+    // camera's own follow never sees it).
+    struct Shake {
+        float dx = 0.0f, dy = 0.0f;
+        ~Shake() { app.view.focusX -= dx; app.view.focusY -= dy; }
+    } shake;
+    if (float px = boomShake(); px > 0.0f) {
+        shake.dx = (fxRand() - 0.5f) * 2.0f * px / std::max(app.view.scale, 1e-4f);
+        shake.dy = (fxRand() - 0.5f) * 2.0f * px / std::max(app.view.scale, 1e-4f);
+        app.view.focusX += shake.dx;
+        app.view.focusY += shake.dy;
+    }
 
     glStencilMask(0xFF);
     glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
@@ -12776,7 +14258,8 @@ static void mainLoop() {
     Net::draw(app.renderer);
     app.lander.drawBeam(app.renderer);
     drawFetchBeam(app.renderer);
-    app.lander.draw(app.renderer);   // always draw the actual ship
+    if (gShipBlown && app.state == CRASHED) drawWreck(app.renderer, app.planets[app.stuckIdx], app.lander.pos, app.lander.livery);
+    else app.lander.draw(app.renderer);
     drawFlares(shaderTime);
     // Night crawlers and cave bats, on the walking line: behind the astronaut.
     drawEnemies(shaderTime);
@@ -12859,6 +14342,14 @@ static void mainLoop() {
     //      lights themselves: over it.
     drawDark();
     drawNightEyes(shaderTime);
+    // Lights that stand out of the dark: what you lost where you died, the
+    // ship growing you again, a ship blowing up.
+    app.renderer.begin(app.view.matrix(app.width, app.height), app.width, app.height);
+    drawLost(app.renderer, shaderTime);
+    drawWay(app.renderer, shaderTime);
+    drawRegrow(app.renderer, shaderTime);
+    drawBoomFx(app.renderer);
+    app.renderer.end();
 
     // 3d) Near framing planes: dark silhouette bands (plus their spires and
     //     fronds) along the bottom of the frame, drawn after the ship because
@@ -12905,6 +14396,13 @@ static void mainLoop() {
            holdSize(), app.cargo, maxCargo(), app.warp,
            app.astronaut.jetpackMax > 0.0f ? app.astronaut.jetpackFuel / app.astronaut.jetpackMax : 0.0f, (int)dry,
            haveItem(Trade::CARBON, true), app.pack[Trade::CARBON]);
+        // Health: the hits left and the most there can be (told on a change).
+        static int hitsTold = -1, maxTold = -1;
+        if (app.hits != hitsTold || maxHits() != maxTold) {
+            hitsTold = app.hits;
+            maxTold = maxHits();
+            EM_ASM({ if (window.setHits) window.setHits($0, $1); }, hitsTold, maxTold);
+        }
         // The item bar: what is on it, the tool in hand, counts, levels, the
         // drill beam's heat (only told when something it shows has changed).
         std::string bar = barState();
@@ -12915,9 +14413,10 @@ static void mainLoop() {
         std::string obj = app.titleOpen ? std::string() : objective();
         if (obj != app.objectiveShown) {
             app.objectiveShown = obj;
-            EM_ASM({ if (window.setObjective) window.setObjective(UTF8ToString($0)); }, obj.c_str());
+            EM_ASM({ if (window.setObjective) window.setObjective(UTF8ToString($0), UTF8ToString($1)); }, obj.c_str(), gObjClip);
         }
     }
+    wayHud();
     updateNavHud();
     updateTraderHud();
     Net::pushLabels();

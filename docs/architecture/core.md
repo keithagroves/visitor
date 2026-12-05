@@ -78,8 +78,9 @@ flowchart TD
   near the ground. Near the ground the focus is lifted (`cameraHorizon`) so the
   horizon sits on the lower third. Velocity-predictive follow, plus an
   auto-roll that keeps the dominant body's gravity pointing screen-down.
-  `updateZoom` layers manual scroll/key zoom on top. **M** switches to the
-  system map (frames every orbit around the star, levels the roll).
+  `updateZoom` layers manual scroll/key zoom on top. The system map
+  (`app.mapMode`: frames every orbit around the star, levels the roll) is
+  the System tab of the page's map menu (see **The world map**).
 - **Navigation aids** — `drawTrajectory` predicts the coast path with the
   planets advancing along their orbits (`Lander::predictTrajectory`) and draws
   it in the frame of whichever body pulls hardest (a planet's frame near a
@@ -112,7 +113,14 @@ flowchart TD
   each throws embers and the odd puff of smoke (particle modes 2 and 3). **Inventory:** `App::inventory` counts items
   by id (carbon, ferrite, one crystal per world archetype); `addItem` updates
   it and the page shows the pickup feed and the Tab panel (`setInventory`,
-  `notifyPickup` in shell.html). **Mining laser** (`updateLaser`): the cursor is turned into a world point (`screenToWorld`),
+  `notifyPickup` in shell.html). The panel has a tab for each place things
+  are kept (Suit: the pack and the galaxy stones; Ship: the hold; Module:
+  this world's store, shown once there is one) and a fixed column on the
+  right for the picked thing (`renderInventory`, `showInvTab`, `pick`). Its
+  move buttons send `invMove` a place from `INV_PLACE` (pack 0, hold 1,
+  store 2, drop -1); that table was called `WHERE` until 2026-12-05 and was
+  overwritten by the trade panel's own `WHERE` (where materials are found),
+  so every move button did nothing from ae12d24 on. **Mining laser** (`updateLaser`): the cursor is turned into a world point (`screenToWorld`),
   `NearField::pick` finds the harvestable under it within `LASER_RANGE`
   (underground, `CaveField::pick` finds the cave prop — formations, crystals,
   glowcaps, gold — and `Deposits::pick` the ore the cutter has uncovered,
@@ -138,20 +146,29 @@ flowchart TD
   the hold); boarding empties the pack into the hold, all but the carbon
   (`storePack`). The **objective line** (`objective()`) is worked out from
   that each frame and pushed to the HUD when it changes. **Failing**
-  (`onCrashed`, `rescue`, `blackout`) costs the pack, the hold and the cows,
-  never credits or equipment: R after a crash, or adrift with an empty
-  tank, parks the ship by the last post you traded at. **Saving**
+  (`onCrashed`, `rescue`, `blackout`) takes the pack, the hold and the cows
+  off you, never credits or equipment: R after a crash, or adrift with an
+  empty tank, parks the ship by the last post you traded at. What you
+  carried is left where you fell (see **Dying** below). **Saving**
   (`saveGame` / `readSave` / `applySave`): a flat JSON array in
   localStorage (`visitor:save`), written on landing, trades, boarding,
   crashes and blackouts; `parkShip` puts you back where you were parked.
   The **title screen** holds the simulation still (`titleOpen`) until the
   page calls `gameStart(carryOn)`. It has a name and one button, Play: online
   by default, carrying on from the save, alone if the server does not answer.
-  Starting over and playing offline on purpose are left out for now. **The suit meter** (`updateSuit`,
-  `hazardRate`): drains by the kind of world (no air, cold, heat, toxic
-  air), the sun at the player's spot and shelter underground, divided by
-  Seals; refills in the ship and at a trader's stall; F burns 5 carbon for
-  a quarter; at 0 the player blacks out. **Fuel** (decision 10): the ship
+  Starting over and playing offline on purpose are left out for now. **Air and hits** (`updateSuit`,
+  `hazardRate`; the code still calls the air `app.suit`): the air drains by
+  the kind of world (no air, cold, heat, toxic air), the sun at the
+  player's spot and shelter underground, divided by Seals; refills in the
+  ship, at a trader's stall and in a module, where `app.hits` also come
+  back one at a time; F on foot (`useCarbon`) makes a quarter of a bar from
+  5 carbon. Empty where it drains, it costs a hit every `gDebug.airHurt`
+  seconds. Every hit goes through `hurt(n, cause)` (bites via `takeBite`,
+  `biteHits(kind)`; falls via `fallHits`; no air), which tells the page
+  (`window.hitsLost`, then `setHits(n, max)` from the HUD push) and at 0
+  calls `blackout(cause)`, the death. `maxHits()` is `gDebug.hits` (armor,
+  when there is armor, goes there). `Module._debugHits(n)` sets them (0
+  kills); GAME_DUMP `hits`. **Fuel** (decision 10): the ship
   starts a run on `gDebug.startFuel` and nothing refills it for free; F
   held aboard (`pourFuel`: so is a press held on the HUD's fuel gauge, which
   holds F) turns carbon into `gDebug.fuelPerCarbon` fuel apiece, a piece at
@@ -163,13 +180,88 @@ flowchart TD
   jump** (J with a star drive, clear of every world: `tryJump` /
   `finishJump` save the next seed, a hash of this one alone so the universe
   is the same for everyone, and reload the page into it), the **drop-in**
-  (`dropSpot`: a random trading post of the home world, 400 to 750 units to
-  one side, which also becomes the rescue post; `?notitle` keeps the ranch
-  at -90), and the
+  (`dropSpot`: beside one of the home world's trading posts, 400 to 750
+  units to one side, which also becomes the rescue post. `dropPost` picks
+  the post by the daylight ahead of it, `dropHour`, marked down where
+  little grows in sight, and `dropPlaces` lists the places beside it;
+  `Module._debugDropSurvey()` shows the pick for every hour. `?notitle`
+  keeps the ranch at -90), the **first jobs** on the objective line
+  (`objective`: step out, gather `FIRST_CARBON` carbon, make fuel, the
+  post, a sale, `FIRST_FERRITE` ferrite for Drill beam I, a dig with it
+  (`F_DUG`, after `DIG_STEP_BITES` of the cutter's bites), calcite from a
+  cave, with the blade drawn in its dark first (`inNaturalCave`: under the
+  ground and in reach of one of `Planet::caveRooms`, sticky until you are
+  out; `F_BLADED`, set in `updateSword`; `gObjBlade` holds back the flare
+  tip; the collector line at the calcite waits until nothing has come for
+  you for 4 s, `gEngagedAt`); each step sets
+  `gObjGoal`, what its waypoint points at, and `gObjClip`, the clip shown
+  under it, `setObjective(text, clip)` in shell.html, from
+  `assets/tutorial/`, made by `trailers/tutorial_clips.mjs`), the
+  **waypoints** (section "Waypoints": `wayResolve` turns the goal, the
+  trader's `gWayAsk` before the task line's, into the nearest thing that
+  gives it with `wayNearest` (harvestables, cave props, found ore; one in
+  a cave is first marked at the nearest cave mouth), the
+  ship, the nearest post or a whole world; `wayHud` tells the page's tag
+  where it is on the screen (`setWay`), `drawWay` draws the mark over the
+  dark, `worldMapJson` puts it on the world map; `wayAsk` is the trader's
+  Show me where, cleared by `wayCheckAsk` once you have `gWayNeed`;
+  `Module._debugWay()` fills `window.WAY_NOW` for tests), the trader's
+  **welcome** the first time you come up to an open stall (`F_TALKED`, 512:
+  it was briefly 128 too, the bit `F_ROOMED` already had;
+  the panel opens by itself, shell.html's `introPages` / `renderSay` talk
+  you through the tabs, `tradeIntroDone` sets the flag; a save that has
+  sold anywhere is given it on load), and the
   **herd** grows back one cow at a time out of sight (`updateHerd`).
   The mining laser's walls are in `updateLaser` (`canTake`): it takes
   nothing into a full pack, and gold (ore and the caves' veins) needs
   Laser II.
+- **Dying** (main.cpp, section "What you lost, where you lost it" and on;
+  docs/gameplay.md, *Dying, and going back for it*). `leaveLost` puts what
+  was carried down as a `Lost` (world index, point from its center, item
+  counts) at `restingPoint` (the rock under it), heaping it onto one within
+  `LOST_HEAP`; at most `LOST_MAX`. `updateLost` gives it back: on foot
+  within `LOST_REACH`, into the pack (`addItem`); under the ship's beam,
+  into the hold. Saved per seed in localStorage (`visitor:lost:<seed>`: a
+  flat array, planet, x, y, then the 12 counts, repeated; `saveLost` /
+  `loadLost`, cleared by a new game). `drawLost` draws the capsule, and
+  `lostHint` the edge tag (`window.setLostHint`). **Blowing up**: the
+  landing check in `updateContact` judges speed against
+  `min(gDebug.blowSpeed, LANDING_MAX_SPEED)`; too fast calls `blowUp`
+  (sets `gShipBlown`, `startBoom`) before the crash. A `Boom` throws
+  embers, hull pieces and smoke as particles, feeds the exhaust's fluid
+  grid for its first part of a second (`boomFeedsPlume` / `boomPlume`
+  from `updatePlume`), shakes the view (`boomShake`, the `Shake` guard
+  round the frame's draw) and smoulders over your own wreck while it
+  stands; `drawWreck` draws a blown ship (scorch and pieces) instead of
+  the lander. **Regrowing**: `startRegrow` (from `blackout`, and `rescue`
+  after a blow-up) runs `REGROW_TIME` seconds beside the ship;
+  `regrowing()` keeps the hands off thrust, E and F; `drawRegrow` draws the
+  helix; the page's bar is `window.setRegrow(k)` (-1 hides it).
+  `window.WRECK_BLOWN` / `WRECK_LEFT` choose the crash message's words.
+  Online, `d[0]` = 3 is a blown ship: the peer plays a boom on the change
+  and draws a wreck. Lights for booms, the regrow and what you lost are in
+  `drawDark`. GAME_DUMP: `lost`, `regrow`, `blown`, `booms`.
+- **The world map** (main.cpp, section "The world map"; `window.worldMap`
+  in shell.html). What has been seen is kept in bins of `EXPLORE_BIN` units
+  of ground a world (`Explored`), marked by `updateExplored` for the
+  stretch on screen (on foot, landed, or flying low), saved as hex in
+  localStorage (`visitor:explored:<seed>`, JSON `{planet: bits}`) every 15 s
+  when changed and in `saveGame`. M on a world (`onAWorld`) calls
+  `openWorldMap`, which hands the page `worldMapJson`: the relief at
+  `WORLD_SAMPLES` points round it and `NEAR_SAMPLES` over `NEAR_SPAN` units
+  round a chosen angle, the seen bins, sea, sun, posts, cave mouths seen,
+  ship, modules, what you lost and you. The page draws the ring and the
+  close-up strip on a canvas (z-index 88) and takes the keys while open;
+  a click calls `worldMapLook(angle)`, and `worldMapClosed` tells the game
+  it is shut. **The map menu** (`window.maps` in shell.html, `#maptabs` and
+  `#map-close`) puts the three maps under one set of tabs: World
+  (`window.worldMap`, opened through `mapOpenWorld`; `mapCanWorld` greys
+  the tab), System (`mapSetSystem(on)` sets `app.mapMode`; the game tells
+  the page whenever `mapMode` changes, `maps.systemIs`, as it can end it
+  itself) and Galaxy (`window.galaxy`). The game's M calls `maps.toggle()`
+  and J `maps.galaxy()`; while a map is up the page handles M, J, Esc and
+  1 2 3 itself (`maps.key`, from each overlay's key handler, and a window
+  capture listener on the System tab that lets the flying keys through).
 - **Multiplayer** (`namespace Net` in main.cpp, `window.net` in shell.html,
   [server/server.mjs](../../server/server.mjs), or hosted:
   [worker/src/index.js](../../worker/src/index.js)) — one room per seed.
@@ -199,7 +291,9 @@ flowchart TD
   my crawler cap, a roost has one bat (the lower id's), and no serpent of
   mine comes while one of theirs is about. Neither server logs them. The
   state also carries the blade (`d[28..35]`), and each swing of theirs is
-  played out in full here. **World changes** go to everyone in the
+  played out in full here; `d[36]` is the slide pose (`slidePose`), so a
+  sliding player slides on the others' screens, with `slideDust` thrown
+  off under them. **World changes** go to everyone in the
   system and into the server's ordered log, which a joiner replays
   (`netOp`): every bite dug (`Planet::digHook`, so even a mined clump's
   pocket goes), a plant cut, a cave formation mined (queued until that
@@ -237,15 +331,16 @@ flowchart TD
   off or boarding the ship closes it. The page lays it out
   (`showTrade` in [shell.html](../../shell.html)): the trader up top — a
   portrait drawn from `Folk` the way `Outposts` draws them (`folkSvg`),
-  what they say, your credits and room — then two tabs. **Sell & buy** is
-  what you carry (two rows abreast, a "sell everything but carbon" button)
-  over what the post sells. **Equipment** is a tile per upgrade in three
+  what they say, your credits and room — then three tabs. **Sell** is
+  what you carry (two rows abreast, a "sell everything but carbon" button);
+  **Buy** is what the post sells, flares and modules made to order, and
+  the ship fetched. **Equipment** is a tile per upgrade in three
   columns (ship, suit, tool) saying where each stands — "Ready to build",
   "Needs gold, moonshard", "Fully built" — with the chosen one spelled out
   underneath: what the next level does, the recipe, where a material you
   have never held is found, and the Build button. The panel opens on
   Equipment when something can be built (the tab's badge counts them),
-  else on Sell & buy; after that the tab is the player's until they leave. When the ship is in reach too, E does whichever is
+  else on Sell; after that the tab is the player's until they leave. When the ship is in reach too, E does whichever is
   nearer (`wouldTrade`). A post deals with the ship's hold, cows included,
   only when the ship is parked within `HOLD_REACH` (600) of the stall
   (`holdAtPost`); otherwise with the pack alone — and then the panel

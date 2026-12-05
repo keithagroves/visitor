@@ -35,7 +35,12 @@ public:
     static constexpr float AIR_SPEED        = 0.75f;
     static constexpr float AIR_ACCEL        = 0.10f;  // world units / frame^2
     static constexpr float SCALE            = 0.5f;
-    static constexpr float JETPACK_MAX_FUEL = 100.0f;
+    // (Cut 2026-12-05, the user: "the jet pack starts out over powered. We
+    // should make it about half of what it is currently." 70 is half the
+    // climb, about 215 units on the home world from a standing start where
+    // 100 was 430: the climb grows faster than the tank. The jetpack cells
+    // bought later still reach what they did: Trade::jetpackScale.)
+    static constexpr float JETPACK_MAX_FUEL = 70.0f;
     static constexpr float JETPACK_DRAIN    = 0.55f;
     static constexpr float JETPACK_CHARGE   = 0.55f;
     // In water (Planet::waterDepth). The suit is heavy, so you sink — slowly:

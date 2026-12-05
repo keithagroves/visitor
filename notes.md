@@ -1,4 +1,30 @@
 # Done:
+Let's make it so after you enter the cave to get calcite and recover it. It tells you that it's dark in there. Pull out your blade to light the way and defend against enemies. (said in chat. Done 2026-12-05: in the cave on the calcite step the task line says "It's dark in here. Press 3 to pull out your blade: it lights the way and fends off enemies", with a clip of the blade lighting up a dark cave. Drawn, the line goes back to the calcite; at the calcite with the blade still out, "Press 1 for the collector, and hold the mouse button on the calcite")
+
+Also, the jet pack starts out over powered. We should make it about half of what it is currently. (said in chat. Done 2026-12-05: the starting jetpack climbs about half as high, about 215 where it was 430. Its tank is 70% of what it was: half the tank would climb only a quarter as high, and halving its push would not lift you off at all. The jetpack cells you buy still give what they did)
+
+The first drill beam 1 is too expensive we should make it cheap so the beginner can buy it faster and once we buy the drill beam 1 it should show us a little tutorial on how to use it. Maybe like 50 credits. Also when it told us to get calcite from the cave, it should give us a way point. That's a cool way to introduce caves to the user. (said in chat. Done 2026-12-05: Drill beam I is 50 credits and 10 ferrite. Once it is built the task line says "Press 2 to take the drill beam", then "Hold the mouse button on the ground to dig into it", with a clip of a shaft being dug and the figure dropping down it. The calcite step has a waypoint: first the cave's mouth, "Cave: Calcite inside", then the nearest formation once you are in)
+
+We need a more simplified tutorial. Select the harvester tool and harvest some carbon - This will show a mini video snippet so they understand. When you go to the village let the villagers talk to you and explain everything on your first time. (done 2026-12-05: the first jobs are one action a line, "Press E to step out of the ship", "Hold the mouse button on a plant to gather it (3 of 10 carbon)", with "Press 1 to take the collector" first if something else is in hand. Gathering and making fuel have a few-second clip looping under the line, recorded from the game. The first time you come up to an open stall, its trader calls you over and talks you through Sell, Buy and Equipment in their speech bubble, a page at a time, Next or Skip)
+
+Way points. For the tutorial we need way points. E.g. havest carbon shows you where you need to go on the map. also, when you need to collect mushrooms it show you where they are in the cave. When a new player comes they can get waypoints from the trading post until they're up to speed. (done 2026-12-05: a mark on the spot, a ring and a light with a point coming down onto it, and a tag over it, or at the edge of the screen with an arrow when it is off it; on the world map too. The first jobs point to the nearest plant, the ship, the post, rocks. At a trader, Show me where under what equipment costs marks the nearest of anything you are short of, glowcaps down in a cave included, counts it, and goes once you have enough)
+
+Buy and sell should be on different tabs to keep it cleaner. Also, when looking at the inventory the item descriptions change the size of the modal. We should maybe have that off to the right. We can also have the ship storage and the suit storage on different tabs. (said in chat. Done 2026-12-05: the trading post has three tabs, Sell, Buy and Equipment. The bag has tabs too, Suit (the pack and the galaxy stones), Ship (the hold) and Module (inside a module), each saying how full it is; what you pick is spelled out in a column on the right and the bag stays the same size. Found on the way: the bag's Store in hold, Take, Drop all, Jettison and Keep in this module buttons had done nothing since the modules went live on 2026-12-02. Fixed)
+
+We should fix the map menu. There's three views and the could all be tabs on the same menu rather a weird thing. (said in chat. Done 2026-12-04: one map menu with tabs, World 1 / System 2 / Galaxy 3, and one close button. M opens it on World where there is a world under you, else on System; J opens it on Galaxy; M or Esc shuts it. The system map is still the game, so you can fly with it up)
+
+hits until you're dead, and a bar of breathing air. (said in chat 2026-12-04: "We should make a discrete amound of hits until you're dead. Also, I'm not sure what is meant by breathe and why that heals the player. I do think it make sense to have a bar of breathing air. That goes down. and maybe when it reaches zero it take our discrete". Done the same day: HEALTH is five hits, a pip each; a crawler or bat bite takes one, a serpent two, a long fall one to five. AIR is its own bar and drains only where the world can't be breathed; empty, it costs a hit every 3 seconds. Hits and air come back aboard the ship, at a trader's stall and in a module. F now only makes air from carbon (no more "breathe"), and it never heals. `hits`, `biteHits`, `airHurt` in the debug panel)
+
+Multiplayer could not see the slide when the other play is hodling shit to slide. It just looks like they're moving weird. (done 2026-12-04: the slide goes out with the rest of a player's state, so a sliding player slides on everyone's screen, in the slide pose, with the dust)
+
+When you die you should drop your stuff but you can go back and pick it up where you died. (done 2026-12-04: what you carried lies where you fell, or by the wreck after a crash, as a small capsule with a light and a beam up into the sky; walk up to it and what fits comes back to your pack, or take it all into the hold with the ship's beam. Yours alone, kept between visits, at most six places; a tag at the screen's edge points the way)
+
+When you die your ship should regenerate you from your genetic code. Maybe it shows an animation of a double helix and a loading bar type thing. (done 2026-12-04: a double helix of light winds up beside the ship and a body forms in it, 2.6 s, with a bar, REGENERATING FROM YOUR GENETIC CODE, over a line of the code. After the suit gives out, and after a rescue from a ship that blew up)
+
+We need to make ships blow up when they land at too high of a velocity. (done 2026-12-04: faster than 9 units a frame it blows up: a flash, a fireball through the exhaust's fire, burning pieces, a shake, a scorched wreck that smoulders. Other players see it. A gentle landing tipped over is wrecked whole as before. `blowSpeed` in the debug panel)
+
+We need some kind of world map that show you what you explored so far. e.g. show the caves where the trading posts are and how much of the planet is still unexplored to you. (done 2026-12-04: M on a world. The world as a ring, ground you have seen in its colours and the rest hatched grey, "You have seen 3% of its ground", posts, cave mouths you have found, your ship, modules, what you lost; a close-up strip of 6,000 units round you underneath, and a click on the ring looks there. M again is the system map. Tunnels are not drawn)
+
 Let's add fall damage at certain velocities for the walking player. (said in chat. Done 2026-12-03: a landing faster than 5 units a frame, about a 125-unit fall on the home world, takes a piece of the suit meter that grows fast with the speed. The jetpack on the way down softens it; water takes it. `fallSafe` / `fallHurt` in the debug panel)
 
 everything flips on the way from world to world. (said in chat 2026-12-03: "When navigating planet to planet, there some weird bug where it suddenly flips everything and you're not even aimed at the right planet anymore." and "after a camera rotation there was no planet behind me and it was on the other side." Fixed the same day. The cause was the debug panel's Sun Angle, left at 177: it holds the world you are at still on its orbit, and "the world you are at" changed hands in open space, so the next world and the ship were thrown over a million units in one frame and the world behind sprang back to its real place. Now the world you left stays held for the whole flight, and the hold moves on only when you arrive in the next world's sky, where all that changes is the light. Players never had this: Sun Angle is debug only. Found and fixed on the way, for everyone: the view spun half a turn in half a second halfway between two worlds, and a second and a half above the ground of a moon; it now stays as it is across open space and swings round slowly as you arrive: within one radius of a world's ground, or up to twelve seconds out when you are flying straight at it. A world you only pass does not turn it. And it whirled a whole turn after going round a world twice the same way)
@@ -50,9 +76,15 @@ The clouds render a little weird on mobile. I'm guessing because gpu or somethin
 # High:
 
 # Med:
+We need music. 
+
+The zoom doesn't seem like it's configured right yet. sometimes you might crash into planets because you're too zoomed in to see the ground.
+
+We should make the space ship a little bigger.
 
 The shop people should probably talk. Once you buy a translator. Maybe that's the first thing you buy. 
 
+parachutes for landing. 
 
 # Low:
 

@@ -88,6 +88,11 @@ cp "$BUILD_DIR/game.html" "$BUILD_DIR/index.html"
 # The share image those tags point at.
 cp assets/social.jpg "$BUILD_DIR/social.jpg"
 
+# The tutorial's clips: how a step is done, looping under the task line
+# (shell.html: setObjective). Made with the capture rig (trailers/tutorial_clips.mjs).
+mkdir -p "$BUILD_DIR/tutorial"
+cp assets/tutorial/*.mp4 "$BUILD_DIR/tutorial/" 2>/dev/null || true
+
 echo ""
 echo "=== Build Complete ==="
 echo ""

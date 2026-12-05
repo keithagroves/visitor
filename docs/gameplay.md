@@ -1,6 +1,6 @@
 ---
 name: gameplay
-description: The game design — what the player is trying to do, the loop, the decisions that turn the sandbox into a game (goal, gates, suit meter, pack and hold, what failing costs, saving), the equipment ladder and what every resource is for, and the order to build it in. The reference every gameplay feature is checked against.
+description: The game design — what the player is trying to do, the loop, the decisions that turn the sandbox into a game (goal, gates, health and air, pack and hold, what failing costs, saving), the equipment ladder and what every resource is for, and the order to build it in. The reference every gameplay feature is checked against.
 tags: [design, gameplay, progression, economy, reference]
 ---
 
@@ -71,8 +71,10 @@ not when the suit fails, not on a jump. What you have built is the save file
 that matters. *Not:* the current restart-from-nothing on a crash.
 
 **3. Traders build upgrades from materials plus credits. There is no crafting
-menu.** One panel does selling, buying and building (two tabs: *Sell & buy*,
-and *Equipment* — a tile per upgrade under ship / suit / tool). Every tier's key
+menu.** One panel does selling, buying and building (three tabs: *Sell*,
+*Buy*, and *Equipment* — a tile per upgrade under ship / suit / tool; Sell
+and Buy were one tab until 2026-12-05, the user: "Buy and sell should be on
+different tabs to keep it cleaner"). Every tier's key
 material comes from the next place out, so credits alone never buy past the
 first tier: you cannot farm grass at home and buy your way to the end.
 *Not:* a crafting grid, recipes with intermediate parts, a workbench.
@@ -83,17 +85,33 @@ that is the only thing it gates:
 | Equipment | The question | The wall |
 |---|---|---|
 | **Ship** | Where can you go? | **Range** — the tank decides which worlds one hop reaches |
-| **Suit** | How long can you stay, how much can you carry? | **Time** — the suit meter on hostile worlds; the pack's size |
+| **Suit** | How long can you stay, how much can you carry? | **Time** — the air bar on hostile worlds; the pack's size |
 | **Tool** | What can you take? | **Hardness** — the drill beam opens the underground; gold needs a better collector |
 
-**5. On foot you run on a suit meter.** One bar. It does not move on worlds
-with good air (the home world, jungle worlds); everywhere else it drains, at
-a rate set by the kind of world. It refills in the ship and at a trading
-post, and you can top it up in the field by burning carbon — plants are air.
-When it runs out you black out and wake in the ship without your pack. This
-is what makes worlds *different places to be* rather than different colors,
-and what makes "how close can I land to that?" matter.
-*Not:* separate health, oxygen, heat, cold and radiation bars; hunger.
+**5. On foot you have hits and air.** (Changed 2026-12-04. It was one suit
+meter that bites, falls and bad air all came off, and carbon "breathed" back
+in: the user, "We should make a discrete amound of hits until you're dead.
+Also, I'm not sure what is meant by breathe and why that heals the player. I
+do think it make sense to have a bar of breathing air. That goes down. and
+maybe when it reaches zero it take our discrete".)
+- **HEALTH is five hits**, a pip each. A crawler's or a bat's bite takes
+  one, a serpent's two, a long fall one or more. The last one kills you:
+  the ship grows you a new body, and what you carried lies where you fell
+  (*Dying, and going back for it*). Hits come back one at a time aboard the
+  ship, at a trader's stall and in a module, and the Leech stone gives one
+  back for every third kill. Nothing else heals.
+- **AIR is a bar.** It does not move on worlds with good air (the home
+  world, jungle worlds); everywhere else it drains, at a rate set by the
+  kind of world. It fills in the ship, at a trading post and in a module,
+  and in the field the suit makes air from carbon (F: five carbon, a
+  quarter of the bar). It never heals a hit. **Empty, it costs a hit every
+  3 seconds** until you get back to the ship, a post or a module.
+This is what makes worlds *different places to be* rather than different
+colors, and what makes "how close can I land to that?" matter. Five hits, a
+bite one hit, a serpent two, three seconds between hits without air, and
+healing only where the air refills are my calls, unconfirmed (`hits`,
+`biteHits`, `airHurt` in the debug panel).
+*Not:* separate heat, cold and radiation bars; hunger.
 
 **6. The pack is small, the hold is the bank.** The suit carries a limited
 number of items. Boarding the ship empties the pack into the hold (carbon
@@ -102,7 +120,7 @@ the ship is parked within about 600 units of the post, and only with your
 pack if it is not: a good landing saves you ten walks. *Added 2026-11-27*
 (the user: "You should be able to pay to retrieve your ship from a
 station"): when the ship is parked out of reach, any trader will **have it
-brought to the post for 40 credits** (the Sell & buy tab). The locals lower
+brought to the post for 40 credits** (the Buy tab). The locals lower
 it out of the sky in a shaft of their colour onto the open end of the
 post's paving, about three seconds, with everything aboard as it was (the
 hold, the cows, the fuel); from then on the hold is in reach. So a bad
@@ -114,11 +132,13 @@ world you are standing on.
 *Not:* the bottomless inventory there is now.
 
 **7. Failing costs what you are carrying, never what you have built.**
-Crash, or run out of fuel adrift and call for rescue: the hold and the pack
-are gone, and you are set down with a ship at the last post you traded at.
-Suit runs out: the pack is gone, you wake in the ship. Credits and equipment
-are safe. The stake on every trip is the trip. *Not:* permadeath; a fee;
-(yet) flying back to salvage your wreck.
+Crash, or run out of fuel adrift and call for rescue: you are set down with a
+ship at the last post you traded at. Lose your last hit: the ship grows you a new
+body. Credits and equipment are safe. The stake on every trip is the trip.
+(Changed 2026-12-04: what you carried no longer vanishes. It lies where you
+fell, or by the wreck, and you can go back for it: see *Dying, and going
+back for it*. Run out of fuel adrift and it is still gone: there is nowhere
+for it to lie.) *Not:* permadeath; a fee.
 
 **8. The game saves itself.** On landing and on every trade. Loading puts
 you back parked where you last landed, with everything you own. What you dug
@@ -155,7 +175,10 @@ cool on their own. Burning ore heats it too. Every level overheats (the user,
 2026-11-30: "overheating should be for all levels of the cutter"), but each
 runs longer and cools faster: Drill beam I, the first purchase, about four
 seconds of digging and 3.5 s to cool; II five and 2.5 s; III six and a half
-and two. Drill beam I should be yours inside ten minutes. The tool bar at the
+and two. Drill beam I should be yours inside ten minutes: it costs 10
+ferrite and 50 credits (150 until 2026-12-05, the user: "The first drill
+beam 1 is too expensive we should make it cheap so the beginner can buy it
+faster... Maybe like 50 credits"). The tool bar at the
 foot of the screen shows the heat. The line saying it has overheated shows
 the first time only (the user, 2026-11-30: it was "annoying" every time);
 after that the steam and the bar's "Cooling" say it. (Trade::cutterBurst; CUT_COOL_* in
@@ -173,7 +196,7 @@ easier. What you buy changes where you can land and how long you can stay,
 not how well you fly.
 
 **14. An objective line, not a quest system.** One line on the HUD that
-always says the next rung ("Sell something at the trading post", "Bring
+always says the next rung ("Hold F to make fuel from your carbon", "Bring
 back moon crystal"). No dialogue trees, no quest log, no story. (Since
 2026-12-02 it shows in full when it changes and on landing, then dims to a
 smaller line: the HUD keeps to the suit and what the moment needs.)
@@ -192,16 +215,18 @@ should be some enemies in the day. e.g. flying bats. I'm kind of going for
 hallow knight vibes here." So the blade is the hand tool's third mode, and
 the right mouse button is kept free for interacting with things. (Since
 2026-12-03 it opens a chest: see *Chests and galaxy stones*.) That is all the
-combat there is: nothing shoots, there is no health bar (a bite comes off
-the suit meter, decision 5), and whether players can hurt each other is
+combat there is: nothing shoots, a bite takes a hit (decision 5), and
+whether players can hurt each other is
 still undecided. Building is still a real direction (see *Parked*).
 
 ## Worlds: why you cannot just walk around
 
-The suit meter (decision 5) drains by the kind of world. Times are for a
+The air bar (decision 5) drains by the kind of world (the heat and the cold
+use up air too: the suit spends it keeping you alive). Times are for a
 stock suit; each level of **Seals** adds the stock time again (2x, 3x, 4x).
+After that, a hit every 3 seconds: five hits is 15 seconds more.
 
-| Kind of world | What is wrong with it | Stock suit lasts |
+| Kind of world | What is wrong with it | Stock air lasts |
 |---|---|---|
 | Temperate (home), Jungle | nothing | forever |
 | Barren (the moons) | no air | about 3 minutes |
@@ -225,14 +250,15 @@ Two rules make this more than a timer:
 (The user, 2026-12-03: "Let's add fall damage at certain velocities for
 the walking player." The numbers are my call.)
 
-- **A hard landing comes off the suit meter**, like a bite. What counts is
-  how fast your boots hit the floor, straight into it: up to 5 units a
-  frame costs nothing (a jump lands at 3; on the home world that is a
-  fall of about 125 units, four times your height). Past that the cost
-  grows with the square of the excess. On the home world: a fall of 150
-  units costs about 1% of a full bar, 200 about 8%, 260 a fifth, 330 a
-  third, 420 well over half, and one of about 550 the whole of it (and a
-  meter that runs out is the usual blackout).
+- **A hard landing takes hits**, like a bite. What counts is how fast
+  your boots hit the floor, straight into it: up to 5 units a frame does
+  no harm (a jump lands at 3; on the home world that is a fall of about
+  125 units, four times your height). Past that the harm grows with the
+  square of the excess, and is counted in hits (since 2026-12-04; it was a
+  share of the suit meter, and a bump under a twentieth of that is still
+  nothing). Measured on the home world: a fall of 150 units costs
+  nothing, 200 and 260 one hit, 340 two, 430 four, and about 470 all
+  five (the last one kills you, as any hit does).
 - **It is the speed, not the height.** On a low-gravity moon you can drop
   much further; on a heavy world less. Fire the jetpack on the way down
   and you land softer (late is better than early: the stock pack only
@@ -245,7 +271,7 @@ the walking player." The numbers are my call.)
   hurts flashes red at the screen's edges, as a bite does.
 - (`fallSafe`, `fallHurt` in the debug panel. `Module._debugDrop(angle,
   height)` drops you from a height; `GAME_DUMP.fall` is the last landing,
-  `[speed, what it cost]`.)
+  `[speed, hits it cost]`.)
 
 ## What grows: the world is the biome
 
@@ -429,11 +455,10 @@ is my call, not yet confirmed.
   and four in the dead of night. They stalk you along the ground a little
   slower than you run, crouch when they are close — low, jaw open: the tell
   — and pounce.
-- **A bite comes off the suit meter.** 12% of a full bar per bite (about
-  eight from full), with a moment after each in which another can't land.
-  No health bar: the suit meter is the one bar, so a bite on a hostile
-  world is worse, and running out is the same blackout (decision 7: the
-  pack is gone, equipment is not).
+- **A bite takes a hit** (of five; a serpent's two), with a moment after
+  each (1.2 seconds) in which another can't land. The fifth kills you
+  (decision 7: what you carried lies where you fell, equipment is kept).
+  (Until 2026-12-04 a bite was 12% of the one suit meter.)
 - **Bats** hang beside about a third of the stalactites in the natural
   caves (not on the airless moons). Come down into their cave within about
   200 of one and it drops off the ceiling, circles above and to one side
@@ -585,9 +610,9 @@ world's day is its year (twenty-odd minutes at home), a night is a long
 wait: the way round it is a post on the day side. My calls, unconfirmed:
 the lantern stays lit and the post is still safe from crawlers; the suit
 still refills at a shut stall (closing a shop should not strand anyone on
-a hostile world); a new player is dropped by a post in daylight, so the
-first sale is never blocked by the hour; the HUD's trader line says
-"shut".
+a hostile world); a new player is dropped by a post with daylight ahead of
+it (see *The first ten minutes*), so the first sale is not blocked by the
+hour; the HUD's trader line says "shut".
 
 ## Chests and galaxy stones
 
@@ -690,14 +715,14 @@ colour.
 |---|---|---|---|
 | **Lantern** | common | your suit lamp lights the cave round you | 253 units, was 115 and almost too dim to see by |
 | **Soft tread** | common | bats sleep until you are close; fewer crawlers come | bats wake at 0.42 of the distance; crawlers take 1.8 times as long |
-| **Deep breath** | common | carbon gives twice the air | 5 carbon fills half the suit bar, was a quarter |
-| **Leech** | rare | a kill gives a little of the suit meter back | 8%, about one bat bite |
+| **Deep breath** | common | carbon gives twice the air | 5 carbon fills half the air bar, was a quarter |
+| **Leech** | rare | kills give hits back | one for every third kill (was 8% of the suit meter a kill, before hits) |
 | **Long edge** | rare | the blade is longer and reaches further | x1.35 |
 | **Coolant** | rare | the drill beam digs longer and cools faster | heats at 0.6 the rate, cools in half the time |
 | **Spines** | legendary | whatever bites you takes a cut for it and is thrown back | one cut: kills a bat, half kills a crawler |
 | **Updraft** | legendary | a second jump in mid-air | one, until you next stand, climb or swim |
 
-- **Two are set in your suit.** The bag (Tab) has a GALAXY STONES row once
+- **Two are set in your suit.** The bag's Suit tab (Tab) has a GALAXY STONES row once
   you own one: the two that are set, then the rest, "n of 8 found". Pick
   one to see what it does and how rare it is, and **Set** it or **Take
   out** the one that is there.
@@ -761,7 +786,7 @@ every which way.
   | Ramp | a slope down 70 to 270 units, two to two and a half times as long as it is deep. Some go up instead | you walk it |
   | Chute | a steep one, 210 to 430 down in about the same distance along | you slide down; the jetpack back up |
   | Tunnel | 200 to 640 units, more or less level, with a dip or a rise every couple of hundred | you walk it |
-  | Well | a shaft in a room's floor to a room underneath: 190 to 380 units, and about one in seven is 450 to 800 | the jetpack (it lifts about 480 units from a standing start); a long one needs a foothold cut in its wall partway |
+  | Well | a shaft in a room's floor to a room underneath: 190 to 380 units, and about one in seven is 450 to 800 | the jetpack (it lifts about 215 units from a standing start at first, much more with a jetpack cell); a long one needs a foothold cut in its wall partway |
   | Spur | a low crawl to a small dead end | you walk it |
 
 - **The rooms.** Chambers (240 to 400 wide, four in ten), caverns (400 to
@@ -908,9 +933,9 @@ Everything you can own, and nothing else:
 | **Ship** | Fuel tank | 3 | stock 160; then 1.5x / 2.2x / 3x: the moon comfortably, then the near planets, then anywhere (see *Tuning*) |
 | | Cargo bay | 3 | +100 items in the hold and one more cow stall |
 | | **Star drive** | 3 | the jump, to any star 3 ly away: enough for the whole home galaxy. II (6 ly) crosses to the nearer companion galaxy, III (12 ly) reaches every star there is. Kept after a jump; each jump burns 40 fuel and a crystal |
-| **Suit** | Seals | 3 | suit time 2x / 3x / 4x |
+| **Suit** | Seals | 3 | air lasts 2x / 3x / 4x |
 | | Pack | 3 | carries 40 items stock, then 70 / 100 / 140 |
-| | Jetpack cell | 3 | +40% jetpack fuel each |
+| | Jetpack cell | 3 | the jetpack's fuel x2, x2.6, x3.1 (the starting tank was cut to 70% on 2026-12-05, the user: "the jet pack starts out over powered. We should make it about half of what it is currently"; 70% is about half the climb, 215 units where it was 430 on the home world; the cells still give what they did) |
 | **Tool** | Drill beam | 3 | every level overheats: the starter after 1.5 s of digging (5 s to cool), I after 4 s (3.5 s); then +35% / +75% cutting speed, 5 s / 6.5 s before it overheats (2.5 s / 2 s) |
 | | Collector | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
 | | Scanner | unlock | a pulse that shows buried ore nearby for a few seconds |
@@ -931,7 +956,7 @@ Any trader builds anything you have the materials for.
 | ★ | every kind of crystal in the system, and gold | everywhere | **Star drive** (II and III: more of the same) | **the next system, then further** |
 
 First-pass costs: ten to twenty of the key material and credits rising from
-150 (the drill beam) to about 1,500 (tier III); the star drive is ten of every
+50 (Drill beam I) to about 1,500 (tier III); the star drive is ten of every
 crystal kind, thirty gold and 3,000 credits. The trade panel shows each
 recipe with have / need counts and, for a material you have never held,
 where it is found.
@@ -970,10 +995,26 @@ three places that are already there.
   there is no hint for boarding there (my call: not asked for).
 - **Everything else: the bag** (Tab).
 
-**Carbon goes in at the meter it fills.** With carbon to spare, the SUIT bar
-(on foot) and the FUEL gauge (aboard) become buttons, marked *Breathe* and
-*Make fuel*. A press on the suit bar is one breath (five carbon, a quarter
-of the bar). The fuel gauge pours for as long as it is held (decision 10). F
+**The bag is tabs, and what you pick is spelled out on the right.** *Added
+2026-12-05* (the user: "when looking at the inventory the item descriptions
+change the size of the modal. We should maybe have that off to the right. We
+can also have the ship storage and the suit storage on different tabs."):
+**Suit** (the pack, and the galaxy stones under it), **Ship** (the hold and
+the cows), and **Module** (this world's store, there once you have a module
+on it). Each tab says how full it is. The picked thing is described in a
+column of its own on the right, with its buttons (Store in hold, Take, Drop
+all...) along its foot; the panel is the same size whatever it says, and a
+long description scrolls on a small screen. My calls, unconfirmed: the
+stones sit on the Suit tab (they are set in the suit) rather than a tab of
+their own; it opens on Suit, or on Module when you open it inside a module
+of yours; a click picks a thing and the mouse going over one only shows it
+until it leaves the grid, so on the way to the buttons the column goes back
+to what was clicked.
+
+**Carbon goes in at the meter it fills.** With carbon to spare, the AIR bar
+(on foot) and the FUEL gauge (aboard) become buttons, marked *Air* and
+*Make fuel*. A press on the air bar makes air of five carbon (a quarter of
+the bar; it was the SUIT bar, *Breathe*, until 2026-12-04). The fuel gauge pours for as long as it is held (decision 10). F
 is the same thing on a keyboard.
 
 **Everything you carry is one table** (src/core/items.h, and ITEMS in
@@ -986,9 +1027,9 @@ the bag. A new item is a row in the table.
 **A phone's top row is three pills at most:** Map and Bag, with Warp in
 flight. Flare, Scan, Breathe and Fuel went to the bar and the meters; the
 zoom buttons went (two fingers pinch); the Tool button went (the bar picks
-the tool); Use comes and goes (above). **The galaxy map is a step out from the system map**: with the
-chart up, a Galaxy pill joins the row (on a keyboard a *Galaxy map* pill at
-the top of the chart; J still opens it from anywhere).
+the tool); Use comes and goes (above). The galaxy is a tab of the map
+(*The maps: one menu, three tabs*); until 2026-12-04 a Galaxy pill joined
+the row while the system map was up.
 
 Calls of mine, unconfirmed: quick things fire on a press and are not
 selected first; fixed numbers (4 is always the flare, so the scanner alone
@@ -1060,7 +1101,7 @@ map. A module is a place that is.
   a stack in the ground, where a skin of rock was left between the two
   modules. The way through is now cleared when one is put on another.
 - **A stranger's nest can save you** (theirs). Whoever stands in a module,
-  its owner or not, has their suit refilled and cannot be bitten.
+  its owner or not, has their air refilled and their hits healed, and cannot be bitten.
 - **Only its owner changes it.** E inside your own module opens its **store**:
   materials kept on that world, out of reach of a crash or a blackout, 60
   for each module you have there, one store a world, opened from any of your
@@ -1180,7 +1221,7 @@ Nothing in the pack should be junk.
 
 | Resource | From | Used for | Sells for |
 |---|---|---|---|
-| Carbon | plants, most from trees | **suit air in the field** (5 carbon = a quarter of the bar); flares | almost nothing; a lot where nothing grows |
+| Carbon | plants, most from trees | **air in the field** (5 carbon = a quarter of the bar); flares | almost nothing; a lot where nothing grows |
 | Ferrite | rocks, shallow ore | the drill beam, and some in most recipes; flares; modules (20) | little |
 | Calcite, glowcap | caves | tier I; glowcap for the scanner; calcite for modules (10) | modest |
 | Home crystal | home world | tier I | little at home, about 3x on other worlds |
@@ -1197,16 +1238,262 @@ credits prove you have **worked**. Every upgrade costs both.
 
 The objective line walks a new player up the first rungs, one at a time:
 
-1. Land. → 2. Step out and walk to the trading post. → 3. Sell something.
-→ 4. Build Drill beam I. → 5. Bring back calcite from a cave.
-→ 6. Get Seals I. → 7. Land on the moon. → 8. Bring back moon crystal.
-→ 9. Mine gold. → 10. Reach another planet. → 11. Collect every kind of
-crystal (n of N). → 12. Build the star drive. → 13. Jump.
+1. Land. → 2. Press E to step out. → 3. Hold the mouse button on a plant
+(n of 10 carbon). → 4. Go back to the ship and board it. → 5. Hold F to
+make fuel. → 6. Walk to the trading post (its trader talks you through it
+the first time). → 7. Sell something. → 8. Take 10 ferrite from rocks,
+and build Drill beam I (50 credits). → 9. Dig with it: press 2, hold the
+mouse button on the ground. → 10. Bring back calcite from a cave, with the
+waypoint at the cave's mouth; in the dark inside, press 3 for the blade.
+→ 11. Get Seals I. → 12. Land on the moon. → 13. Bring back moon crystal.
+→ 14. Mine gold. → 15. Reach another planet. → 16. Collect every kind of
+crystal (n of N). → 17. Build the star drive. → 18. Jump.
 
-Pacing targets for someone playing for the first time: first sale by
-minute 3, the drill beam by minute 8, a purchase every three to five minutes
+**One action a step, with the way shown and a clip of how** (2026-12-05).
+The user: "We need a more simplified tutorial. Select the harvester tool
+and harvest some carbon - This will show a mini video snippet so they
+understand. When you go to the village let the villagers talk to you and
+explain everything on your first time." And: "Way points. For the tutorial
+we need way points. E.g. havest carbon shows you where you need to go on
+the map. also, when you need to collect mushrooms it show you where they
+are in the cave. When a new player comes they can get waypoints from the
+trading post until they're up to speed."
+
+- **One thing to do per line**, in a few words: "Press E to step out of the
+  ship", "Hold the mouse button on a plant to gather it (3 of 10 carbon)".
+  With another tool in hand the line first says "Press 1 to take the
+  collector".
+- **A clip under the line** for the steps that are a skill: gathering
+  (the collector taken with 1, the cursor held on a tree until it comes
+  apart and its carbon flies over), making fuel (F held, the gauge
+  filling), and digging (added 2026-12-05, the user: "once we buy the drill
+  beam 1 it should show us a little tutorial on how to use it": the drill
+  beam taken with 2, held on the ground in front, then under the feet, and
+  the figure drops down the shaft it has dug). The dig step is done after
+  a couple of seconds' digging with Drill beam I. A few seconds each, looping, recorded from the game itself
+  (`trailers/tutorial_clips.mjs` into `assets/tutorial/`; record them again
+  when what they show changes). Not on a phone: they show a mouse and keys.
+- **Waypoints** (*Waypoints*, below) for the first jobs: the nearest plant
+  while you gather, the ship to make fuel, the post to sell at, rocks for
+  the ferrite, and calcite in a cave (the user, 2026-12-05: "when it told
+  us to get calcite from the cave, it should give us a way point. That's a
+  cool way to introduce caves to the user"): first the cave's mouth
+  ("Cave: Calcite inside"), then, once you are in the cave, the nearest
+  formation.
+- **The blade in the dark** (added 2026-12-05, the user: "after you enter
+  the cave to get calcite and recover it. It tells you that it's dark in
+  there. Pull out your blade to light the way and defend against
+  enemies."). In a cave's rooms on the calcite step (not down a hole of
+  your own), the line says "It's dark in here. Press 3 to pull out your
+  blade: it lights the way and fends off enemies", over a clip of the
+  blade's light opening up in a dark cave and following where it points.
+  Drawn there once, the step is done for good. Then, at the calcite with
+  the blade still out and nothing after you for a few seconds, "Press 1
+  for the collector, and hold the mouse button on the calcite".
+- **The trader talks to you the first time.** Coming up to an open stall
+  for the first time, its trader calls you over: the panel opens and they
+  talk you through it in their speech bubble, a page at a time, each on the
+  tab it is about (lit up): who they are; Sell, and that carbon is to keep;
+  Buy; Equipment; Show me where; and that they shut at dusk. Next, or Skip.
+  Once per game (a save that has already sold somewhere has had it).
+
+My calls, unconfirmed: which steps have a clip (gathering and fuel only),
+no clips on a phone, the trader's words, the welcome opening by itself as
+you come up to the stall rather than waiting for E, the automatic
+waypoints ending after the calcite (from there a trader marks the way on
+request), the ferrite step added before Drill beam I, and how much digging
+ends the dig step. For the blade step: what counts as in the cave (under
+the ground and in or near one of its rooms), the step skipped if the blade
+is already out as you come in, the collector line at the calcite, and the
+flare tip held back until the blade step is done.
+
+### Waypoints
+
+One mark at a time: a ring and a light where the thing is, a point coming
+down onto it, and a tag. While the mark is on the screen the tag stands
+over it ("Carbon 70"); off the screen it sits at the edge the mark is past,
+with an arrow ("◂ Your ship 2.9k"), and underground it says so ("Glowcap
+2/6 (in a cave) 430"). The world map shows it too, on the ring and in the
+close-up. Close enough, the tag goes; the mark stays.
+
+- **What the task line wants** (the first jobs): the nearest plant, your
+  ship, the nearest trading post, the nearest rocks.
+- **What a trader marks for you.** On the Equipment tab, under what a
+  piece of equipment costs, **Show me where** has a button for each thing
+  you are short of. Pressed, the trader marks the nearest of it: a patch of
+  glowcaps down in a cave, calcite formations, a gold vein, a world's
+  crystal; for a crystal from another world, the mark points at that world
+  until you are on it, and then at the nearest there. It counts ("Glowcap
+  2/6") and goes by itself once you have what was needed; pressed again, or
+  the × on the tag, takes it away. It comes before the task line's own.
+- **Into a cave by its mouth.** For something in a cave, the mark is first
+  at the mouth of the cave nearest it, and moves onto the thing once you
+  are underground and nearer to it than the mouth is (a hole you dug
+  somewhere else does not count).
+- **Nearest** is as the crow flies from you, and of two near ones the one
+  that gives more (a tree over a tuft of grass). It moves on to the next
+  one as you take them.
+
+My calls, unconfirmed: one mark at a time; the trader's marks are free and
+always offered, not only to new players; a straight line, not a path
+through the caves; the mint colour.
+
+**Carbon comes first** (2026-12-04). The user, after watching their son
+start a game: "the first task was to sell something at the store but it
+should probably to collect carbon. Also, there was no plants in sight
+because we were on a snow mountain and we had to boringly walk somewhere."
+The line used to send a new player to the post and ask for a sale before
+anything had been gathered, and making fuel came after that. Now the first
+job on foot is the one everything else runs on: plants are carbon, and
+carbon is fuel and air. The user asked for carbon first; the rest is my
+call, unconfirmed:
+
+- The job is **10 carbon**, and the line counts it ("3 of 10 carbon"), so
+  each plant taken is seen to be a step. It says how: hold the mouse button
+  on a plant (on a phone, the right stick).
+- **Then fuel, then the post.** With the carbon in hand the line sends you
+  back to the ship to hold F, so the ship is fit to fly before you wander
+  off, and only then to the post. The walk and the sale now say what to
+  bring ("it buys rocks and crystals").
+- **If nothing grows in sight**, the waypoint shows the way to the nearest
+  plant (it said so in words, "None in sight: the nearest are ◂ 700",
+  until the waypoints came, 2026-12-05).
+- A ship that a rescue set down counts as landed: a first landing that
+  went wrong no longer leaves the line asking you to land while you sit
+  parked.
+
+**Where a new player comes down** (the same day, for the second half of
+what the user said). It was the post with the highest sun, whatever grew
+there, on the levellest ground beside it. One of the first world's five
+posts stands in the snow with nothing growing within 13,000 units of it,
+and it had the highest sun for about a quarter of every year (27 minutes),
+so about one new player in four began there. Now the post is picked for
+what the first ten minutes need (`dropPost` in main.cpp; all of it my
+call, unconfirmed):
+
+- **Things growing in sight.** A post where less than 20 carbon grows
+  within a screen of any place beside it counts a quarter as much.
+- **Daylight ahead.** Each post is scored by the minutes its stall will be
+  open in the first ten after the ship is down, less three times any wait
+  in the dark. Worlds do not spin, so the sun moves round the sky once a
+  year, and a post where it is mid-morning has more day left than one at
+  noon. Beginning at noon gave about six minutes before the stall shut and
+  the dark and the crawlers came; this gives ten where a post allows it.
+- Beside the post, the ship comes down where the most grows in sight, and
+  of places about as green, one of the levellest.
+
+It still depends only on the world and the hour, so people who arrive
+together come down by the same post. On the first world the sweep
+(`Module._debugDropSurvey()`, every degree of the sun) never picks the
+snowy post now; for about 7% of the year the best there is has under five
+good minutes (a stall that shuts four minutes in, or a minute or so of dark
+before dawn), because the two green posts either side of the snowy one are
+far apart. Playing alone, the world's clock starts at the same hour every
+time (noon over the ranch), so a new game alone always begins by the same
+post: the ranch's under the old rule, the post just west of it (post 2)
+under this one, where the morning is. Online the hour is the server's,
+which is how a start by the snowy post came about.
+
+Pacing targets for someone playing for the first time: first fuel made by
+minute 3, first sale by minute 5, the drill beam by minute 8, a purchase every three to five minutes
 after that, the moon by minute 25, another planet by minute 45, the jump at
 ninety minutes to two hours. A second system should take about half that.
+
+## Dying, and going back for it
+
+(The user's board, 2026-12-04, three High items: "When you die you should
+drop your stuff but you can go back and pick it up where you died." "When
+you die your ship should regenerate you from your genetic code. Maybe it
+shows an animation of a double helix and a loading bar type thing." "We
+need to make ships blow up when they land at too high of a velocity." Built
+the same day; the numbers and the rest below are my calls, unconfirmed.)
+
+- **What you carried lies where you fell.** You die (the last hit): your pack
+  drops to the ground under you as a small capsule with a light over it
+  and a thin beam up into the sky, so you can find it at night and from the
+  air. A crash leaves the pack and the hold beside the wreck the same way.
+  Walk up to it (34 units) and what fits in the pack is yours again; the
+  ship's tractor beam over it takes it all into the hold. "You have it all
+  back" when it is empty. Lost in a star, or adrift out of fuel, it is gone:
+  there is nowhere for it to lie.
+- **It is yours alone.** Other players do not see it and cannot take it.
+  Kept in the browser between visits, one list a star system, at most six
+  places (the oldest goes); dying near one (80 units) adds to it. A tag at
+  the screen's edge points the way: "◂ What you lost 1.4k".
+- **The ship grows you a new body.** After you die, and after a
+  rescue from a ship that blew up with you in it: a double helix of light
+  winds up beside the ship and a body forms in it, 2.6 seconds, while a
+  bar reads REGENERATING FROM YOUR GENETIC CODE over a line of the code
+  itself. Your hands are off the controls until it is done. A crash that
+  leaves the ship whole is not a death: you were in it, and the rescue sets
+  you down as before.
+- **A ship that lands too fast blows up.** Faster than 9 units a frame (a
+  ship let fall from high in the home world's air lands at about 7, so a
+  burn toward the ground is what does it): a flash, a fireball thrown
+  through the exhaust's own fire and smoke, burning hull pieces, the screen
+  shakes, and a scorched wreck smoulders where it hit. A bigger hit makes a
+  bigger blast. Tipped over or on ground too steep at a gentle speed, it is
+  wrecked whole as before. Until now a ship could not crash on speed at
+  all: the limit (100) was beyond any speed a landing reaches. `blowSpeed`
+  in the debug panel (*Ship blows up landing faster than*).
+- **Online, the others see it.** A ship blowing up, and its wreck after,
+  show on every screen at that world.
+- **Sliding shows online too.** (Same board, High: "Multiplayer could not
+  see the slide when the other play is hodling shit to slide. It just
+  looks like they're moving weird.") A player sliding (Shift) now slides on
+  everyone else's screen, in the slide pose, with the dust off the ground.
+
+## The world map
+
+(The user's board, 2026-12-04, High: "We need some kind of world map that
+show you what you explored so far. e.g. show the caves where the trading
+posts are and how much of the planet is still unexplored to you." Built the
+same day; the details are my calls, unconfirmed.)
+
+- **M on a world opens the map on its World tab** (on foot, landed, or
+  flying in its air). See *The maps: one menu, three tabs* below.
+- **The world as a ring**, turned so you are at the top, its relief drawn
+  round it. Ground you have seen is in its own colours, sea blue; ground
+  you have not is hatched grey. The night side is shaded. Marks: trading
+  posts (always shown: the locals tell you where they are; one you have
+  not been to is drawn hollow), cave mouths you have seen, your ship (or
+  its wreck), your modules, what you lost, and you. The header says how
+  much of the ground you have seen ("You have seen 3% of its ground"), the
+  caves found and the posts.
+- **A close-up strip** under it: 6,000 units of the ground round you, in
+  profile, with the same marks and their names (the trader's, "your ship",
+  "cave"). Click the ring to look somewhere else; H brings it back to you.
+  Ground you have not seen there says so: "You have not been here yet".
+- **What counts as seen** is what has been on your screen while you were
+  on foot, landed, or flying low enough to see the ground, in steps of 100
+  units of ground. Kept in the browser, one record a star system (each
+  player their own). Underground tunnels are not drawn: no cave map (the
+  user, 2026-12-03).
+- Keys while it is open: H back to you, a click on the ring looks there,
+  and the maps' own keys (below).
+
+### The maps: one menu, three tabs
+
+(The user, 2026-12-04: "We should fix the map menu. There's three views and
+the could all be tabs on the same menu rather a weird thing." Until then M
+went world map → system map → shut, J opened the galaxy, and each had its
+own way out: a *System map* button, a *Galaxy map* pill, two close buttons.)
+
+- **One menu, tabs at the top: World 1, System 2, Galaxy 3**, and one close
+  button at the top right. A click on a tab or its number switches.
+- **M opens it** on the World tab where there is a world under you, else on
+  System (out in open space the World tab is greyed out: "land, or come
+  down into a world's air"). **J opens it on Galaxy.** **M or Esc shuts
+  it** from any tab, and J shuts it from Galaxy.
+- **System is still the game itself**, the camera pulled out to every
+  orbit, so you can go on flying with it up; only the maps' keys (M, J, Esc,
+  1 2 3) are the menu's there, so 1 2 3 do not change the tool. World and
+  Galaxy are drawn over the game and take every key while up.
+- The phone's Map button opens and shuts it the same way; the Galaxy
+  button that came up on the system map is gone (it is the tab).
+- My calls, unconfirmed: M always opens on World or System, not on the tab
+  last used; numbers for the tabs; the order World, System, Galaxy (small
+  to big).
 
 ## Where the ideas come from
 
@@ -1256,8 +1543,9 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
   user: "everyone uses the same universe by default. They can land on
   different planets/locations though. It makes sense to be within reasonable
   distance to alien bases"): a new game starts in the same first system
-  (seed 1) for all, dropping in near one of the home world's trading posts
-  picked at random, about 400 to 750 units to one side. Players
+  (seed 1) for all, dropping in near one of the home world's trading posts,
+  about 400 to 750 units to one side (which post: see *The first ten
+  minutes*; it was the one with the highest sun until 2026-12-04). Players
   start apart but always with a trader close by. Where every star is, and
   what is there, is the same for everyone (the galaxy map,
   [universe.md](universe.md)), so whoever jumps to the same star arrives in
@@ -1273,8 +1561,8 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
   and fade; opening the box shows the last fifty (a newcomer gets them too).
   Text only, 200 characters, one line every 1.2 s each. No accounts, so
   names can be borrowed, and no word filter yet.
-- **Salvaging your wreck** — fly back to where you crashed and beam the
-  cargo out of it.
+- ~~Salvaging your wreck~~ — done 2026-12-04: what you carried waits by
+  the wreck (see *Dying, and going back for it*).
 - **Fuel you have to find**, parachutes and heat shields for worlds with
   air, landing gear — more ship equipment, once the suit and tool are right.
 - **Things that live on other worlds** — to abduct, to avoid, to sell.
@@ -1282,16 +1570,16 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
 ## Keys
 
 Ship: W thrust, A/D turn, Space tractor beam, E step out, **hold F to make
-fuel from carbon**, M map, **T warp** (open space only: see *Warp*), **J galaxy map**
+fuel from carbon**, M map (tabs: 1 world, 2 system, 3 galaxy; M or Esc shuts it), **T warp** (open space only: see *Warp*), **J galaxy map**
 (jump from it with a star drive, clear of every world), **N name** the world
 you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the blade out, each click
 is a cut), the item bar: **1 / 2 / 3 collector / drill beam / blade** (or Q
 to cycle), **4 flare**, **5 scan**, **6 a module in hand** (or a press on a
-slot), **F breathe carbon**, E trade / board / open a chest / open your
-module's store, W and S on a ladder between modules, Tab pack, hold and
-galaxy stones. The right mouse button is kept for interacting with things: it opens
+slot), **F air from carbon**, E trade / board / open a chest / open your
+module's store, W and S on a ladder between modules, Tab the bag (tabs:
+Suit with the galaxy stones, Ship, Module). The right mouse button is kept for interacting with things: it opens
 a chest in reach. Online: **Enter
 transmits** (global chat).
 
@@ -1310,7 +1598,7 @@ transmits** (global chat).
 - **Never played through end to end.** Every step is tested on its own in
   the browser (title, recipes, pack and hold, suit and blackout, gold wall,
   scanner, crash and rescue, warp, jump into a new system with everything
-  kept). The pacing targets above (first sale by minute 3, the jump at
+  kept). The pacing targets above (first sale by minute 5, the jump at
   ninety minutes to two hours) have not been checked against a real cold
   start. That is the next job.
 

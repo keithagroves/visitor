@@ -76,8 +76,11 @@ const UpgradeInfo kUpgrades[UPGRADES] = {
          {1100, {{FAR_B, 12}, {GOLD, 8}, {0, 0}}}}},
     // Cutter: everyone starts with one that overheats after a short burst;
     // every level overheats, but each runs longer and cools faster (Cutter I,
-    // the first thing you buy, digs a real tunnel), and II and III bite faster
-    {3, {{150,  {{FERRITE, 10}, {0, 0}, {0, 0}}},
+    // the first thing you buy, digs a real tunnel), and II and III bite faster.
+    // (I is cheap, 2026-12-05, the user: "The first drill beam 1 is too
+    // expensive we should make it cheap so the beginner can buy it faster";
+    // it was 150.)
+    {3, {{50,   {{FERRITE, 10}, {0, 0}, {0, 0}}},
          {300,  {{CALCITE, 8}, {FERRITE, 10}, {0, 0}}},
          {800,  {{GOLD, 10}, {FERRITE, 10}, {0, 0}}}}},
     // Laser: II mines gold
@@ -217,7 +220,10 @@ int   holdSize(int level)     { return 150 + 100 * level; }
 int   cowStalls(int level)    { return 3 + level; }
 float suitScale(int level)    { return 1.0f + level; }
 int   packSize(int level)     { static const int k[4] = {40, 70, 100, 140}; return k[std::clamp(level, 0, 3)]; }
-float jetpackScale(int level) { return 1.0f + 0.40f * level; }
+// (The starting tank is 70% of what it was, 2026-12-05, for about half the
+// climb: Astronaut::JETPACK_MAX_FUEL. The cells still take it to what they
+// did: 140%, 180%, 220% of the old one.)
+float jetpackScale(int level) { static const float k[4] = {1.0f, 2.0f, 18.0f / 7.0f, 22.0f / 7.0f}; return k[std::clamp(level, 0, 3)]; }
 float cutterScale(int level)  { static const float k[4] = {1.0f, 1.0f, 1.35f, 1.75f}; return k[std::clamp(level, 0, 3)]; }
 // Every cutter overheats (the user, 2026-11-30): the starter after about a
 // second and a half of cutting (two body-lengths of tunnel), I after about
