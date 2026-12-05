@@ -1297,6 +1297,16 @@ trading post until they're up to speed."
   tab it is about (lit up): who they are; Sell, and that carbon is to keep;
   Buy; Equipment; Show me where; and that they shut at dusk. Next, or Skip.
   Once per game (a save that has already sold somewhere has had it).
+- **Their words type out** (the user, 2026-12-05: "When the aliens talk
+  to you in the shop their text should type out like animal crossing or
+  somethign."). Every trader's line, the welcome's pages included, appears
+  a letter at a time, with the mouth on the portrait moving while it does
+  and a stop at the end of each sentence. A click on the bubble, or on
+  Next, shows the rest at once; Next again goes on. My calls, unconfirmed:
+  the speed (24 ms a letter, about 40 a second), the stops (0.26 s at a
+  sentence's end, 0.12 s at a comma), no sound (the game has none yet), the
+  bubble at its full size from the start, and the words shown at once for
+  players who ask for reduced motion.
 
 My calls, unconfirmed: which steps have a clip (gathering and fuel only),
 no clips on a phone, the trader's words, the welcome opening by itself as

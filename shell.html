@@ -314,8 +314,13 @@
                    border: 1px solid rgba(255, 255, 255, 0.13);
                    background: radial-gradient(circle at 50% 42%, var(--tp-glow, rgba(140, 200, 255, 0.30)), rgba(255, 255, 255, 0.03) 74%); }
         .tp-face svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-        .tp-face .mouth { transform-box: fill-box; transform-origin: center; animation: tp-talk 0.26s ease-in-out 7 alternate; }
+        /* The mouth moves while the words are typing out (typeSay). */
+        .tp-face .mouth { transform-box: fill-box; transform-origin: center; }
+        .tp-face.talking .mouth { animation: tp-talk 0.12s ease-in-out infinite alternate; }
         @keyframes tp-talk { to { transform: scaleY(3.4); } }
+        /* What is not typed out yet keeps its room, so the bubble does not grow. */
+        .tp-say .ti-hid { visibility: hidden; }
+        .tp-say.typing { cursor: pointer; }
         .tp-who { flex: 1; min-width: 0; }
         .tp-name { display: flex; align-items: baseline; gap: 10px; }
         .tp-name b { font-size: 20px; font-weight: 700; color: #fff; }
@@ -2687,6 +2692,76 @@
                 showTab('sell');
                 if (window.Module && Module._tradeIntroDone) Module._tradeIntroDone();
             }
+            // The trader's words type out a letter at a time, the mouth moving
+            // while they do, with a stop at the end of a sentence (the user,
+            // 2026-12-05: "their text should type out like animal crossing").
+            // A click on the bubble, or on Next, shows the rest at once. The
+            // panel is drawn again whenever anything in it changes: the same
+            // words carry on from where they were, new words start over.
+            // segs: [[class, text], ...].
+            var typer = { key: '', n: 0, total: 0, segs: [], el: null, timer: null };
+            var TYPE_MS = 24, TYPE_STOP = 260, TYPE_PAUSE = 120;
+            var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            function sayTyping() { return typer.n < typer.total; }
+            function drawTyped() {
+                var el = typer.el;
+                if (!el) return;
+                var left = typer.n;
+                el.innerHTML = '';
+                typer.segs.forEach(function (sg) {
+                    var span = document.createElement('span');
+                    if (sg[0]) span.className = sg[0];
+                    var k = Math.max(0, Math.min(sg[1].length, left));
+                    left -= sg[1].length;
+                    span.appendChild(document.createTextNode(sg[1].slice(0, k)));
+                    if (k < sg[1].length) {
+                        var hid = document.createElement('span');
+                        hid.className = 'ti-hid';
+                        hid.textContent = sg[1].slice(k);
+                        span.appendChild(hid);
+                    }
+                    el.appendChild(span);
+                });
+                var going = sayTyping();
+                var face = document.getElementById('trade-face'), say = document.querySelector('#trade .tp-say');
+                if (face) face.classList.toggle('talking', going);
+                if (say) say.classList.toggle('typing', going);
+            }
+            function typeTick() {
+                typer.timer = null;
+                if (!sayTyping()) return;
+                // One letter, and the spaces after it with it.
+                var all = typer.segs.map(function (sg) { return sg[1]; }).join('');
+                var c = all.charAt(typer.n++);
+                while (typer.n < typer.total && all.charAt(typer.n) === ' ') typer.n++;
+                drawTyped();
+                if (!sayTyping()) return;
+                // (One stop for ".\u201d" or "?!", after the last of them.)
+                var more = /[.!?,:;\u201d]/.test(all.charAt(typer.n));
+                var wait = more ? TYPE_MS : /[.!?\u201d]/.test(c) ? TYPE_STOP : /[,:;]/.test(c) ? TYPE_PAUSE : TYPE_MS;
+                typer.timer = setTimeout(typeTick, wait);
+            }
+            function sayFinish() {
+                if (typer.timer) { clearTimeout(typer.timer); typer.timer = null; }
+                typer.n = typer.total;
+                drawTyped();
+            }
+            function typeSay(el, segs) {
+                var key = JSON.stringify(segs);
+                typer.el = el;
+                typer.segs = segs;
+                if (key !== typer.key) {
+                    if (typer.timer) { clearTimeout(typer.timer); typer.timer = null; }
+                    typer.key = key;
+                    typer.total = segs.reduce(function (t, sg) { return t + sg[1].length; }, 0);
+                    typer.n = calm ? typer.total : 0;
+                    if (!calm) typer.timer = setTimeout(typeTick, 180);   // (a beat before they speak)
+                }
+                drawTyped();
+            }
+            document.addEventListener('click', function (e) {
+                if (sayTyping() && e.target.closest && e.target.closest('#trade .tp-say') && !e.target.closest('button')) sayFinish();
+            });
             // The speech bubble: the welcome while it lasts, else the trader's line.
             function renderSay() {
                 var say = document.querySelector('#trade .tp-say'), d = lastTrade;
@@ -2694,11 +2769,10 @@
                 document.getElementById('trade').classList.toggle('touring', introPage >= 0);
                 if (introPage < 0 || !d) {
                     say.classList.remove('intro');
-                    say.innerHTML = '<span class="alien" id="trade-alien"></span><span id="trade-line"></span>';
-                    if (d) {
-                        document.getElementById('trade-alien').textContent = '\u201c' + d.say + '\u201d';
-                        document.getElementById('trade-line').textContent = tradeLine;
-                    }
+                    say.innerHTML = '';
+                    var w = document.createElement('span');
+                    say.appendChild(w);
+                    typeSay(w, d ? [['alien', '\u201c' + d.say + '\u201d'], ['', tradeLine]] : []);
                     for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('tour');
                     return;
                 }
@@ -2706,14 +2780,8 @@
                 say.classList.add('intro');
                 say.innerHTML = '';
                 var t = document.createElement('div');
-                if (introPage === 0) {
-                    var a = document.createElement('span');
-                    a.className = 'alien';
-                    a.textContent = '\u201c' + d.say + '\u201d';
-                    t.appendChild(a);
-                }
-                t.appendChild(document.createTextNode(pg.text));
                 say.appendChild(t);
+                typeSay(t, (introPage === 0 ? [['alien', '\u201c' + d.say + '\u201d']] : []).concat([['', pg.text]]));
                 var foot = document.createElement('div');
                 foot.className = 'ti-foot';
                 var dots = '<span class="ti-dots">';
@@ -2726,6 +2794,7 @@
                     foot.appendChild(skip);
                 }
                 var next = tradeButton(last ? 'Let\u2019s trade' : 'Next \u25b8', true, function () {
+                    if (sayTyping()) { sayFinish(); return; }       // (the first press shows the rest)
                     if (last) { endIntro(); return; }
                     introPage++;
                     var np = introPages(lastTrade)[introPage];
@@ -3212,6 +3281,8 @@
                 }
                 tradeOpen = false;
                 introPage = -1;
+                sayFinish();
+                typer.key = '';                // (next time they say it again)
                 document.getElementById('trade').classList.remove('open', 'touring');
             };
             window.notifyUpgrade = function (id, level, value) {
