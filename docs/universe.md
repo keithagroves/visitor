@@ -184,8 +184,8 @@ show everything uncharted again.
   only a few bytes each.
 - The map reads this block to mark where you have been.
 - *As built:* the block is its own localStorage key, `visitor:systems` (a JSON
-  object by seed), beside `visitor:save`, so the save stays a flat array of
-  numbers and needed no version bump. The game writes the system you are in
+  object by seed), beside `visitor:save`, so the save (then a flat array of
+  numbers, named fields since 2026-12-05) needed no version bump. The game writes the system you are in
   to it on every save and on the jump (`rememberSystem`), and reads it back
   on arrival (`recallSystem`). A save made just after a jump now also keeps
   the flares and the tank.

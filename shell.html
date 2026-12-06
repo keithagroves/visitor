@@ -548,13 +548,21 @@
         /* Health: a pip a hit. A lost one goes hollow (with a red flash as it
            goes); one coming back swells in. */
         #hud-hits-row { margin: 1px 0 5px; }
-        #hud-hits { display: inline-flex; gap: 4px; align-items: center; }
-        #hud-hits i { display: block; width: 13px; height: 15px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+        #hud-hits { display: inline-flex; gap: var(--pip-gap, 4px); align-items: center; }
+        #hud-hits i { display: block; width: var(--pip, 13px); height: 15px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
                       background: #ff6b7a; transition: background 0.2s, transform 0.2s; }
         #hud-hits i.gone { background: rgba(255, 255, 255, 0.16); }
         #hud-hits i.lost { animation: hitLost 0.5s ease-out; }
         #hud-hits i.back { animation: hitBack 0.35s ease-out; }
         #hud-hits.last i:not(.gone) { animation: blink 0.8s steps(2) infinite; }
+        /* The level, at the top of the bag's Suit tab. */
+        #inv-level { color: #ffd66e; }
+        #inv-level-head { margin-bottom: 8px; flex-wrap: wrap; row-gap: 3px; }
+        #inv-level-head .inv-hint { flex-basis: 100%; margin-left: 0; }
+        .inv-xp { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.10); overflow: hidden; }
+        #inv-xp-fill { height: 100%; width: 0; background: #ffd66e; }
+        .pickup.xp { border-color: rgba(255, 214, 110, 0.35); }
+        .pickup.xp .amt { color: #ffd66e; }
         @keyframes hitLost { 0% { background: #fff; transform: scale(1.5); } 100% { transform: scale(1); } }
         @keyframes hitBack { 0% { transform: scale(0.3); } 70% { transform: scale(1.25); } 100% { transform: scale(1); } }
         @keyframes blink { 50% { opacity: 0.35; } }
@@ -1264,7 +1272,15 @@
         <div class="inv-body">
             <div class="inv-main" id="inv-main">
                 <div class="inv-pane" id="inv-pane-pack">
-                    <div class="inv-head">
+                    <!-- Your level and the XP to the next (window.setXp): kept here,
+                         not on the HUD (the user, 2026-12-05). -->
+                    <div class="inv-head" id="inv-level-head">
+                        <span class="inv-title">LEVEL <b id="inv-level">1</b></span>
+                        <span class="inv-sub" id="inv-xp-n"></span>
+                        <span class="inv-hint">kills give XP; a level is one more hit of health</span>
+                    </div>
+                    <div class="inv-xp"><div id="inv-xp-fill"></div></div>
+                    <div class="inv-head second">
                         <span class="inv-title">PACK</span>
                         <span class="inv-hint">what your suit carries</span>
                     </div>
@@ -1518,11 +1534,11 @@
             // an older version is dropped here, with what belongs to it, so
             // that player starts over (2026-12-05: everyone who played before
             // the tutorial gets to do it), in the system everyone starts in.
-            var SAVE_VERSION = 2;
+            var SAVE_VERSION = 3;
             window.SAVE_SEED = 0;
             try {
                 var sv = JSON.parse(localStorage.getItem('visitor:save') || 'null');
-                if (Array.isArray(sv) && sv[0] !== SAVE_VERSION) {
+                if (sv && sv.v !== SAVE_VERSION) {
                     localStorage.removeItem('visitor:save');
                     localStorage.removeItem('visitor:charms');
                     localStorage.removeItem('visitor:shopSeen');
@@ -1532,7 +1548,7 @@
                     }
                     sv = null;
                 }
-                if (Array.isArray(sv) && sv[1] > 0) window.SAVE_SEED = sv[1] >>> 0;
+                if (sv && sv.seed > 0) window.SAVE_SEED = sv.seed >>> 0;
             } catch (e) {}
             if (!seed) seed = window.SAVE_SEED;
             if (!seed) seed = window.UNIVERSE_SEED;
@@ -3345,6 +3361,10 @@
                 var box = document.getElementById('hud-hits');
                 if (!box) return;
                 if (max !== hitsMax) {
+                    // (More pips as you level up: narrower, so the row fits.)
+                    var gap = max <= 8 ? 4 : 3;
+                    box.style.setProperty('--pip', Math.max(6, Math.min(13, Math.floor((140 - gap * (max - 1)) / max))) + 'px');
+                    box.style.setProperty('--pip-gap', gap + 'px');
                     box.innerHTML = '';
                     for (var i = 0; i < max; i++) box.appendChild(document.createElement('i'));
                     hitsMax = max;
@@ -3359,6 +3379,17 @@
                 }
                 box.classList.toggle('last', n === 1 && max > 1);
                 hitsNow = n; hitsFx = '';
+            };
+            // Level and XP, in the bag: the level, how far into it, how much it
+            // takes (0 at the top level), and the total (setXp from the game on
+            // a change).
+            window.setXp = function (level, into, span, total) {
+                var lv = document.getElementById('inv-level');
+                if (!lv) return;
+                lv.textContent = level;
+                document.getElementById('inv-xp-fill').style.width = (span > 0 ? Math.min(100, 100 * into / span) : 100) + '%';
+                document.getElementById('inv-xp-n').textContent = span > 0 ? into + ' / ' + span + ' XP to level ' + (level + 1)
+                                                                            : total + ' XP \u00b7 the top level';
             };
             window.hitsLost = function () { hitsFx = 'lost'; };
             window.hitsGained = function () { hitsFx = 'back'; };
@@ -3694,6 +3725,26 @@
                 }, 2600);
             };
 
+            // XP from a kill: "+10 XP" in the same feed, adding up while it shows.
+            var xpFeed = null;
+            window.notifyXp = function (n) {
+                var box = document.getElementById('pickups');
+                if (!xpFeed) {
+                    xpFeed = { el: document.createElement('div'), total: 0, timer: null };
+                    xpFeed.el.className = 'pickup xp';
+                    box.appendChild(xpFeed.el);
+                }
+                var entry = xpFeed;
+                entry.total += n;
+                entry.el.classList.remove('out');
+                entry.el.innerHTML = '<span class="amt">+' + entry.total + '</span><span>XP</span>';
+                clearTimeout(entry.timer);
+                entry.timer = setTimeout(function () {
+                    entry.el.classList.add('out');
+                    setTimeout(function () { if (entry.el.parentNode) entry.el.parentNode.removeChild(entry.el); if (xpFeed === entry) xpFeed = null; }, 420);
+                }, 2600);
+            };
+
             // Ore the drill beam has just uncovered: "Gold deposit" in the
             // same feed, for a little longer. Repeats while it shows count up.
             var finds = {};
@@ -3833,9 +3884,9 @@
                 // itself after a while either way.
                 if (!spacewalking && wasSpacewalking) hideToast();
                 if (enteredSpacewalk && !spacewalkToastDismissed && document.body.classList.contains('touch')) {
-                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: collector, drill beam or blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. You have five hits: a bite takes one, a long fall more; the ship, a trader or a module heals you. With carbon on you, press the AIR bar to make air from it.', 10000);
+                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: collector, drill beam or blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. You start with five hits, and every level you gain from kills adds one: a bite takes one, a long fall more; the ship, a trader or a module heals you. With carbon on you, press the AIR bar to make air from it.', 10000);
                 } else if (enteredSpacewalk && !spacewalkToastDismissed) {
-                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1, 2 and 3 pick it (so does Q, or a click on the bar at the bottom): the collector, which takes plants, rocks, crystals and ore; the drill beam, which digs into the ground (yours overheats after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. You have five hits (HEALTH): a bite takes one, a long fall more, and the ship, a trader or a module heals you. On worlds you cannot breathe on, watch the AIR bar: when it is empty you lose a hit every few seconds. F (or a click on the bar) makes air from carbon. E at a stall trades with the locals.', 20000);
+                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1, 2 and 3 pick it (so does Q, or a click on the bar at the bottom): the collector, which takes plants, rocks, crystals and ore; the drill beam, which digs into the ground (yours overheats after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. You start with five hits (HEALTH), and every level you gain from kills adds one (Tab shows your level): a bite takes one, a long fall more, and the ship, a trader or a module heals you. On worlds you cannot breathe on, watch the AIR bar: when it is empty you lose a hit every few seconds. F (or a click on the bar) makes air from carbon. E at a stall trades with the locals.', 20000);
                 }
                 wasSpacewalking = !!spacewalking;
                 // On foot the pointer aims the hand tool.

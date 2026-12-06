@@ -100,6 +100,21 @@ maybe when it reaches zero it take our discrete".)
   (*Dying, and going back for it*). Hits come back one at a time aboard the
   ship, at a trader's stall and in a module, and the Leech stone gives one
   back for every third kill. Nothing else heals.
+- **XP and levels** (the user, 2026-12-05: "Let's add xp that you earn
+  after defeating an enemy and then players can level up."). Every kill,
+  with the blade or by the Spines stone, is worth XP: a bat 5, a crawler 10,
+  a sea serpent 30, shown in the pickup feed ("+10 XP"). Level 2 takes 50
+  in all, then 100 more, 150 more and so on (level 10, the top, is 2,250).
+  Each level is one more hit of health; reaching one fills your health,
+  says so in a banner and sends a ring of gold light out from you. The
+  level is not on the HUD (the user: "I don't think we need to show the
+  level at all times. We can probably have it hidden in the inventory menu
+  or something."): it heads the bag's Suit tab, LEVEL with the XP to the
+  next and a gold bar. The health pips narrow as there get to be more. XP goes in the save and through a
+  jump; a new game starts at level 1; dying costs none of it. My calls,
+  unconfirmed: what a level gives (only health), the XP for each creature,
+  the curve, the top at 10 (5 hits become 14), no XP for a cut of another
+  player's on a creature of yours, and saving on a new level.
 - **AIR is a bar.** It does not move on worlds with good air (the home
   world, jungle worlds); everywhere else it drains, at a rate set by the
   kind of world. It fills in the ship, at a trading post and in a module,
@@ -1650,7 +1665,9 @@ Each step leaves the game playable. All built 2026-11-23.
 8. **A front door.** Title screen, then tune everything against the pacing
    targets by playing from a cold start.
 
-What each step became: the save is one JSON array in localStorage
+What each step became: the save is one JSON object in localStorage (one
+JSON array of numbers until 2026-12-05, when it became named fields: see
+`saveText`)
 (`visitor:save`, `saveText` in main.cpp), written on landing, every trade,
 boarding, a crash and a blackout, and it names its own system, so the page
 picks the saved seed; the recipes and the ladder are `Trade::recipe` in

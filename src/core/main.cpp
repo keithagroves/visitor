@@ -1536,6 +1536,7 @@ struct App {
     // you die. Comes back one at a time where the air does.
     int hits = 5;
     float healIn = 0.0f;            // seconds to the next hit coming back
+    int xp = 0;                     // experience, from what you have killed (playerLevel; kept as visitor:xp)
     int leechKills = 0;             // kills toward the Leech stone's next hit
     bool prevAirKey = false;
     // Making fuel (F held aboard: pourFuel): a pour under way, what it has
@@ -1787,8 +1788,22 @@ struct App {
 };
 
 static App app;
-// Hits when full (Health). Armor, when there is armor, adds to it.
-static int maxHits() { return std::clamp((int)lroundf(gDebug.hits), 1, 20); }
+// Experience and levels (the user, 2026-12-05: "Let's add xp that you earn
+// after defeating an enemy and then players can level up"). Every kill is
+// worth XP_*; the level comes from the total, LEVEL_STEP x 1, x 2, x 3 ...
+// more for each one after the first (50, 150, 300, ... 2,250 for level 10),
+// and each level is one more hit of health. Kept beside the save (saveXp),
+// so a new game starts at level 1; dying costs none of it.
+static constexpr int XP_CRAWLER = 10, XP_BAT = 5, XP_SERPENT = 30;
+static constexpr int LEVEL_STEP = 25, MAX_LEVEL = 10;
+static int xpFor(int level) { return LEVEL_STEP * level * (level - 1); }   // total XP that level takes
+static int playerLevel() {
+    int l = 1;
+    while (l < MAX_LEVEL && app.xp >= xpFor(l + 1)) l++;
+    return l;
+}
+// Hits when full (Health): one more a level. Armor, when there is armor, adds to it.
+static int maxHits() { return std::clamp((int)lroundf(gDebug.hits) + playerLevel() - 1, 1, 20); }
 
 // Is this charm worn?
 static bool wears(int charm) {
@@ -2204,6 +2219,7 @@ static void newGame() {
     for (int i = 0; i < Trade::UPGRADES; i++) app.upgrades[i] = 0;
     app.flags = 0;
     app.everHeld = 0;
+    app.xp = 0;
     app.lastPostPlanet = app.lastPostIdx = -1;
     app.jumps = 0;
     app.thrown.clear();
@@ -3379,25 +3395,33 @@ extern "C" EMSCRIPTEN_KEEPALIVE int invMove(int item, int from, int to, int coun
 
 // ============================================================================
 // Keeping it (decision 8): the game saves itself on landing, on every trade,
-// on boarding, and after anything that costs you something. A save is one
-// flat JSON array of numbers in localStorage ("visitor:save"):
-//   [version, seed, jumps, credits, flags, everHeld, lastPostPlanet,
-//    lastPostIdx, parkPlanet (-1 = drop in fresh), parkAngle * 1000, cows,
-//    upgrades x UPGRADES, pack x MATERIALS, hold x MATERIALS, planetCount,
-//    then per planet: discovered | visited << 1, postCount,
-//    then per post: stock0, stock1, met, then flares, fuel x 10]
-// Just after a jump the worlds' count is 0 and the flares and fuel follow it.
-// (The flares are the first of the kit, Items::FLARE. After the fuel: the
-// rooms you carry, then your stores and your rooms in this system
-// (homeNumbers). Older saves end sooner and still load.)
+// on boarding, on a new level, and after anything that costs you something.
+// A save is one JSON object in localStorage ("visitor:save"), a field a name:
+//   v          SAVE_VERSION        seed      the system it is in
+//   jumps, credits, flags, everHeld, cows, xp
+//   post       [world, post] you last traded at (-1s: none)
+//   park       the world the ship is parked on (-1: drop in fresh, as just
+//              after a jump), parkAngle where on it (degrees)
+//   upgrades   a level per Trade upgrade id
+//   pack, hold a count per material id (Items::MATERIALS)
+//   worlds     per world [discovered | visited << 1, then per post: stock0,
+//              stock1, met] (left out just after a jump)
+//   flares, fuel (the tank), rooms (the modules you carry)
+//   home       your stores and your rooms in this system (homeNumbers)
+// A field the save does not have reads as its default (svNum), so a new
+// thing to keep is a new name, and an older save still loads: no new version
+// for that. Ids in the arrays never change meaning; new ones go at the end.
 // The systems you have left are kept beside it, per seed, by the page
 // (rememberSystem; shell.html: galaxy), with the names you gave there.
 // What has been dug is not saved; what has been built is.
 // ============================================================================
-// 2 (2026-12-05): every save from before the tutorial is dropped, so the
-// people who played early get to do it (shell.html keeps the same number and
-// clears the old save and what goes with it).
-static constexpr int SAVE_VERSION = 2;
+// The version: a save of any other is dropped (shell.html keeps the same
+// number and clears the old save and what goes with it), so a new one starts
+// every player over. 2 (2026-12-05): so the people who played early get the
+// tutorial. 3 (the same day): the save became named fields (it was a flat
+// array of numbers read by position, which a new field could only go on the
+// end of), and keeps your XP.
+static constexpr int SAVE_VERSION = 3;
 
 // Where a rescue sets you down: by the last post you traded at, or the home
 // world's first post if you never have — or if that post is on a world with
@@ -3417,13 +3441,30 @@ static void rescueSpot(int& planet, float& angle) {
 }
 
 static std::string saveText(unsigned int seed, bool arriving) {
-    std::vector<long long> v;
-    v.push_back(SAVE_VERSION);
-    v.push_back(seed);
-    v.push_back(app.jumps);
-    v.push_back(app.credits);
-    v.push_back(app.flags);
-    v.push_back(app.everHeld);
+    // (Numbers only: a field is "name":number or "name":[numbers, or arrays].)
+    std::string j = "{";
+    auto key = [&](const char* k) { j += (j.size() > 1 ? ",\"" : "\"") + std::string(k) + "\":"; };
+    auto put = [&](const char* k, long long n) { key(k); j += std::to_string(n); };
+    auto putF = [&](const char* k, double x) {
+        char b[48];
+        snprintf(b, sizeof(b), "%.3f", x);
+        key(k);
+        j += b;
+    };
+    auto list = [](const std::vector<long long>& v) {
+        std::string t = "[";
+        for (size_t i = 0; i < v.size(); i++) t += (i ? "," : "") + std::to_string(v[i]);
+        return t + "]";
+    };
+    auto putList = [&](const char* k, const std::vector<long long>& v) { key(k); j += list(v); };
+    put("v", SAVE_VERSION);
+    put("seed", seed);
+    put("jumps", app.jumps);
+    put("credits", app.credits);
+    put("flags", app.flags);
+    put("everHeld", app.everHeld);
+    put("cows", app.cargo);
+    put("xp", app.xp);
     int park = -1;
     float angle = 0.0f;
     if (!arriving) {
@@ -3435,49 +3476,45 @@ static std::string saveText(unsigned int seed, bool arriving) {
             rescueSpot(park, angle);
         }
     }
-    v.push_back(arriving ? -1 : app.lastPostPlanet);
-    v.push_back(arriving ? -1 : app.lastPostIdx);
-    v.push_back(park);
-    v.push_back((long long)lroundf(angle * 1000.0f));
-    v.push_back(app.cargo);
+    putList("post", {arriving ? -1 : app.lastPostPlanet, arriving ? -1 : app.lastPostIdx});
+    put("park", park);
+    putF("parkAngle", angle);
+    std::vector<long long> v;
     for (int i = 0; i < Trade::UPGRADES; i++) v.push_back(app.upgrades[i]);
+    putList("upgrades", v);
+    v.clear();
     for (int i = 0; i < Items::MATERIALS; i++) v.push_back(app.pack[i]);
+    putList("pack", v);
+    v.clear();
     for (int i = 0; i < Items::MATERIALS; i++) v.push_back(app.hold[i]);
+    putList("hold", v);
+    put("flares", app.pack[Items::FLARE]);
+    put("rooms", app.pack[Items::ROOM]);
     if (arriving) {
         // No worlds yet (this system's are in the page's memory: rememberSystem),
-        // then the flares and the tank as they came through the jump.
-        v.push_back(0);
-        v.push_back(app.pack[Items::FLARE]);
-        float fuel = std::min(std::max(app.lander.fuel, gDebug.startFuel), maxFuel());
-        v.push_back((long long)lroundf(fuel * 10.0f));
-        // The rooms you carry; no stores or rooms of yours there yet (if you
-        // have been before, they are in the page's memory of it).
-        v.push_back(app.pack[Items::ROOM]);
-        v.push_back(0);
-        v.push_back(0);
+        // and the tank as it came through the jump. No stores or rooms of yours
+        // there yet (if you have been before, they are in the page's memory of it).
+        putF("fuel", std::min(std::max(app.lander.fuel, gDebug.startFuel), maxFuel()));
     } else {
-        v.push_back((long long)app.planets.size());
-        for (const Planet& p : app.planets) {
-            v.push_back((p.discovered ? 1 : 0) | (p.visited ? 2 : 0));
-            v.push_back((long long)p.outposts.size());
+        key("worlds");
+        j += "[";
+        for (size_t w = 0; w < app.planets.size(); w++) {
+            const Planet& p = app.planets[w];
+            v.assign(1, (p.discovered ? 1 : 0) | (p.visited ? 2 : 0));
             for (const Planet::Outpost& o : p.outposts) {
                 v.push_back(o.stock[0]);
                 v.push_back(o.stock[1]);
                 v.push_back(o.met ? 1 : 0);
             }
+            j += (w ? "," : "") + list(v);
         }
-        v.push_back(app.pack[Items::FLARE]);    // (after the worlds: older saves just end there)
-        // The tank, in tenths (fuel is made now, so it is kept; a save from
-        // before ends at the flares and loads with a full tank).
-        v.push_back((long long)lroundf((park >= 0 && app.state == LANDED ? app.lander.fuel : gDebug.startFuel) * 10.0f));
-        // The rooms you carry, then what you keep in this system: your
-        // stores and your rooms (homeNumbers).
-        v.push_back(app.pack[Items::ROOM]);
+        j += "]";
+        putF("fuel", park >= 0 && app.state == LANDED ? app.lander.fuel : gDebug.startFuel);
+        v.clear();
         homeNumbers(v);
+        putList("home", v);
     }
-    std::string s = "[";
-    for (size_t i = 0; i < v.size(); i++) s += (i ? "," : "") + std::to_string(v[i]);
-    return s + "]";
+    return j + "}";
 }
 
 static void saveGame() {
@@ -3488,19 +3525,39 @@ static void saveGame() {
     saveExplored();
 }
 
-// Read the stored save into window.SAVE_ARR; true when there is one for
+// Read the stored save into window.SAVE_OBJ; true when there is one for
 // this system.
 static bool readSave() {
     return EM_ASM_INT({
         try {
             var t = localStorage.getItem('visitor:save');
             if (!t) return 0;
-            var a = JSON.parse(t);
-            if (!Array.isArray(a) || a[0] !== $1) return 0;
-            window.SAVE_ARR = a;
-            return (a[1] >>> 0) === ($0 >>> 0) ? 1 : 0;
+            var o = JSON.parse(t);
+            if (!o || typeof o !== 'object' || Array.isArray(o) || o.v !== $1) return 0;
+            window.SAVE_OBJ = o;
+            return (o.seed >>> 0) === ($0 >>> 0) ? 1 : 0;
         } catch (e) { return 0; }
     }, app.system.seed, SAVE_VERSION) != 0;
+}
+// A field of it, or `def` when the save has none (an older save, or junk).
+// In an array: element i (-1: the field itself); in an array of arrays:
+// element k of element i. svLen: an array field's length, or -1.
+static double svNum(const char* k, double def, int i = -1, int at = -1) {
+    return EM_ASM_DOUBLE({
+        var o = window.SAVE_OBJ;
+        var x = o ? o[UTF8ToString($0)] : undefined;
+        if ($2 >= 0) x = Array.isArray(x) ? x[$2] : undefined;
+        if ($3 >= 0) x = Array.isArray(x) ? x[$3] : undefined;
+        return typeof x === 'number' && isFinite(x) ? x : $1;
+    }, k, def, i, at);
+}
+static int svLen(const char* k, int i = -1) {
+    return EM_ASM_INT({
+        var o = window.SAVE_OBJ;
+        var x = o ? o[UTF8ToString($0)] : undefined;
+        if ($1 >= 0) x = Array.isArray(x) ? x[$1] : undefined;
+        return Array.isArray(x) ? x.length : -1;
+    }, k, i);
 }
 
 // Put the ship down, parked, on a world at an angle — on the ground, or
@@ -3540,63 +3597,44 @@ static void parkShip(int idx, float angle, float fuel) {
 }
 
 static void applySave() {
-    auto at = [](int i) {
-        return (long long)EM_ASM_DOUBLE({ var a = window.SAVE_ARR; return a && $0 < a.length ? (+a[$0] || 0) : 0; }, i);
-    };
-    int i = 2;
-    app.jumps = (int)at(i++);
-    app.credits = (int)at(i++);
-    app.flags = (unsigned int)at(i++);
-    // (A save from before the traders' welcome, 2026-12-05: one who has sold
-    // at a post knows how it goes.)
-    if (app.flags & App::F_SOLD) app.flags |= App::F_TALKED;
-    app.everHeld = (unsigned int)at(i++);
-    app.lastPostPlanet = (int)at(i++);
-    app.lastPostIdx = (int)at(i++);
-    int park = (int)at(i++);
-    float angle = at(i++) / 1000.0f;
-    app.cargo = (int)at(i++);
-    for (int k = 0; k < Trade::UPGRADES; k++) app.upgrades[k] = std::clamp((int)at(i++), 0, Trade::maxLevel(k));
+    auto num = [](const char* k, double def = 0.0) { return (long long)svNum(k, def); };
+    app.jumps = (int)num("jumps");
+    app.credits = (int)num("credits");
+    app.flags = (unsigned int)num("flags");
+    app.xp = std::max(0, (int)num("xp"));        // (before parkShip: the health you are put down with depends on the level)
+    app.everHeld = (unsigned int)num("everHeld");
+    app.lastPostPlanet = (int)svNum("post", -1, 0);
+    app.lastPostIdx = (int)svNum("post", -1, 1);
+    int park = (int)num("park", -1);
+    float angle = (float)svNum("parkAngle", 0.0);
+    app.cargo = (int)num("cows");
+    for (int k = 0; k < Trade::UPGRADES; k++)
+        app.upgrades[k] = std::clamp((int)svNum("upgrades", 0, k), 0, Trade::maxLevel(k));
     for (int k = 0; k < App::ITEM_COUNT; k++) app.pack[k] = app.hold[k] = 0;
     app.stores.assign(app.planets.size(), {});
-    for (int k = 0; k < Items::MATERIALS; k++) app.pack[k] = std::max(0, (int)at(i++));
-    for (int k = 0; k < Items::MATERIALS; k++) app.hold[k] = std::max(0, (int)at(i++));
-    int n = (int)at(i++);
-    bool worlds = n == (int)app.planets.size();
-    if (worlds) {
-        for (Planet& p : app.planets) {
-            int bits = (int)at(i++);
+    for (int k = 0; k < Items::MATERIALS; k++) app.pack[k] = std::max(0, (int)svNum("pack", 0, k));
+    for (int k = 0; k < Items::MATERIALS; k++) app.hold[k] = std::max(0, (int)svNum("hold", 0, k));
+    // The worlds: what you have found and been to, and the posts' stock.
+    if (svLen("worlds") == (int)app.planets.size()) {
+        for (int w = 0; w < (int)app.planets.size(); w++) {
+            Planet& p = app.planets[w];
+            int bits = (int)svNum("worlds", 0, w, 0);
             p.discovered = p.isSun || (bits & 1);
             p.visited = (bits & 2) != 0;
-            int posts = (int)at(i++);
-            for (int k = 0; k < posts; k++) {
-                int s0 = (int)at(i++), s1 = (int)at(i++), met = (int)at(i++);
-                if (k < (int)p.outposts.size()) {
-                    p.outposts[k].stock[0] = s0;
-                    p.outposts[k].stock[1] = s1;
-                    p.outposts[k].met = met != 0;
-                }
+            int posts = std::max(0, svLen("worlds", w) - 1) / 3;
+            for (int k = 0; k < posts && k < (int)p.outposts.size(); k++) {
+                p.outposts[k].stock[0] = (int)svNum("worlds", 0, w, 1 + 3 * k);
+                p.outposts[k].stock[1] = (int)svNum("worlds", 0, w, 2 + 3 * k);
+                p.outposts[k].met = svNum("worlds", 0, w, 3 + 3 * k) != 0;
             }
         }
     }
-    // The flares and the tank (tenths), if the save has them (a save from just
-    // after a jump has them too, since the galaxy map: the worlds' count is 0).
-    // One from before fuel was made from carbon had it refill on every
-    // landing, so it gets a full one.
-    auto has = [](int k) { return EM_ASM_INT({ var a = window.SAVE_ARR; return a && $0 < a.length ? 1 : 0; }, k) != 0; };
-    bool hasFuel = false;
-    float fuel = 1e9f;
-    if ((worlds || n == 0) && has(i)) {
-        app.pack[Items::FLARE] = std::clamp((int)at(i++), 0, Items::def(Items::FLARE).carry);
-        if (app.pack[Items::FLARE] > 0) noteHeld(Items::FLARE);
-        hasFuel = has(i);
-        if (hasFuel) fuel = at(i++) / 10.0f;
-        if (hasFuel && has(i)) {
-            app.pack[Items::ROOM] = std::clamp((int)at(i++), 0, Items::def(Items::ROOM).carry);
-            if (app.pack[Items::ROOM] > 0) noteHeld(Items::ROOM);
-            if (has(i)) i = readHome([&](int k) { return (double)at(k); }, i);
-        }
-    }
+    app.pack[Items::FLARE] = std::clamp((int)num("flares"), 0, Items::def(Items::FLARE).carry);
+    if (app.pack[Items::FLARE] > 0) noteHeld(Items::FLARE);
+    app.pack[Items::ROOM] = std::clamp((int)num("rooms"), 0, Items::def(Items::ROOM).carry);
+    if (app.pack[Items::ROOM] > 0) noteHeld(Items::ROOM);
+    float fuel = (float)svNum("fuel", 1e9);      // (none: a full tank)
+    if (svLen("home") > 0) readHome([](int k) { return svNum("home", 0, k); }, 0);
     app.cargo = std::clamp(app.cargo, 0, maxCargo());
     app.inventoryDirty = true;
     app.creditsDirty = true;
@@ -3608,7 +3646,7 @@ static void applySave() {
         // here before, and the tank as it came through the jump.
         recallSystem();
         startRun();
-        if (hasFuel) app.lander.fuel = std::min(std::max(fuel, gDebug.startFuel), maxFuel());
+        app.lander.fuel = std::min(std::max(fuel, gDebug.startFuel), maxFuel());
     }
     // Online: any room of mine the server's log lacks (built playing alone).
     publishRooms();
@@ -4577,6 +4615,31 @@ static void leechKill(Vec2 at) {
         spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 2.6f, 1.6f, 2.0f, col, 1);
 }
 
+// XP for a kill: the feed says how much; a new level fills your health,
+// says what it gave, and is saved.
+static void saveGame();
+static void gainXp(int n) {
+    int before = playerLevel();
+    app.xp += n;
+    EM_ASM({ if (window.notifyXp) window.notifyXp($0); }, n);
+    int now = playerLevel();
+    if (now <= before) return;
+    app.hits = maxHits();
+    EM_ASM({ if (window.hitsGained) window.hitsGained(); });
+    showEvent("Level " + std::to_string(now),
+              "Your suit takes one more hit: " + std::to_string(maxHits()) + " in all. Health refilled.");
+    saveGame();
+    // A ring of light goes out from you.
+    const Planet& p = dominantPlanet();
+    Vec2 me = app.astronaut.pos, up = (me - p.center).normalize();
+    Vec2 chest = me + up * (Astronaut::BODY_UP - NearField::WALK_DROP);
+    static const float GOLD[3] = {1.0f, 0.84f, 0.43f};
+    for (int i = 0; i < 28; i++) {
+        float ang = i * (360.0f / 28.0f);
+        spawnParticle(chest, Vec2(cosd(ang), sind(ang)) * (2.6f + 0.6f * fxRand()), 0.7f + 0.3f * fxRand(), 2.2f, GOLD, 0);
+    }
+}
+
 // The blade (the hand tool's third mode). Drawn, it is carried at a
 // guard and you turn to face the cursor; a click cuts across the line to
 // the cursor, and the blade stays pointed at it for a while afterwards.
@@ -4692,7 +4755,7 @@ static void updateSword(float dt, bool live) {
     // Where a hit is drawn (things on the walking line are drawn that far
     // down), its sparks, and on a kill a puff of it, the last of the eyes'
     // glow and the carbon it leaves.
-    auto struck = [&](Vec2 center, Vec2 push, bool killed, int carbon, float puff) {
+    auto struck = [&](Vec2 center, Vec2 push, bool killed, int carbon, float puff, int xp) {
         Vec2 at = p.center + center - center.normalize() * NearField::WALK_DROP;
         for (int i = 0; i < 9; i++) {
             Vec2 v = push * (1.0f + 2.0f * fxRand()) + Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 2.5f;
@@ -4708,13 +4771,14 @@ static void updateSword(float dt, bool live) {
         for (int i = 0; i < got * 2; i++)
             spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 3.0f, 2.0f, 2.2f, p.look.flora, 1);
         leechKill(at);
+        gainXp(xp);
     };
     bool landed = false;
     for (Crawler& c : app.crawlers) {
         Vec2 push;
         if (!c.hittable() || c.swingHit == app.swingId || !reaches(c.bodyCenter(), c.radius(), push)) continue;
         c.swingHit = app.swingId;
-        struck(c.bodyCenter(), push, c.hit(push), CRAWLER_CARBON, 1.0f);
+        struck(c.bodyCenter(), push, c.hit(push), CRAWLER_CARBON, 1.0f, XP_CRAWLER);
         landed = true;
     }
     for (Bat& b : app.bats) {
@@ -4723,7 +4787,7 @@ static void updateSword(float dt, bool live) {
         b.swingHit = app.swingId;
         bool killed = b.hit(push);
         if (killed) app.batGone[app.dominantIdx * 1000000 + b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
-        struck(b.local, push, killed, BAT_CARBON, 0.6f);
+        struck(b.local, push, killed, BAT_CARBON, 0.6f, XP_BAT);
         landed = true;
     }
     for (Serpent& q : app.serpents) {
@@ -4737,7 +4801,7 @@ static void updateSword(float dt, bool live) {
         q.swingHit = app.swingId;
         bool killed = q.hit(push);
         if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
-        struck(q.joint[where], push, killed, SERPENT_CARBON, 1.6f);
+        struck(q.joint[where], push, killed, SERPENT_CARBON, 1.6f, XP_SERPENT);
         landed = true;
     }
     // The others' (online): cut here as if they were mine — the hit shows
@@ -4751,13 +4815,13 @@ static void updateSword(float dt, bool live) {
             if (!f.c.hittable() || !reaches(f.c.bodyCenter(), f.c.radius(), push)) continue;
             center = f.c.bodyCenter();
             killed = f.c.hit(push);
-            struck(center, push, killed, CRAWLER_CARBON, 1.0f);
+            struck(center, push, killed, CRAWLER_CARBON, 1.0f, XP_CRAWLER);
         } else if (f.kind == Net::BAT) {
             if (!f.b.hittable() || !reaches(f.b.local, f.b.radius(), push)) continue;
             center = f.b.local;
             killed = f.b.hit(push);
             if (killed) app.batGone[app.dominantIdx * 1000000 + f.b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
-            struck(center, push, killed, BAT_CARBON, 0.6f);
+            struck(center, push, killed, BAT_CARBON, 0.6f, XP_BAT);
         } else {
             if (!f.s.hittable()) continue;
             int where = -1;
@@ -4767,7 +4831,7 @@ static void updateSword(float dt, bool live) {
             center = f.s.joint[where];
             killed = f.s.hit(push);
             if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
-            struck(center, push, killed, SERPENT_CARBON, 1.6f);
+            struck(center, push, killed, SERPENT_CARBON, 1.6f, XP_SERPENT);
         }
         f.swingHit = app.swingId;
         f.hold = 0.5f;
@@ -4883,7 +4947,7 @@ static void takeFall(float dt, float downWas) {
 // blade, and is thrown back. `hit` does that to the creature at `center`
 // (planet-local), pushed along what it is given, and says whether it died;
 // what it leaves is yours.
-template <class HitFn> static void spines(const Planet& p, Vec2 center, int carbon, HitFn hit) {
+template <class HitFn> static void spines(const Planet& p, Vec2 center, int carbon, int xp, HitFn hit) {
     if (!wears(Charm::SPINES)) return;
     Vec2 me = app.astronaut.pos - p.center;
     Vec2 push = center - (me + me.normalize() * Astronaut::BODY_UP);
@@ -4902,6 +4966,7 @@ template <class HitFn> static void spines(const Planet& p, Vec2 center, int carb
     for (int i = 0; i < got * 2; i++)
         spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 3.0f, 2.0f, 2.2f, p.look.flora, 1);
     leechKill(at);
+    gainXp(xp);
 }
 
 // Who the creatures of mine may go after, at the world I am at: me (always
@@ -5138,7 +5203,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         if ((chest - c.bodyCenter()).length() > c.radius() + 11.0f) continue;
         c.bit();
         takeBite(c.bodyCenter(), biteHits(0));
-        if (c.hittable()) spines(p, c.bodyCenter(), CRAWLER_CARBON, [&](Vec2 push) { return c.hit(push); });
+        if (c.hittable()) spines(p, c.bodyCenter(), CRAWLER_CARBON, XP_CRAWLER, [&](Vec2 push) { return c.hit(push); });
     }
     Planet::roomsShut = false;
     Bat::Senses bs;
@@ -5166,7 +5231,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         b.bit();
         takeBite(b.local, biteHits(1));
         if (b.hittable())
-            spines(p, b.local, BAT_CARBON, [&](Vec2 push) {
+            spines(p, b.local, BAT_CARBON, XP_BAT, [&](Vec2 push) {
                 bool killed = b.hit(push);
                 if (killed) app.batGone[app.dominantIdx * 1000000 + b.roostId] = app.worldFrames / 60.0 + gDebug.batBack * 60.0;
                 return killed;
@@ -5189,7 +5254,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         q.bit();
         takeBite(q.local, biteHits(2));
         if (q.hittable())
-            spines(p, q.local, SERPENT_CARBON, [&](Vec2 push) {
+            spines(p, q.local, SERPENT_CARBON, XP_SERPENT, [&](Vec2 push) {
                 bool killed = q.hit(push);
                 if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
                 return killed;
@@ -5241,7 +5306,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
         bool can = f.kind == Net::CRAWLER ? f.c.hittable() : f.kind == Net::BAT ? f.b.hittable() : f.s.hittable();
         if (can && f.placed)
             spines(p, at, f.kind == Net::CRAWLER ? CRAWLER_CARBON : f.kind == Net::BAT ? BAT_CARBON : SERPENT_CARBON,
-                   [&](Vec2 push) {
+                   f.kind == Net::CRAWLER ? XP_CRAWLER : f.kind == Net::BAT ? XP_BAT : XP_SERPENT, [&](Vec2 push) {
                        bool killed = false;
                        if (f.kind == Net::CRAWLER) killed = f.c.hit(push);
                        else if (f.kind == Net::BAT) {
@@ -13035,6 +13100,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugNudge(float along, float upBy) {
     app.astronaut.vel = Vec2(0, 0);
     app.astronaut.grounded = false;
 }
+// Dev hook: save now, as landing or a trade would. Module._debugSave().
+extern "C" EMSCRIPTEN_KEEPALIVE void debugSave() { saveGame(); }
+// Dev hook: XP as if from kills (n < 0 starts over at 0). Returns the
+// level, and window.XP_NOW = [xp, level, maxHits, hits]. Module._debugXp(n).
+extern "C" EMSCRIPTEN_KEEPALIVE int debugXp(int n) {
+    if (n < 0) app.xp = 0;
+    else if (n > 0) gainXp(n);
+    EM_ASM({ window.XP_NOW = new Array($0, $1, $2, $3); }, app.xp, playerLevel(), maxHits(), app.hits);
+    return playerLevel();
+}
 // Dev hook: hand the player things to trade with. `what` is an inventory
 // item id, 100 for cows in the hold, 200 for credits. Module._debugGive(what, n).
 extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
@@ -14440,6 +14515,14 @@ static void mainLoop() {
             hitsTold = app.hits;
             maxTold = maxHits();
             EM_ASM({ if (window.setHits) window.setHits($0, $1); }, hitsTold, maxTold);
+        }
+        // The level and the way to the next (told on a change).
+        static int xpTold = -1;
+        if (app.xp != xpTold) {
+            xpTold = app.xp;
+            int l = playerLevel();
+            EM_ASM({ if (window.setXp) window.setXp($0, $1, $2, $3); }, l, app.xp - xpFor(l),
+                   l < MAX_LEVEL ? xpFor(l + 1) - xpFor(l) : 0, app.xp);
         }
         // The item bar: what is on it, the tool in hand, counts, levels, the
         // drill beam's heat (only told when something it shows has changed).
