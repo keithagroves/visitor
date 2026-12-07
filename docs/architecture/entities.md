@@ -67,6 +67,12 @@ flowchart TD
   landing dips a little past rest), runs off any sideways speed as a short
   slide and eases the hull upright. `liftOff()` rises from where the ship
   sits; contact isn't judged again until it climbs clear or sinks back. The core loop reads `gravityAt()` for the camera roll.
+  **Beside a world the ship is carried as the world is** (`carryOf`,
+  `carryShares` in lander.cpp): the worlds run on fixed circles, so on top
+  of everyone's pull the ship gets the push that keeps the world on its
+  circle, less the others' pull on the world; what is left of the others is
+  the true tide. Within a world's Hill radius, fading out to twice that;
+  where two reaches overlap they share it. `predictTrajectory` does the same.
   **It floats.** Water is somewhere to come down, like ground (always
   level): it rests on the surface, `FLOAT_DRAFT` lower than it would stand
   on land, so the water in front laps a third of the way up the hull, and
@@ -128,7 +134,7 @@ flowchart TD
   `SWORD_IGNITE`, 0.22 s): a burst at the emitter, the blade shooting out
   fast and slowing to full length with a bright tip running ahead, burning
   bright until it is all the way out; put away, it slides back into the
-  hilt (`SWORD_RETRACT`, 0.15 s) before the hilt goes back to the hip. The sword is the hand tool's third mode; the
+  hilt (`SWORD_RETRACT`, 0.15 s) before the hilt goes back to the hip. The sword is the other hand tool, beside the beam; the
   swing's timing, what it hits, the hit-stop and the pogo are the core
   loop's (`updateSword`).
   **In water** (`Planet::waterDepth`, measured at the feet: `wet` 0–1)

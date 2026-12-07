@@ -134,7 +134,7 @@ public:
     // off, still facing it).
     bool  faceAim     = false;
     Livery livery;               // the player's colour: the suit's trim and lights
-    // Tip of the collector in world space, as last drawn — the caller
+    // Tip of the beam's tool in world space, as last drawn — the caller
     // starts the beam here so it leaves the gun whatever the pose.
     mutable Vec2 muzzleWorld;
 

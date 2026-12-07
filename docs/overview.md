@@ -111,12 +111,12 @@ own flow:
   system", per-world "Warp to" buttons).
 - **Controls** — W/Up thrust, A/D rotate, Space tractor beam, E exit/enter the
   ship (and, on foot beside a trader's stall, trade), M system map, T time
-  warp in open space, J galaxy map (jump from it, with a star drive), N name a
+  warp in open space, P autopilot (makes and holds an orbit; comes on by itself coming up on a world), J galaxy map (jump from it, with a star drive), N name a
   world you have charted, R rescue after a crash, wheel or +/- zoom, R restart after a crash. On foot:
   A/D walk (and steer in the air), W jump, Space jetpack, hold the mouse
-  button to use the hand tool at the cursor, Q (or 1/2/3) to switch it
-  between collector, drill beam (once bought) and blade (each
-  click a cut: crawlers come up after dark, bats wait in the caves), 4 throw a flare, 5
+  button to use the hand tool at the cursor, Q (or 1/2) to switch it
+  between the beam (it takes what you point at, and digs into bare ground) and the blade (each
+  click a cut: crawlers come up after dark, bats wait in the caves), 3 throw a flare, 4
   scan for ore (the item bar: docs/gameplay.md), F breathe carbon into the suit, Tab (or I) for the pack and the hold; online, Enter opens
   the transmissions box (a global chat for everyone on the server). The title screen asks
   for a name and has one button, Play, which goes online (alone if the

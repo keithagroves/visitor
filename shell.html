@@ -634,7 +634,7 @@
         #regrow .code { opacity: 0.6; font-size: 10px; letter-spacing: 0.2em; }
         body.regrowing #message { display: none !important; }
 
-        /* ---- The item bar (on foot): the hand tools 1 / 2 / 3, then the quick things (flares, the scanner) ---- */
+        /* ---- The item bar (on foot): the beam and the blade on 1 / 2, then the quick things (flares, the scanner) ---- */
         #toolbar {
             position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 56;
             display: none; gap: 6px; user-select: none;
@@ -661,7 +661,7 @@
         .tb-slot.on .tb-key { background: var(--tc); color: #0b1420; }
         .tb-lvl { position: absolute; right: 5px; top: 4px; font: 600 9.5px/15px 'SFMono-Regular', Menlo, Consolas, monospace; color: var(--tc); opacity: 0.85; }
         .tb-name { font-size: 10.5px; line-height: 1.1; white-space: nowrap; }
-        /* The starter cutter's heat: a bar along the slot's foot, hot colours as it climbs. */
+        /* The beam's heat from digging: a bar along the slot's foot, hot colours as it climbs. */
         .tb-heat { position: absolute; left: 7px; right: 7px; bottom: 4px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.10); overflow: hidden; display: none; }
         .tb-heat i { display: block; height: 100%; width: 0; background: #8fffe0; }
         .tb-slot.heats .tb-heat { display: block; }
@@ -1119,6 +1119,9 @@
         #t-row { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
                  display: flex; gap: 6px; pointer-events: none; }
         #t-row button { position: static; border-radius: 9px; width: auto; min-width: 44px; height: 40px; padding: 0 8px; }
+        /* Lit while the autopilot has the ship. */
+        #t-auto.on { border-color: #8fffe0; background: rgba(120, 255, 220, 0.22); }
+        #touch #t-auto.on .k { color: rgba(232, 255, 249, 0.88); }
         /* Only what the moment needs (mode mirrors the HUD's data-mode). */
         #touch[data-mode="fly"] .t-foot, #touch[data-mode="land"] .t-foot,
         #touch[data-mode="foot"] .t-ship, #touch:not([data-mode="fly"]) .t-fly,
@@ -1221,6 +1224,8 @@
         <div class="row in-flight peek" id="hud-alt-row"><span class="label">Altitude</span><span id="hud-alt">0</span></div>
         <div class="row in-flight peek" id="hud-vel-row"><span class="label">Velocity</span><span id="hud-vel">0.0</span></div>
         <div class="row in-flight" id="hud-warp-row" style="display:none"><span class="label">Warp (T)</span><span id="hud-warp"></span></div>
+        <!-- The autopilot, while it has the ship (window.setAutopilot): what it is doing. -->
+        <div class="row in-flight" id="hud-auto-row" style="display:none"><span class="label">Autopilot</span><span id="hud-auto"></span></div>
         <div id="hud-foot" class="on-foot" style="display:none">
             <div class="row" id="hud-hits-row"><span class="label">HEALTH</span><span id="hud-hits"></span></div>
             <div class="meter" id="hud-suit-box">
@@ -1242,7 +1247,7 @@
         <div class="row in-ship peek" id="hud-charted-row"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row peek" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
         <div class="row peek" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2 3</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> air</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
+        <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="in-flight"><b>P</b> autopilot</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> air</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
     </div>
 
     <div id="home-edge"></div>
@@ -1443,6 +1448,7 @@
         <button id="t-e" data-key="69" style="display:none"><span id="t-e-verb">Use</span><span class="k" id="t-e-who"></span></button>
         <!-- (The galaxy and the system map are tabs of the map, M: see #maptabs.) -->
         <div id="t-row">
+            <button class="t-fly" id="t-auto" data-key="80">Auto<span class="k">P</span></button>
             <button class="t-fly" data-key="84">Warp<span class="k">T</span></button>
             <button data-key="77">Map<span class="k">M</span></button>
             <button data-act="bag">Bag<span class="k">Tab</span></button>
@@ -1461,12 +1467,12 @@
             </div>
             <div class="title-note" id="title-note"></div>
             <div class="title-keys">
-                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; hold F to make fuel from carbon &middot; M map &middot; T warp (in open space) &middot; Enter transmit</div>
-                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1/2/3 (or Q) collector / drill beam / blade &middot; 4 flare &middot; 5 scan &middot; F air from carbon &middot; E trade / board &middot; Tab inventory</div>
+                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; hold F to make fuel from carbon &middot; M map &middot; T warp (in open space) &middot; P autopilot (it comes on by itself as you come up on a world, and takes you into orbit) &middot; Enter transmit</div>
+                <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1 beam (takes what you point at, digs into bare ground) &middot; 2 blade (Q swaps them) &middot; 3 flare &middot; 4 scan &middot; F air from carbon &middot; E trade / board &middot; Tab inventory</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
             <div class="title-keys touch-keys">
-                <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out &middot; hold the <b>FUEL</b> gauge to make fuel from carbon</div>
+                <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out &middot; hold the <b>FUEL</b> gauge to make fuel from carbon &middot; coming up on a world the autopilot takes you into orbit: steer, or tap <b>Auto</b>, to take the ship back</div>
                 <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; the bar at the bottom picks the tool, throws a flare, scans &middot; at a stall or the ship a button comes up by your right thumb: <b>Trade</b>, <b>Board</b> &middot; press the <b>AIR</b> bar to make air from carbon &middot; pinch to zoom</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
@@ -1671,7 +1677,7 @@
                 { key: 'holeFloor',        label: 'Hole: darkest shade',  min: 0.1,   max: 0.8,  step: 0.02 },
                 { key: 'holeDepth',        label: 'Hole: depth it stops darkening', min: 40, max: 400, step: 10 },
                 { key: 'oreRichness',      label: 'Buried ore (0 = none, 1 = a find every ~10 s of digging)', min: 0, max: 3, step: 0.05 },
-                { key: 'oreBurn',          label: 'Drill beam burns ore away in this many times the time it takes to collect it', min: 1, max: 8, step: 0.25 },
+                { key: 'oreBurn',          label: 'The beam burns away ore it cannot take in this many times the time collecting it would take', min: 1, max: 8, step: 0.25 },
                 { key: 'waterLevel',       label: 'Water level: raise / lower every sea', min: -300, max: 300, step: 5 },
                 { key: 'waterTint',        label: 'Water: how much it tints what is in it', min: 0.0, max: 0.9, step: 0.02 },
                 { key: 'sunOverride',      label: 'Sun Angle (-5 = auto, 270 = noon)', min: -5, max: 360, step: 1 }
@@ -1711,8 +1717,8 @@
             // Equipment: every upgrade (by Trade::Upgrade in trade.h) at any of
             // its levels, on or off, without trading for it. 0 = as you start:
             // no star drive or scanner; the stock tank, hold, suit, pack,
-            // jetpack, collector (which cannot mine gold) and starter
-            // cutter (which overheats soonest).
+            // jetpack, and a beam that cannot take gold (Collector) and
+            // overheats soonest when it digs (Drill beam).
             var EQUIP = ['Fuel tank', 'Cargo bay', 'Star drive', 'Seals', 'Pack', 'Jetpack cell',
                          'Drill beam', 'Collector', 'Scanner'];
             var equipRows = [];
@@ -1950,18 +1956,17 @@
             // ---- The item bar ---------------------------------------------
             // What is in your hands and at your hip, on foot: a slot each, in
             // main.cpp's order (BarSlot), under its number key. A HELD slot is
-            // a hand tool: one of them is in hand, and the fire button works
-            // it. A QUICK slot is used at once by its key or a press,
+            // a hand tool (the beam, which collects and digs, and the blade):
+            // one of them is in hand, and the fire button works it. A QUICK
+            // slot is used at once by its key or a press,
             // whatever is in your hand (a flare, the scanner's pulse); it is
             // on the bar once the thing is yours. A BUILD slot is taken in
             // hand like a tool, and the fire button puts one up where the
             // pointer shows it (a room). Levels, counts and meters come with
             // each update.
             var BAR = [
-                { name: 'Collector', short: 'Collect', icon: 'lens', color: '#ffb27a', held: true,
-                  tip: 'Hold the mouse on plants, rocks, crystals and ore to take them.' },
-                { name: 'Drill beam', short: 'Drill', icon: 'coil', color: '#8fffe0', held: true,
-                  tip: 'Hold the mouse on the ground to dig into it: tunnels, shafts, a way down to buried ore.' },
+                { name: 'Beam', short: 'Beam', icon: 'lens', color: '#8fffe0', held: true,
+                  tip: 'Hold the mouse on plants, rocks, crystals and ore to take them (brackets show what it would take). Hold it on bare ground to dig: tunnels, shafts, a way down to buried ore, which it takes as it comes to it.' },
                 { name: 'Blade', short: 'Blade', icon: 'blade', color: '#e8f4ff', held: true,
                   tip: 'Click to cut toward the cursor. For crawlers at night and bats in the caves.' },
                 { name: 'Flare', short: 'Flare', icon: 'flare', color: '#ff5a46',
@@ -1997,10 +2002,11 @@
                     return b;
                 });
             }
-            // "on foot | slot in hand | has,count,level,meter,busy; ..." from
-            // main.cpp (barState): count -1 = not counted, meter 0..50 (the
-            // drill beam's heat, the scanner's recharge), busy = overheated /
-            // recharging.
+            // "on foot | slot in hand | has,count,level,meter,busy,level2; ..."
+            // from main.cpp (barState): count -1 = not counted, meter 0..50
+            // (the beam's heat from digging, the scanner's recharge), busy =
+            // overheated / recharging. The beam's level is its Drill beam
+            // upgrade, level2 its Collector.
             window.updateBar = function (packed) {
                 if (!barSlots) buildBar();
                 var parts = packed.split('|'), recs = (parts[2] || '').split(';');
@@ -2009,8 +2015,8 @@
                 var touch = document.body.classList.contains('touch');
                 var laid = onFoot ? '1' : '0', quick = false, build = false;
                 barSlots.forEach(function (b, i) {
-                    var t = BAR[i], f = (recs[i] || '0,-1,0,0,0').split(',').map(Number);
-                    var has = !!f[0], count = f[1], level = f[2], meter = Math.max(0, Math.min(1, f[3] / 50)), busy = !!f[4];
+                    var t = BAR[i], f = (recs[i] || '0,-1,0,0,0,0').split(',').map(Number);
+                    var has = !!f[0], count = f[1], level = f[2], meter = Math.max(0, Math.min(1, f[3] / 50)), busy = !!f[4], level2 = f[5] || 0;
                     var was = barWas[i];
                     barWas[i] = has ? { count: count, busy: busy } : null;
                     b.style.display = has ? '' : 'none';
@@ -2018,23 +2024,26 @@
                     if (!has) return;
                     if (t.build) build = true; else if (!t.held) quick = true;
                     b.classList.toggle('on', (!!t.held || !!t.build) && i === mode);
-                    // (A phone's slots are small: the starter drill beam goes untagged there.)
-                    var tag = i === 0 ? ['I', 'II', 'III'][level] : i === 1 ? [touch ? '' : 'Starter', 'I', 'II', 'III'][level] : '';
+                    // The beam's tag is how well it digs, the first thing to
+                    // better. (A phone's slots are small: the starter goes
+                    // untagged there.)
+                    var tag = i === 0 ? [touch ? '' : 'Starter', 'I', 'II', 'III'][level] : '';
                     if (count >= 0) tag = '×' + count;
                     b.querySelector('.tb-lvl').textContent = tag || '';
                     b.classList.toggle('empty', count === 0);
-                    var name = touch ? t.short : t.name, tip = t.name + (tag ? ' ' + tag : '') + ' (' + (i + 1) + '). ' + t.tip;
+                    var name = touch ? t.short : t.name, tip = t.name + (tag && i > 0 ? ' ' + tag : '') + ' (' + (i + 1) + '). ' + t.tip;
                     var fill = b.querySelector('.tb-heat i');
-                    if (i === 1) {
-                        // The drill beam's heat: a bar along the slot's foot, hot colours as it climbs.
+                    if (i === 0) {
+                        // The beam's heat from digging: a bar along the slot's foot, hot colours as it climbs.
                         b.classList.toggle('heats', meter > 0 || busy);
                         b.classList.toggle('hot', busy);
                         fill.style.width = (meter * 100) + '%';
                         fill.style.background = busy ? '' : meter > 0.75 ? '#ff9a4a' : meter > 0.45 ? '#ffd36a' : '#8fffe0';
                         if (busy) name = 'Cooling';
-                        tip += level === 0 ? ' This starter drill beam overheats after a short burst; Drill beam I from a trader runs longer and cools faster.'
-                                           : ' It overheats if held too long; short bursts keep it cool.';
-                    } else if (i === 4) {
+                        tip += level === 0 ? ' Digging overheats this starter after a short burst: Drill beam I from a trader digs longer and cools faster.'
+                                           : ' Digging overheats it if held too long (Drill beam ' + ['', 'I', 'II', 'III'][level] + '): short bursts keep it cool.';
+                        tip += level2 === 0 ? ' Too weak for gold: Collector II takes it.' : ' Collector ' + ['I', 'II', 'III'][level2] + ': takes gold.';
+                    } else if (i === 3) {
                         // The scanner recharging: the bar runs down.
                         b.classList.toggle('heats', busy);
                         b.classList.toggle('wait', busy);
@@ -2057,7 +2066,7 @@
                     barLaid = laid;
                     // (How wide it is now: the chat stops short of it.)
                     if (onFoot && bar.offsetWidth) document.documentElement.style.setProperty('--bar-half', Math.ceil(bar.offsetWidth / 2) + 'px');
-                    // The HUD's key list names the quick slots you have: "4 flare", "4 5 flare, scan".
+                    // The HUD's key list names the quick slots you have: "3 flare", "3 4 flare, scan".
                     var keys = [], names = [];
                     BAR.forEach(function (t, i) { if (!t.held && barWas[i]) { keys.push(i + 1); names.push(t.short.toLowerCase()); } });
                     var kq = document.getElementById('key-quick');
@@ -2075,9 +2084,9 @@
             // on you.
             var ITEMS = [
                 { name: 'Carbon', kind: 'Organic', icon: 'leaf', color: '#6fb05a',
-                  desc: 'Plant matter, gathered from grass, plants and trees with the collector. It is also air and fuel: on foot, the suit makes a quarter of a bar of air from five of it (F, or press the AIR bar); aboard, the ship makes fuel from it (hold F, or the FUEL gauge). Boarding the ship leaves it in your pack.' },
+                  desc: 'Plant matter, gathered from grass, plants and trees with the beam. It is also air and fuel: on foot, the suit makes a quarter of a bar of air from five of it (F, or press the AIR bar); aboard, the ship makes fuel from it (hold F, or the FUEL gauge). Boarding the ship leaves it in your pack.' },
                 { name: 'Ferrite', kind: 'Metal', icon: 'rock', color: '#b9ad9c',
-                  desc: 'Common metal-bearing rock. Mined from boulders, and from rust-flecked clumps buried a little way under the ground: dig with the drill beam until it stops at one, then take it out with the collector. (Keep the drill beam on a clump and it burns away instead.)' },
+                  desc: 'Common metal-bearing rock. Mined from boulders, and from rust-flecked clumps buried a little way under the ground: dig with the beam and it takes out each one it comes to. (A clump it cannot take, into a full pack, it burns away instead.)' },
                 { name: 'Lumenite', kind: 'Crystal', icon: 'crystal', color: '#8cd9eb',
                   desc: 'A pale blue crystal that grows on temperate worlds.' },
                 { name: 'Sunstone', kind: 'Crystal', icon: 'crystal', color: '#fa9e4d',
@@ -2097,11 +2106,11 @@
                 { name: 'Glowcap', kind: 'Organic', icon: 'cap', color: '#6ff2cc',
                   desc: 'A luminous cave mushroom. It grows back a while after it is picked.' },
                 { name: 'Gold', kind: 'Metal', icon: 'nugget', color: '#ffcc42',
-                  desc: 'Native gold. In veins in the walls of the deepest caves, and in clumps buried deep in the rock: the further down you dig, the more of it there is. Too hard for the stock collector: it takes Collector II.' },
+                  desc: 'Native gold. In veins in the walls of the deepest caves, and in clumps buried deep in the rock: the further down you dig, the more of it there is. Too hard for the beam as you start with it: it takes Collector II. (Hold the beam on gold it cannot take and it burns away.)' },
                 { name: 'Flares', kind: 'Kit', icon: 'flare', color: '#ff5a46', kit: true,
-                  desc: 'Light for the dark under the ground, and for the night. On the item bar: 4 (or a press on its slot) throws one toward your aim, whatever is in your hand. It burns for half a minute. Traders make them from carbon and ferrite; you carry up to twelve, and they take no room in the pack.' },
+                  desc: 'Light for the dark under the ground, and for the night. On the item bar: 3 (or a press on its slot) throws one toward your aim, whatever is in your hand. It burns for half a minute. Traders make them from carbon and ferrite; you carry up to twelve, and they take no room in the pack.' },
                 { name: 'Module', kind: 'Kit', icon: 'room', color: '#ffd27a', kit: true,
-                  desc: 'A place of your own, packed flat. On the item bar: 6 takes it in hand, the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out under it, or against another module of yours (it does not dig for itself). Inside one, anyone is safe and their suit refills; only you can open its store (E) or pack it up again. One module on another has a ladder and a trapdoor between them: W climbs up, S climbs down. On the surface, crawlers tear at it by night while you shelter there; under the ground they cannot reach it.' }
+                  desc: 'A place of your own, packed flat. On the item bar: 5 takes it in hand, the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out under it, or against another module of yours (it does not dig for itself). Inside one, anyone is safe and their suit refills; only you can open its store (E) or pack it up again. One module on another has a ladder and a trapdoor between them: W climbs up, S climbs down. On the surface, crawlers tear at it by night while you shelter there; under the ground they cannot reach it.' }
             ];
             function shade(hex, k) {
                 var n = parseInt(hex.slice(1), 16);
@@ -2412,7 +2421,7 @@
                 { name: 'Updraft', rarity: 2, icon: 'updraft', color: '#8fd9ff',
                   desc: 'Press jump again in mid-air for a second jump.' },
                 { name: 'Coolant', rarity: 1, icon: 'frost', color: '#80ffe0',
-                  desc: 'The drill beam digs longer before it overheats, and cools twice as fast.' },
+                  desc: 'The beam digs longer before it overheats, and cools twice as fast.' },
                 { name: 'Deep breath', rarity: 0, icon: 'lungs', color: '#9be37a',
                   desc: 'Carbon gives twice the air: five of it fills half the air bar.' }
             ];
@@ -2634,18 +2643,19 @@
                 { name: 'Jetpack cell', icon: 'pack', color: '#f58f33', group: 'Suit',
                   fx: function (v, l) { return l === 0 ? 'stock jetpack' : '+' + v + '% jetpack fuel'; } },
                 { name: 'Drill beam', icon: 'coil', color: '#8fffe0', group: 'Tool',
-                  fx: function (v, l) { return ['starter: overheats after 1.5 s', 'overheats after 4 s, cools in 3.5 s', '+' + v + '% digging speed, overheats after 5 s', '+' + v + '% digging speed, overheats after 6.5 s'][l] || ''; } },
+                  fx: function (v, l) { return ['starter: digging overheats the beam after 1.5 s', 'the beam digs 4 s before it overheats, cools in 3.5 s', '+' + v + '% digging speed, overheats after 5 s', '+' + v + '% digging speed, overheats after 6.5 s'][l] || ''; } },
                 { name: 'Collector', icon: 'lens', color: '#ffb27a', group: 'Tool',
-                  fx: function (v, l) { return l === 0 ? 'stock: too weak for gold' : 'takes gold, +' + v + '% speed'; } },
+                  fx: function (v, l) { return l === 0 ? 'stock: the beam is too weak for gold' : 'the beam takes gold, +' + v + '% collecting speed'; } },
                 { name: 'Scanner', icon: 'radar', color: '#9effa8', group: 'Tool',
                   fx: function (v, l) { return l === 0 ? 'not owned' : 'C: shows ore through the rock'; } }
             ];
             // What each piece of equipment answers (docs/gameplay.md, decision 4).
             var GROUP_FOR = { Ship: 'where you can go', Suit: 'how long you can stay', Tool: 'what you can take' };
             var LEVEL = ['', ' I', ' II', ' III'];
-            // A level's name: the laser you start with is the first (so the
-            // first one you build is II); the cutter you start with is the
-            // starter, and the first one you build is I; the drive's and the
+            // A level's name: the Collector you start with is the first (so
+            // the first one you build is II); the Drill beam you start with is
+            // the starter, and the first one you build is I (both are parts
+            // of the one beam: its collecting and its digging); the drive's and the
             // scanner's first level is the thing itself.
             function levelName(id, l) {
                 if (id === 7) return l > 0 ? LEVEL[l + 1] : '';
@@ -2654,7 +2664,7 @@
             }
             // Where each material comes from, for one you have never held.
             var WHERE = {
-                0: 'plants and trees, gathered with the collector', 1: 'rocks on the ground, and ore just under it',
+                0: 'plants and trees, gathered with the beam', 1: 'rocks on the ground, and ore just under it',
                 9: 'the formations in natural caves (under mesas)', 10: 'deep in natural caves: a patch of glowing mushrooms',
                 11: 'deep underground and in deep caves; needs Collector II'
             };
@@ -2668,7 +2678,7 @@
                 'Show me what you dug up.',
                 'Things from other worlds fetch more here.',
                 'Is the sky-boat yours? Shiny.',
-                'Mind where you point that drill.',
+                'Mind where you point that beam.',
                 'Take your time. The sun is slow.',
                 'Everything has a price. Mine are fair.'
             ];
@@ -2697,7 +2707,7 @@
                     { tab: null, text: 'Welcome, sky-walker! I am ' + d.keeper + ', and this is my stall. You are new, so let me show you how we trade here.' },
                     { tab: 'sell', text: 'SELL: bring me what you gather, rocks and crystals and what you find in the caves, and I pay you credits. \u25b2 means we want it here; what comes from other worlds fetches more. Keep your carbon: it is your fuel and your air.' },
                     { tab: 'buy', text: 'BUY: a few goods, flares for the dark under the ground, and when your ship is parked far off, we can have it brought here.' },
-                    { tab: 'gear', text: 'EQUIPMENT: bring me materials and credits and I build you better gear. A drill beam that runs longer, seals for worlds without air, a bigger tank. Pick one to see what it takes.' },
+                    { tab: 'gear', text: 'EQUIPMENT: bring me materials and credits and I build you better gear. A beam that digs longer, seals for worlds without air, a bigger tank. Pick one to see what it takes.' },
                     { tab: 'gear', text: 'Not sure where to find something? Pick what you want built and press Show me where: I will mark the way to it for you, into the caves too.' },
                     { tab: null, text: 'One more thing: we shut at dusk, when the crawlers come out. Your ship keeps you safe at night. Now, what have you brought me?' }
                 ];
@@ -3168,7 +3178,7 @@
                 });
                 if (!d.sell.length) {
                     sell.innerHTML = '<div class="trade-empty">You have nothing to sell here. Gather plants, rocks and crystals with the ' +
-                                     'collector, explore the caves, or park the ship close by to sell from its hold' +
+                                     'beam, explore the caves, or park the ship close by to sell from its hold' +
                                      ' (cows included).</div>';
                 }
                 sell.scrollTop = sellScroll;
@@ -3396,6 +3406,14 @@
             // carbon: all you have, the hold's too (fuel in reserve); packCarbon: what is on you (air).
             var tank = { fuel: 0, max: 0, state: 0 };       // (from updateHUD, for the fuel gauge's button)
             var packWas = null, holdWas = null;
+            // The autopilot has the ship ("Making orbit", "Holding orbit"), or
+            // has let go of it (""). Called by main.cpp when that changes.
+            window.setAutopilot = function (text) {
+                document.getElementById('hud-auto-row').style.display = text ? 'flex' : 'none';
+                document.getElementById('hud-auto').textContent = text;
+                var b = document.getElementById('t-auto');
+                if (b) b.classList.toggle('on', !!text);
+            };
             window.updateGame = function (suit, left, hazard, onFoot, packN, packMax, holdN, holdMax, cows, cowMax, warp, jet, dry, carbon, packCarbon) {
                 // The pack and the hold: up a moment when they change, and
                 // while they are nearly full.
@@ -3745,7 +3763,7 @@
                 }, 2600);
             };
 
-            // Ore the drill beam has just uncovered: "Gold deposit" in the
+            // Ore that digging has just uncovered: "Gold deposit" in the
             // same feed, for a little longer. Repeats while it shows count up.
             var finds = {};
             window.notifyFind = function (id) {
@@ -3769,7 +3787,7 @@
                 }, 3400);
             };
 
-            // Ore the drill beam has burnt away instead: "Burnt  Gold
+            // Ore the beam could not take and has burnt away: "Burnt  Gold
             // deposit", the same way, in red. Nothing was collected.
             var losses = {};
             window.notifyLost = function (id) {
@@ -3884,9 +3902,9 @@
                 // itself after a while either way.
                 if (!spacewalking && wasSpacewalking) hideToast();
                 if (enteredSpacewalk && !spacewalkToastDismissed && document.body.classList.contains('touch')) {
-                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: collector, drill beam or blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. You start with five hits, and every level you gain from kills adds one: a bite takes one, a long fall more; the ship, a trader or a module heals you. With carbon on you, press the AIR bar to make air from it.', 10000);
+                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: the beam, which takes plants, rocks and ore that way and digs where there is only ground, or the blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. You start with five hits, and every level you gain from kills adds one: a bite takes one, a long fall more; the ship, a trader or a module heals you. With carbon on you, press the AIR bar to make air from it.', 10000);
                 } else if (enteredSpacewalk && !spacewalkToastDismissed) {
-                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1, 2 and 3 pick it (so does Q, or a click on the bar at the bottom): the collector, which takes plants, rocks, crystals and ore; the drill beam, which digs into the ground (yours overheats after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. You start with five hits (HEALTH), and every level you gain from kills adds one (Tab shows your level): a bite takes one, a long fall more, and the ship, a trader or a module heals you. On worlds you cannot breathe on, watch the AIR bar: when it is empty you lose a hit every few seconds. F (or a click on the bar) makes air from carbon. E at a stall trades with the locals.', 20000);
+                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1 and 2 pick it (so does Q, or a click on the bar at the bottom): the beam, which takes plants, rocks, crystals and ore when you hold it on them, and digs when you hold it on bare ground (digging overheats yours after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. You start with five hits (HEALTH), and every level you gain from kills adds one (Tab shows your level): a bite takes one, a long fall more, and the ship, a trader or a module heals you. On worlds you cannot breathe on, watch the AIR bar: when it is empty you lose a hit every few seconds. F (or a click on the bar) makes air from carbon. E at a stall trades with the locals.', 20000);
                 }
                 wasSpacewalking = !!spacewalking;
                 // On foot the pointer aims the hand tool.

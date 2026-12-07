@@ -91,7 +91,21 @@ flowchart TD
   50 credits for the survey) and `onLanded` pays 150 for a first landing.
   There is no score.
 - **Hand tool** — on foot, holding the mouse button fires the tool at the
-  cursor; Q switches its mode. **Terrain cutter:** the beam runs from head
+  cursor; Q swaps the beam and the blade (`app.toolMode`: 0 the beam, 1 the
+  blade, `TOOL_SWORD`). **The beam** (`updateLaser`) both collects and digs
+  (the collector and the drill beam were one tool each until 2026-12-06;
+  the code's "laser" is its collecting, its "cutter" its digging).
+  `laserPick` finds what is under the pointer to collect (a plant, a cave
+  prop, ore showing); with something there the press collects, with
+  nothing it digs. `App::beamPress` remembers which a press began as: 1
+  (on something to collect) only ever collects, 2 (on bare ground) digs and
+  takes what it comes to. Ore the beam cannot take (`cannotTake`: gold
+  before Collector II, or a full pack) is not picked: the dig stops at it,
+  rests on it for `BURN_WAIT`, then burns it (`burnOre`); `App::beamOre`
+  spares a clump whose mining filled the pack until the next press.
+  Overheated (`cutOverheat`) only the digging is locked. On a phone
+  `updateAimStick` points it at the nearest thing to collect along the
+  stick's line, else along the line to dig. **Digging:** the beam runs from head
   height toward the cursor and bites the first rock it meets, a small circle
   (`CUT_RADIUS`) set almost wholly on the near side of the face so each bite
   shaves `CUT_BITE` off it — hold it and the hole deepens steadily; anything
@@ -101,8 +115,9 @@ flowchart TD
   and the clump is revealed; a bite that brings dug space up to one
   reveals it too (`revealNear`), and one that lands near a clump still
   hidden throws chips that glitter in its color (`glitter`). Finds go to the
-  pickup feed (`oreFound` → `notifyFind`). Held on a clump the cutter burns
-  it instead (`burnOre`): the beam ends on it, `Ore::heat` climbs — the clump
+  pickup feed (`oreFound` → `notifyFind`). A clump it can take is mined
+  where it stands (`mineOre`) and the dig goes on. Held on one it cannot
+  take, the beam burns it instead (`burnOre`): it ends on it, `Ore::heat` climbs — the clump
   reddens, throws embers and smoke — and after `Deposits::burnSeconds` (the
   `oreBurn` knob: 3x its mining time, about four seconds for gold) it is
   gone, its pocket dug and scorched and nothing collected (`notifyLost`);
@@ -187,9 +202,15 @@ flowchart TD
   holds F) turns carbon into `gDebug.fuelPerCarbon` fuel apiece, a piece at
   a time while it is held, hold first, then pack. Parked on under `LANDED_DRY` (`landedDry`), R calls
   `rescue`, which `rescueSpot` keeps off worlds with no plants. The tank is
-  the last number in the save (tenths); older saves load full. **Scanner** (5 on the item bar, `scanPulse` /
+  the last number in the save (tenths); older saves load full. **Scanner** (4 on the item bar, `scanPulse` /
   `drawScan`, from `Deposits::scan`), **time warp** (T: 4 or 16 simulation
-  steps a frame in open space, out of the air; steering cancels it), **the
+  steps a frame in open space, out of the air; steering cancels it), the
+  **approach autopilot** (P, and by itself: `autopilot`, called first in
+  `pollInput`, flies the ship with `setThrust` / `targetRotation` while it
+  is on; `autoWants` decides when it comes on, `autoAim` the grazing-path
+  burn, `autoOrbit` the height and which way round, `autoTrack` the closed
+  orbit it keeps round a world with a parent; `warpAllowed` refuses a warp
+  while it burns and stops a warp where it would come on), **the
   jump** (J with a star drive, clear of every world: `tryJump` /
   `finishJump` save the next seed, a hash of this one alone so the universe
   is the same for everyone, and reload the page into it), the **drop-in**
@@ -205,7 +226,7 @@ flowchart TD
   cave, with the blade drawn in its dark first (`inNaturalCave`: under the
   ground and in reach of one of `Planet::caveRooms`, sticky until you are
   out; `F_BLADED`, set in `updateSword`; `gObjBlade` holds back the flare
-  tip; the collector line at the calcite waits until nothing has come for
+  tip; the beam line at the calcite waits until nothing has come for
   you for 4 s, `gEngagedAt`); each step sets
   `gObjGoal`, what its waypoint points at, and `gObjClip`, the clip shown
   under it, `setObjective(text, clip)` in shell.html, from
@@ -517,7 +538,7 @@ flowchart TD
   count. Flares (carried as an item, `pack[Items::FLARE]`: the first of the
   kit in `src/core/items.h`, saved where the old counter was, before the fuel;
   `App::thrown` burning) are made at a post (`tradeMakeFlares`), thrown from
-  the item bar (4: `barUse`, `throwFlare`), fall and bounce off `rockAt`/`normalAt` in
+  the item bar (3: `barUse`, `throwFlare`), fall and bounce off `rockAt`/`normalAt` in
   `updateFlares`, and are drawn in `drawFlares`. Local only, not sent online.
 - **Dark nights** — the same pass lays night on the land (`gDebug.nightDark`,
   `nightStrength`: only near the ground, fading as the camera pulls back and
@@ -547,7 +568,7 @@ flowchart TD
   of everything carried: materials (ids 0..11, what `Trade` prices) and kit
   (flares: no room in the pack, their own limit, stay on you, kept through a
   crash). `itemTotal`, `addItem`, `storePack`, `loseCargo` and the save go by
-  it. The bar is `BarSlot` in main.cpp: held slots (the hand tools,
+  it. The bar is `BarSlot` in main.cpp: held slots (the beam and the blade,
   `app.toolMode`) then quick ones (flare, scanner), `barUse(slot)` for a
   number key or a press (`Module._barUseSlot`), `barHas` for whether a quick
   slot shows, and `barState`, a packed string sent to `window.updateBar`
@@ -640,7 +661,9 @@ flowchart TD
 - **Dev hooks** — `Module._debugWarpTo(i)` drops the ship above body `i` (the
   debug panel's "Warp to" buttons); `Module._debugWarpAngle(i, angle,
   altitude)` does the same above a chosen point of its surface, for looking
-  at one piece of terrain; `Module._debugDump()` snapshots the simulation
+  at one piece of terrain; `Module._debugApproach(i, angle, distance, speed,
+  offset)` puts the ship out in space closing on body `i` (for trying the
+  autopilot; the dump's `auto` says what it is doing); `Module._debugDump()` snapshots the simulation
   into `window.GAME_DUMP`; `Module._debugDigShaft(angle, depth, radius)`
   cuts a straight shaft with the cutter's bites (for testing how holes look
   at a known depth; it ignores ore); `Module._debugRevealOre(range)` shows

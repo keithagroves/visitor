@@ -53,9 +53,144 @@ Vec2 Lander::gravityAt(const Planet& planet, Vec2 p) const {
     return Vec2((dx / distance) * force, (dy / distance) * force);
 }
 
+namespace {
+// The worlds are carried: each goes round its parent on a fixed circle, and
+// nothing else moves it. A planet does not feel the other planets or its own
+// moon; a moon goes round the star exactly as its planet does, so the star
+// pulls it, in effect, as it pulls the PLANET. A ship flying free beside a
+// world feels all of those pulls where the ship is. Against the world that
+// difference is a push from nowhere, the same all round it:
+//   - beside a moon, the star's pull there less its pull at the planet (the
+//     home moon is a seventh as far from its planet as the planet is from
+//     the star): 0.0013 units a frame, every frame, turning with the month.
+//     That is as strong as the planet's own disturbance of an orbit round
+//     the moon. Nothing stayed in orbit round a moon through it: a ship left
+//     on the one path the planet does not disturb was 15% of its speed off
+//     it in half a minute;
+//   - beside any world, the pull of the other planets: 0.0003 or so near the
+//     home world, which stretches an orbit round it steadily (about 0.03 of
+//     eccentricity a minute: into the air inside five).
+//
+// So beside a world the ship is carried as the world is: it is pushed as
+// the world's own circles push the world, less what the other bodies would
+// pull the world with (carryOf). What is left of the others is how their
+// pull differs between the ship and the world: the true tide. (Found making
+// the autopilot keep an orbit round the home moon, 2026-12-07. The warp
+// already flew a ship beside a world much like this: main.cpp, warpFrame.)
+//
+// "Beside": within CARRY_NEAR times the distance at which the world's parent
+// takes a ship away from it (reachOf), fading out to CARRY_FAR times that. A
+// moon inside its planet's reach comes first. A ship is only ever beside ONE
+// world's worth: where two reaches overlap they share it (carryShares).
+const float CARRY_NEAR = 1.0f, CARRY_FAR = 2.0f;
+const int   CARRY_MAX = 16;   // bodies looked at (a system has ten or so)
+// The pull of a body of this weight at `c`, on something at `p`.
+Vec2 pullOf(float gm, Vec2 c, Vec2 p) {
+    float dx = c.x - p.x, dy = c.y - p.y;
+    float distSq = dx * dx + dy * dy;
+    if (distSq < 1.0f) distSq = 1.0f;
+    float d = sqrtf(distSq), f = gm / distSq;
+    return Vec2(dx / d * f, dy / d * f);
+}
+// How far out from a world its parent takes a ship away from it (0: the
+// star, which nothing carries).
+float reachOf(const std::vector<Planet>& planets, int n, int b) {
+    const Planet& w = planets[b];
+    if (w.orbitParent < 0 || w.orbitParent >= n) return 0.0f;
+    return w.orbitRadius * cbrtf(w.gravity / (3.0f * std::max(1.0f, planets[w.orbitParent].gravity)));
+}
+// How much a ship `d` from a world's center is carried with it (0..1).
+float carried(float d, float reach) {
+    if (reach <= 0.0f) return 0.0f;
+    float t = (d - reach * CARRY_NEAR) / (reach * (CARRY_FAR - CARRY_NEAR));
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+// What carries world `b`, less what the others would pull it with: the push
+// a ship right beside it gets on top of everybody's pull on the ship.
+// `center(i)`: where body i is. (A world pinned on its orbit, by the debug
+// panel's time of day, is not being swung round by its parent.)
+template <class CenterOf>
+Vec2 carryOf(const std::vector<Planet>& planets, int n, const CenterOf& center, int b) {
+    Vec2 a(0, 0);
+    for (int k = b, guard = 0; guard < 4; guard++) {
+        int parent = planets[k].orbitParent;
+        if (parent < 0 || parent >= n) break;
+        if (!planets[k].orbitPinned) a += pullOf(planets[parent].gravity, center(parent), center(k));
+        k = parent;
+    }
+    for (int o = 0; o < n; o++)
+        if (o != b) a -= pullOf(planets[o].gravity, center(o), center(b));
+    return a;
+}
+bool isMoon(const std::vector<Planet>& planets, int n, int b) {
+    int parent = planets[b].orbitParent;
+    return parent >= 0 && parent < n && planets[parent].orbitParent >= 0 && planets[parent].orbitParent < n;
+}
+// How much of the ship each world carries: `w[b]`, from how far it is from
+// each (`d`), how far each one's carrying reaches (`reach`, 0 = not at all)
+// and which are moons. Never more than 1 between them all.
+//
+// Planets can stand closer together than their reaches (seed 7: the home
+// world and the next one out pass 283,000 apart, with reaches of 182,000 and
+// 177,000, and the fade runs to twice that). A ship in low orbit round one
+// is then inside the fading edge of the other as well. Carried by both, it
+// was pushed with the second one's whole "less what the others pull it
+// with": the home world's own pull out there, 0.0013 a frame, half of it
+// landing on a ship that was nowhere near that world. An orbit round the
+// home world was 8% out of shape two minutes after the autopilot let go of
+// it. So the worlds in reach split the ship between them by how deep in each
+// one's reach it is, steeply (the sixth power): beside one world, the
+// other's share is a thousandth; halfway between two, half each.
+void carryShares(int n, const float* d, const float* reach, const bool* moon, float* w) {
+    float left = 1.0f;
+    float depth[CARRY_MAX];
+    for (int b = 0; b < n; b++) w[b] = 0.0f;
+    for (int pass = 0; pass < 2 && left > 0.0f; pass++) {
+        float sum = 0.0f;
+        for (int b = 0; b < n; b++) {
+            depth[b] = 0.0f;
+            if (moon[b] != (pass == 0)) continue;
+            float c = carried(d[b], reach[b]);
+            if (c <= 0.0f) continue;
+            float x = std::min(100.0f, reach[b] / std::max(1.0f, d[b]));
+            x *= x;
+            depth[b] = x * x * x;
+            w[b] = c;
+            sum += depth[b];
+        }
+        if (sum <= 0.0f) continue;
+        float took = 0.0f;
+        for (int b = 0; b < n; b++) {
+            if (depth[b] <= 0.0f) continue;
+            float share = w[b] * depth[b] / sum;
+            took += share;
+            w[b] = share * left;
+        }
+        left *= 1.0f - took;
+    }
+}
+}
+
 Vec2 Lander::gravityAt(const std::vector<Planet>& planets, Vec2 p) const {
     Vec2 g(0, 0);
     for (const Planet& pl : planets) g += gravityAt(pl, p);
+    // Beside a world: carried as it is (see above).
+    const int n = std::min((int)planets.size(), CARRY_MAX);
+    float d[CARRY_MAX], reach[CARRY_MAX], w[CARRY_MAX];
+    bool moon[CARRY_MAX];
+    bool any = false;
+    for (int b = 0; b < n; b++) {
+        d[b] = (p - planets[b].center).length();
+        reach[b] = reachOf(planets, n, b);
+        moon[b] = isMoon(planets, n, b);
+        if (reach[b] > 0.0f && d[b] < reach[b] * CARRY_FAR) any = true;
+    }
+    if (!any) return g;
+    carryShares(n, d, reach, moon, w);
+    auto center = [&](int i) { return planets[i].center; };
+    for (int b = 0; b < n; b++)
+        if (w[b] > 0.0f) g += carryOf(planets, n, center, b) * w[b];
     return g;
 }
 
@@ -474,8 +609,19 @@ void Lander::predictTrajectory(const std::vector<Planet>& planets, int frameIdx,
     if (n > MAXB) n = MAXB;
     Vec2 c[MAXB], bv[MAXB], dir[MAXB];
     float rotC[MAXB], rotS[MAXB], minD[MAXB];
+    // (The ship is carried with a world it is beside: see gravityAt. How far
+    // each world's carrying reaches, whether it is a moon, and, for the
+    // worlds the ship is near, what carries them: worked out afresh at every
+    // recorded point, which is often enough for a thing that changes slowly.)
+    float reach[MAXB], nearReach[MAXB], dNow[MAXB], share[MAXB];
+    bool moon[MAXB], near[MAXB];
+    Vec2 carry[MAXB];
+    static_assert(MAXB <= CARRY_MAX, "carryShares looks at CARRY_MAX bodies");
     for (int i = 0; i < n; i++) {
         const Planet& pl = planets[i];
+        reach[i] = reachOf(planets, n, i);
+        moon[i] = isMoon(planets, n, i);
+        near[i] = false;
         c[i] = pl.center;
         bv[i] = pl.orbitVel;
         dir[i] = Vec2(cosd(pl.orbitAngle), sind(pl.orbitAngle));
@@ -501,7 +647,14 @@ void Lander::predictTrajectory(const std::vector<Planet>& planets, int frameIdx,
         return useFrame ? world - c[frameIdx] + frame0 : world;
     };
 
+    auto centerNow = [&](int i) { return c[i]; };
     for (int i = 0; i < steps; i++) {
+        bool anyNear = false;
+        for (int b = 0; b < n; b++) {
+            near[b] = reach[b] > 0.0f && dist(sp.x, sp.y, c[b].x, c[b].y) < reach[b] * CARRY_FAR * 1.25f;
+            nearReach[b] = near[b] ? reach[b] : 0.0f;
+            if (near[b]) { carry[b] = carryOf(planets, n, centerNow, b); anyNear = true; }
+        }
         for (int s = 0; s < subStride; s++) {
             // Advance the bodies one step along their orbits.
             for (int b = 0; b < n; b++) {
@@ -524,6 +677,7 @@ void Lander::predictTrajectory(const std::vector<Planet>& planets, int frameIdx,
                 float distSq = dx * dx + dy * dy;
                 if (distSq < 1.0f) distSq = 1.0f;
                 float d = sqrtf(distSq);
+                dNow[b] = d;
                 float f = pl.gravity / distSq;
                 g.x += dx / d * f;
                 g.y += dy / d * f;
@@ -535,6 +689,11 @@ void Lander::predictTrajectory(const std::vector<Planet>& planets, int frameIdx,
                     float dens = (alt <= 0 ? 1.0f : 1.0f - alt / thick) * pl.look.dragScale;
                     if (dens > airDensity) { airDensity = dens; airVel = bv[b]; }
                 }
+            }
+            if (anyNear) {
+                carryShares(n, dNow, nearReach, moon, share);
+                for (int b = 0; b < n; b++)
+                    if (share[b] > 0.0f) g += carry[b] * share[b];
             }
             sv += g * dt;
             if (airDensity > 0) {

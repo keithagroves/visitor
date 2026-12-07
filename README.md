@@ -48,6 +48,7 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | Hold F | Make fuel from the carbon you carry (or hold the FUEL gauge) |
 | M | System map |
 | T | Warp, in open space: the ship runs ahead along the way it is going (x4, then x16), and comes out of it at the speed it went in |
+| P | Autopilot: takes the ship into a low orbit round the world it is near, and holds it there. It also comes on by itself as you come up on a world; steer to take the ship back |
 | J | Jump to the next star, once you have built a star drive |
 | Mouse wheel or + / − | Zoom |
 | R | Call for a rescue after a crash, or when out of fuel |
@@ -60,10 +61,10 @@ trading posts, buy upgrades, and fly on to chart the next planet.
 | W | Jump |
 | Space | Jetpack |
 | Hold mouse button | Fire your tool at the cursor |
-| 1 / 2 / 3 | Take the collector, the drill beam or the blade in hand (Q cycles them; so does a click on the item bar) |
-| 4 | Throw a flare, once you have some |
-| 5 | Scan for ore, once you have a scanner |
-| 6 | Take a module in hand, once a trader has made you one: the pointer shows where it would go, a click builds it |
+| 1 / 2 | Take the beam or the blade in hand (Q swaps them; so does a click on the item bar). The beam takes what you hold it on (plants, rocks, crystals, ore) and digs where you hold it on bare ground |
+| 3 | Throw a flare, once you have some |
+| 4 | Scan for ore, once you have a scanner |
+| 5 | Take a module in hand, once a trader has made you one: the pointer shows where it would go, a click builds it |
 | F | Breathe carbon into the suit (or click the SUIT bar) |
 | E | Trade, when standing at a trader's stall; open a chest, down in a cave (so does a right click); open the store, inside a module of yours |
 | W / S | On the ladder between two stacked modules: climb up, climb down |

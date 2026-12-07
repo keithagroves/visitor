@@ -171,7 +171,7 @@ export class Rig {
     async dump() {
         return this.page.evaluate(() => { Module._debugDump(); return window.GAME_DUMP; });
     }
-    // (The tool in hand is in dump(): `tool`, 0 laser / 1 cutter / 2 sword.)
+    // (The tool in hand is in dump(): `tool`, 0 the beam / 1 the blade; `beamPress` 1 collecting / 2 digging.)
     hud() {
         return this.page.evaluate(() => ({
             world: document.getElementById('hud-world').textContent,

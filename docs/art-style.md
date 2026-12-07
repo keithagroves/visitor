@@ -144,8 +144,8 @@ computed sky.**
      out. Plants on that strip keep their ground; only what stood inside the
      hole's own footprint is uprooted.
    - **Cutting burns.** Rock beside a cut keeps a dark scorched rim (hidden,
-     like the walls it is on, when seen from the surface). Where the drill beam
-     has just been, the rim glows — orange through it, a thin yellow line on
+     like the walls it is on, when seen from the surface). Where the beam
+     has just dug, the rim glows — orange through it, a thin yellow line on
      the cut face — and cools in under two seconds; the glow is emitted
      light, so it shows at night and tints the hole. Each bite throws a few
      embers that fall and, now and then, a small puff of thin smoke. Keep it
@@ -189,7 +189,7 @@ computed sky.**
      (thrown the way the blade points — further ahead, less far behind —
      and swelling only slightly on a cut: a big jump reads as flicker), the
      glowing crystals and glowcaps, rock still hot
-     from the drill beam, the collector where it lands, and big warm red ones round
+     from digging, the beam where it lands, and big warm red ones round
      flares. Each pool is brightest at its light and falls off smoothly all
      the way out; no hard rims. From the surface, caves look as above.
    - **Buried ore is a lump in the rock with the ore set in it.** The lump
@@ -202,11 +202,11 @@ computed sky.**
      many pieces as it yields. One four-point glint twinkles on a piece at a
      time; crystal has one smooth halo, gold a fainter one. The ore keeps
      its own colors at any hour, so a find reads even at night.
-   - **Mining takes ore apart; the drill beam burns it.** Under the mining
-     collector only the piece being worked whitens and shudders, then comes
+   - **Mining takes ore apart; ore the beam cannot take, it burns.** Mined,
+     only the piece being worked whitens and shudders, then comes
      loose and flies to the player as faceted chips of its own color; the
-     beam's glow stays small so the pieces are what you watch. Under the
-     drill beam the whole clump heats instead: the ore goes orange, then red in
+     beam's glow stays small so the pieces are what you watch. Burnt,
+     the whole clump heats instead: the ore goes orange, then red in
      a lump of dull red rock, then yellow-hot just before it bursts into
      embers and cinders, with one smooth red halo that grows with the heat.
      It cools back through the same colors when left alone.
@@ -270,7 +270,7 @@ computed sky.**
      swimmer is, so the water's tint falls on both alike.
    - **Spray, bubbles and rings are flat and pale.** Drops thrown up where
      something goes in or exhaust hits the water; bubbles from a helmet, a
-     jetpack or the drill beam under water (which boils the cut instead of
+     jetpack or the beam digging under water (which boils the cut instead of
      burning it: no embers, no smoke down there); rings spreading on the
      surface, outlines only, flatter than the ground ellipse (40% of their
      width) because water is seen at a lower angle across it.

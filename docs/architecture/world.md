@@ -223,10 +223,10 @@ flowchart TD
   shards, laid out by `layout`), and the mining laser takes them one at a
   time (`taken`, from `Ore::hp`, which never recovers); with the last it
   digs the clump's pocket, `POCKET` wider than it was, and a vein's clumps
-  sit just close enough that the pocket shows the next. The cutter held on
-  a clump destroys it instead: `Ore::heat` rises to 1 over `burnSeconds`
+  sit just close enough that the pocket shows the next. The beam held on
+  a clump it cannot take (gold before Collector II, or a full pack) destroys it instead: `Ore::heat` rises to 1 over `burnSeconds`
   (toughness x the `oreBurn` knob) and the clump is taken out the same way
-  with nothing collected; heat cools at 0.45/s once the cutter is off it. When the carve window is
+  with nothing collected; heat cools at 0.45/s once the beam is off it. When the carve window is
   rebuilt (`scanWindow`) the clumps a cave's walls already run past are
   revealed, so caves show some ore from the start. Clumps are drawn like
   the caves' contents: `WALK_DROP` lower, only for a player underground.

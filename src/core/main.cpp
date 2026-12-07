@@ -1370,7 +1370,7 @@ constexpr int LEECH_KILLS = 3;          // every third kill gives a hit back
 constexpr float EDGE_REACH = 1.35f;     // the blade: this many times as long
 constexpr float TREAD_WAKE = 0.42f;     // bats wake at this share of the usual distance...
 constexpr float TREAD_CRAWLERS = 1.8f;  // ...and crawlers take this many times as long to come up
-constexpr float COOL_HEAT = 0.6f;       // the drill beam heats this much as fast...
+constexpr float COOL_HEAT = 0.6f;       // digging heats the beam this much as fast...
 constexpr float COOL_TIME = 0.5f;       // ...and cools in this share of the time
 constexpr float BREATH = 2.0f;          // carbon is this many times the air
 // How rare a stone is (the user, 2026-12-03: "We should add rarity to the
@@ -1386,7 +1386,7 @@ inline const Def& def(int id) {
         {"Long edge", "Your blade is a third longer", 0.91f, 0.96f, 1.00f, RARE},
         {"Soft tread", "Bats sleep on until you are close, and fewer crawlers come", 0.62f, 0.84f, 0.75f, COMMON},
         {"Updraft", "A second jump in mid-air", 0.56f, 0.85f, 1.00f, LEGENDARY},
-        {"Coolant", "The drill beam runs longer and cools twice as fast", 0.50f, 1.00f, 0.88f, RARE},
+        {"Coolant", "The beam digs longer before it overheats, and cools twice as fast", 0.50f, 1.00f, 0.88f, RARE},
         {"Deep breath", "Carbon gives twice the air", 0.61f, 0.89f, 0.48f, COMMON},
     };
     return table[id >= 0 && id < COUNT ? id : 0];
@@ -1440,7 +1440,7 @@ struct App {
     int prevPinIdx = -1;
     float prevSunOverride = -5.0f;
 
-    // Collector (on foot): what it is cutting, where the beam ends, and the
+    // The beam (on foot): what it is taking, where it ends, and the
     // loose bits it throws off. Particles are stored relative to the center of
     // the world you're on, so they ride its orbit with everything else.
     struct Particle {
@@ -1452,16 +1452,24 @@ struct App {
                                     // 7 clod of earth (falls; drawn solid, not glowing)
     };
     std::vector<Particle> particles;
-    // The hand tool has three modes (Q cycles, 1/2/3 pick): the collector,
-    // which cuts plants / rocks / crystals, the drill beam, which eats
-    // rock, and the blade, for what attacks you. All on the mouse button.
-    int toolMode = 0;               // 0 = collector, 1 = drill beam, 2 = blade
-    // (Everyone has a drill beam: the starter one, upgrades[Trade::Cutter]
-    // == 0, overheats after a short burst; the better ones after longer ones —
+    // What is in your hand (Q swaps them, 1 / 2 pick): the beam, which takes
+    // plants / rocks / crystals / ore and digs into the ground (updateLaser),
+    // and the blade, for what attacks you. Both on the mouse button.
+    // (The beam was two tools until 2026-12-06, the collector and the drill
+    // beam: the code's "laser" is its collecting, its "cutter" its digging,
+    // and the traders' Collector and Drill beam upgrades are those two.)
+    int toolMode = 0;               // 0 = the beam, 1 = the blade
+    // (Everyone's beam digs: the starter, upgrades[Trade::Cutter] == 0,
+    // overheats after a short burst; the better ones after longer ones —
     // Trade::cutterBurst / cutterCool.)
     bool prevToolKey = false;
     bool prevBarKey[8] = {false};   // 1, 2, 3 ...: the item bar's slots (barUse)
-    bool laserCutting = false;      // this frame's beam is the cutter (for its color)
+    bool laserCutting = false;      // this frame's beam is digging or burning (for its color)
+    int beamPress = 0;              // this press of the beam: 0 = not down, 1 = it began on something to collect
+                                    // (and so only collects), 2 = it began on bare ground (and digs)
+    int beamOre = -1;               // the clump this press has been taking (not burnt if the pack fills part-way)
+    int restOre = -1;               // the clump it cannot take that the beam is resting on, and for how long this
+    float restFor = 0.0f;           //   press: it starts to burn it after BURN_WAIT
     float cutTimer = 0.0f;          // time banked toward the next bite
     float cutHeat = 0.0f;           // the cutter's heat, 0..1 (1 = overheated)
     bool cutOverheat = false;       // locked until it has cooled right down
@@ -1486,9 +1494,9 @@ struct App {
     int hoverTarget = -1;           // harvestable under the cursor and in range
     int laserProp = -1;             // the same two, for what grows in caves
     int hoverProp = -1;             //   (indices into the dominant planet's caveProps)
-    int laserOre = -1;              // ...and for ore the cutter has uncovered
+    int laserOre = -1;              // ...and for ore that digging has uncovered
     int hoverOre = -1;              //   (indices into the dominant planet's ores)
-    int burnOre = -1;               // the clump the cutter is held on, burning it away
+    int burnOre = -1;               // the clump the beam is held on and cannot take, burning it away
     Vec2 laserEnd;
     float laserDepth = 0.0f;        // near-field depth of whatever the beam ends on
     bool laserHit = false;          // beam ends on something (item or ground), not open sky
@@ -1551,6 +1559,17 @@ struct App {
     float warpRate = 1.0f;          // ...and what it is running at now (it eases up and back)
     float warpBank = 0.0f;          // the fraction of a step owed
     bool prevWarpKey = false;
+    // The approach autopilot (P, and by itself coming up on a world: see
+    // "The approach autopilot").
+    int   autoBody = -1;            // the world it is taking the ship into orbit round (-1 = off)
+    int   autoSense = 1;            // ...which way round (+1 = turning the way the angles run)
+    bool  autoHold = false;         // it has made the orbit (and now keeps it)
+    bool  autoRest = false;         // ...and the orbit is good as it is: nothing to burn
+    bool  autoBurn = false;         // it wants the engine
+    bool  autoKeys = false;         // the steering was already held when it came on: no take-over until it is let go
+    int   autoSpent = -1;           // the world it will not come on for again until the ship has been away from it
+    bool  prevAutoKey = false;
+    float autoTrace[5] = {0, 0, 0, 0, 0};   // (for the dump: the kept orbit where the ship is: place round it, height, velocity out and round; and how far off it the ship is)
     // The scanner (C): clumps of ore near you, shown through the rock for a
     // few seconds. Positions are planet-local, so they ride the orbit.
     struct ScanMark { Vec2 local; int kind; float size; };
@@ -1869,6 +1888,7 @@ static constexpr int KEY_1 = 49;   // on foot: 1, 2, 3 ... the item bar's slots
 static constexpr int KEY_J = 74;   // the galaxy map (and from it, with a star drive, the jump)
 static constexpr int KEY_N = 78;   // name the world you have just charted (docs/universe.md)
 static constexpr int KEY_G = 71;   // on foot: throw a flare
+static constexpr int KEY_P = 80;   // in flight: the autopilot, on and off
 static constexpr float LANDING_MAX_SLOPE = 40.0f; // degrees off the local tangent
 static constexpr int NUM_COWS = 5;
 
@@ -1966,6 +1986,7 @@ static void homeNumbers(std::vector<long long>& v);      // ...what the save kee
 static int readHome(const std::function<double(int)>& at, int i);
 static void publishRooms();
 static void saveGame();     // defined with the progress code
+static void autoReset();    // the autopilot off, nothing remembered (defined with it)
 static void rememberSystem();   // ...and the memory of systems you have been to, with the jump
 static void recallSystem();
 static void loadCharms();       // the chests you have opened and the charms from them (defined with the chests)
@@ -2178,6 +2199,7 @@ static void startRun() {
     app.state = PLAYING;
     app.mapMode = false;
     app.warp = 1;
+    autoReset();
     app.camAlt = 2000.0f;
     app.camBody = -1;               // (the worlds may be another system's now)
     app.particles.clear();
@@ -2602,16 +2624,18 @@ static float surfaceDressing() {
 }
 
 // ============================================================================
-// Collector + harvesting (on foot). Hold the mouse button to fire at the
-// cursor; plants and minerals on the ground strip (Planet::harvest, placed in
-// depth by nearfield.cpp) come apart under the beam and fly to the player.
+// The beam (on foot): collecting and digging. Hold the mouse button to fire
+// at the cursor. Plants and minerals on the ground strip (Planet::harvest,
+// placed in depth by nearfield.cpp) come apart under it and fly to the
+// player; bare ground it digs into (updateLaser has which is which).
 // ============================================================================
-static constexpr float LASER_RANGE = 300.0f;        // world units from the player
-// Drill beam (the tool's second mode).
-static constexpr float CUT_REACH = 120.0f;          // how far the cutter reaches
+static constexpr float LASER_RANGE = 300.0f;        // collecting: world units from the player
+// Digging.
+static constexpr float CUT_REACH = 120.0f;          // how far the digging reaches
 static constexpr float CUT_RADIUS = 20.0f;          // a bite is a circle this big (a tunnel 40 high: the figure needs 36.5)
 static constexpr float CUT_BITE = 3.0f;             // how deep each bite goes into the face
 static constexpr float CUT_INTERVAL = 0.06f;        // seconds between bites while held (~50 units/s)
+static constexpr float BURN_WAIT = 1.2f;            // held this long on ore it cannot take, the beam starts to burn it
 static constexpr float CUT_COOL_DELAY = 0.3f;       // the cutter starts cooling this long after it last cut
                                                     // (and takes Trade::cutterCool to cool from overheated)
 
@@ -3026,10 +3050,10 @@ static constexpr int MAKE_ROOM[3] = {600, 20, 10};
 // different milestones.") So the shop opens with the one thing the objective
 // line is asking for, and each step up the ladder puts the next few things on
 // the shelf:
-//   0  to begin with                       the drill beam
+//   0  to begin with                       Drill beam (the beam's digging)
 //   1  Cutter I built (the caves are open)  seals, pack, jetpack cell; flares
 //   2  Seals I built (the moon is in reach) fuel tank, cargo bay
-//   3  landed on the moon, or its crystal   collector, scanner
+//   3  landed on the moon, or its crystal   Collector (the beam's collecting), scanner
 //   4  Laser II, gold, or another planet    the star drive
 // Whatever you already own some of is always offered.
 static int shopStage() {
@@ -4348,7 +4372,7 @@ static float suitRate(int* hazard) {
 static void useCarbon() {
     if (!app.spacewalking) return;
     if (app.suit > 0.97f) { notice("Your air is full"); return; }
-    if (app.pack[Trade::CARBON] < 5) { notice("Needs 5 carbon (gather plants with the collector)"); return; }
+    if (app.pack[Trade::CARBON] < 5) { notice("Needs 5 carbon (gather plants with the beam)"); return; }
     app.pack[Trade::CARBON] -= 5;
     app.inventoryDirty = true;
     app.suit = std::min(1.0f, app.suit + 0.25f * (wears(Charm::DEEP_BREATH) ? Charm::BREATH : 1.0f));
@@ -4382,7 +4406,7 @@ static void pourFuel(bool held, float dt) {
                 break;
             }
             if (haveItem(Trade::CARBON, true) <= 0) {
-                if (app.pourCarbon == 0) notice("No carbon to make fuel from: gather plants with the collector");
+                if (app.pourCarbon == 0) notice("No carbon to make fuel from: gather plants with the beam");
                 app.pourOver = true;
                 break;
             }
@@ -4465,7 +4489,7 @@ static void updateSuit(float dt) {
 // the natural caves, day or night, bats hang beside the stalactites; come
 // down into their cave and they wake, circle, flare their eyes (the tell) and
 // dive. A bite is a piece of the suit meter — the one bar (decision 5): no
-// health bar. The blade is the hand tool's third mode (Q, or 3): each
+// health bar. The blade is the other hand tool (Q, or 2): each
 // click is a cut across the line to the cursor, any direction. A hit freezes
 // the fight for an instant and pushes you back; cutting DOWN onto one in
 // mid-air bounces you off it (a pogo). Two cuts kill a crawler, one a bat;
@@ -4503,10 +4527,10 @@ static int biteHits(int kind) {
 }
 static constexpr float SERPENT_DEEP = 110.0f;       // water this deep can hide one (a sea or a lake, not a pond)
 static constexpr float SERPENT_BACK = 300.0f;       // seconds before another comes, once one is killed
-// (The names the player reads changed on 2026-11-30 and the code's did not:
-// the collector is the laser here, the drill beam the cutter, the blade the
+// (The names the player reads have changed and the code's have not: the
+// beam's collecting is the laser here, its digging the cutter, the blade the
 // sword.)
-static constexpr int TOOL_SWORD = 2;
+static constexpr int TOOL_SWORD = 1;
 
 // How high the sun stands at a point on a world (-1..1: the dot of "up" there
 // with the way to the sun; < 0 is night).
@@ -4640,7 +4664,7 @@ static void gainXp(int n) {
     }
 }
 
-// The blade (the hand tool's third mode). Drawn, it is carried at a
+// The blade (the other hand tool, beside the beam). Drawn, it is carried at a
 // guard and you turn to face the cursor; a click cuts across the line to
 // the cursor, and the blade stays pointed at it for a while afterwards.
 static bool inNaturalCave();
@@ -5114,7 +5138,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
                 if (spawnCrawler(p, me) && !app.crawlersMet) {
                     app.crawlersMet = true;
                     showEvent("Something is coming up out of the ground",
-                              "Night crawlers hunt after dark. Q (or 3) draws your blade; click to cut. "
+                              "Night crawlers hunt after dark. Q (or 2) draws your blade; click to cut. "
                               "They won't cross the paving round a trading post.");
                 }
                 app.crawlerSpawnIn = (5.0f + 4.0f * fxRand()) / std::max(0.2f, gDebug.crawlers) *
@@ -5326,7 +5350,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     if (engaged) gEngagedAt = app.worldFrames / 60.0;
     // The sword is not out and something is coming: say how to draw it.
     if (engaged && app.spacewalking && app.toolMode != TOOL_SWORD && app.equipHintIn <= 0.0f) {
-        notice("Something is coming for you: Q (or 3) draws the blade");
+        notice("Something is coming for you: Q (or 2) draws the blade");
         app.equipHintIn = 25.0f;
     }
 }
@@ -5539,7 +5563,7 @@ static Loot chestLoot(int planet, int idx) {
     // Otherwise what the locals would pay for, more of it the deeper the
     // chest stood (and more again where a charm would have been, had you not
     // every one it could hold: the more, the rarer), with something to go
-    // with it. No gold: that is the collector's to earn (docs/gameplay.md,
+    // with it. No gold: that is Collector II's to earn (docs/gameplay.md,
     // the ladder).
     float deep = std::clamp((c.depth - 150.0f) / 1500.0f, 0.0f, 1.0f);
     loot.credits = 5 * (int)lroundf((60.0f + 260.0f * deep + 50.0f * chest01(c.seed + 1u) + 45.0f * (float)(tier + 1)) / 5.0f);
@@ -6013,8 +6037,12 @@ static void drawScan() {
 // aim for where a world is, not for where it will be.
 // ============================================================================
 static constexpr float WARP_SHORT = 9.0f;      // seconds of its closing speed a warp stops short of a world
+static float autoWarpStop(int idx, float r, float closing, float speed2);   // (with the autopilot)
 static bool warpAllowed() {
     if (app.state != PLAYING || !app.lander.active || app.spacewalking || app.jumpTime >= 0.0f) return false;
+    // (Not while the autopilot is bringing the ship in, or burning to keep
+    // its orbit: a warp is a coast. Once it rests in orbit, warp as you like.)
+    if (app.autoBody >= 0 && (!app.autoHold || app.autoBurn)) return false;
     // Out of the air and well above the ground of every world, and clear of
     // the star: and, closing on one, some seconds short of that (WARP_SHORT),
     // so a ship that warps straight at a world is handed back with room to
@@ -6028,6 +6056,11 @@ static bool warpAllowed() {
         float d = to.length();
         float closing = d > 1.0f ? (app.lander.vel - p.orbitVel).dot(to) / d : 0.0f;
         if (d < clear + std::max(0.0f, closing) * WARP_SHORT * 60.0f) return false;
+        // ...and never nearer than the engine could still brake from (a fast
+        // ship needs more than those seconds): where the autopilot comes on.
+        if (!p.isSun && closing > 0.0f &&
+            d < clear + autoWarpStop((int)(&p - &app.planets[0]), d, closing, (app.lander.vel - p.orbitVel).lengthSq()))
+            return false;
     }
     return true;
 }
@@ -6703,7 +6736,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void worldMapLook(float angle) {
 // ============================================================================
 static constexpr int FIRST_CARBON = 10;     // the carbon the first job asks for (one good plant, or a few small ones and some grass)
 static constexpr int FIRST_FERRITE = 5;     // ...and the ferrite Drill beam I takes (trade.cpp)
-static constexpr float DIG_STEP_BITES = 12.0f;   // ...and how much digging with it ends its step (the cutter's bites)
+static constexpr float DIG_STEP_BITES = 12.0f;   // ...and how much digging with it ends its step (the beam's bites)
 // What the step wants found, for the waypoint (see "Waypoints" below): an
 // item id (the nearest of it), WAY_SHIP, WAY_POST, or -1 for nothing to point
 // at. Set by objective() with the text.
@@ -6769,7 +6802,7 @@ static std::string objective() {
         if (have < FIRST_CARBON) {
             if (!app.spacewalking) return to(-1, pad ? "Press Out to step out of the ship" : "Press E to step out of the ship");
             if (app.toolMode != 0)
-                return to(Trade::CARBON, pad ? "Tap the collector on the bar at the bottom" : "Press 1 to take the collector", "gather");
+                return to(Trade::CARBON, pad ? "Tap the beam on the bar at the bottom" : "Press 1 to take the beam", "gather");
             std::string count = " (" + std::to_string(have) + " of " + std::to_string(FIRST_CARBON) + " carbon)";
             return to(Trade::CARBON, (pad ? "Aim the right stick at a plant and push it over to gather it"
                                           : "Hold the mouse button on a plant to gather it") + count, "gather");
@@ -6783,18 +6816,18 @@ static std::string objective() {
     if (app.upgrades[Trade::Cutter] < 1) {
         int have = haveItem(Trade::FERRITE, true);
         if (have < FIRST_FERRITE)
-            return to(Trade::FERRITE, "Take ferrite from rocks with the collector, for Drill beam I (" + std::to_string(have) +
+            return to(Trade::FERRITE, "Take ferrite from rocks with the beam, for Drill beam I (" + std::to_string(have) +
                                           " of " + std::to_string(FIRST_FERRITE) + ")");
-        return to(WAY_POST, "Build Drill beam I at a trader: it runs longer before it overheats");
+        return to(WAY_POST, "Build Drill beam I at a trader: the beam digs longer before it overheats");
     }
     // Drill beam I built: how to dig with it (the user, 2026-12-05: "once we
     // buy the drill beam 1 it should show us a little tutorial on how to use
     // it"), then the caves, with the way to calcite in one shown ("That's a
     // cool way to introduce caves to the user").
     if (!(app.flags & App::F_DUG) && !((app.everHeld >> Trade::CALCITE) & 1u)) {
-        if (!app.spacewalking) return to(-1, pad ? "Press Out to step out, then dig with the drill beam" : "Press E to step out, then dig with the drill beam");
-        if (app.toolMode != 1)
-            return to(-1, pad ? "Tap the drill beam on the bar at the bottom" : "Press 2 to take the drill beam", "drill");
+        if (!app.spacewalking) return to(-1, pad ? "Press Out to step out, then dig with the beam" : "Press E to step out, then dig with the beam");
+        if (app.toolMode != 0)
+            return to(-1, pad ? "Tap the beam on the bar at the bottom" : "Press 1 to take the beam", "drill");
         return to(-1, pad ? "Push the right stick at the ground to dig into it. Let it cool when it steams"
                           : "Hold the mouse button on the ground to dig into it. Let it cool when it steams", "drill");
     }
@@ -6802,12 +6835,12 @@ static std::string objective() {
         // Into the cave: it is dark, and the blade is the light (the user,
         // 2026-12-05: "It tells you that it's dark in there. Pull out your
         // blade to light the way and defend against enemies."). Then, at
-        // the calcite with the blade still out, the collector is what takes it.
+        // the calcite with the blade still out, the beam is what takes it.
         if (inNaturalCave()) {
             if (!(app.flags & App::F_BLADED)) {
                 gObjBlade = true;
                 return to(Trade::CALCITE, pad ? "It's dark in here. Tap the blade on the bar: it lights the way and fends off enemies"
-                                              : "It's dark in here. Press 3 to pull out your blade: it lights the way and fends off enemies",
+                                              : "It's dark in here. Press 2 to pull out your blade: it lights the way and fends off enemies",
                           "blade");
             }
             bool near = false;
@@ -6817,15 +6850,15 @@ static std::string objective() {
             }
             bool calm = app.worldFrames / 60.0 - gEngagedAt > 4.0;   // (nothing has come for you for a while)
             if (app.toolMode != 0 && near && calm)
-                return to(Trade::CALCITE, pad ? "Tap the collector on the bar, and aim it at the calcite"
-                                              : "Press 1 for the collector, and hold the mouse button on the calcite", "gather");
+                return to(Trade::CALCITE, pad ? "Tap the beam on the bar, and aim it at the calcite"
+                                              : "Press 1 for the beam, and hold the mouse button on the calcite", "gather");
         }
         return to(Trade::CALCITE, "Bring back calcite from a cave: the white rock that hangs and stands in them");
     }
     if (app.upgrades[Trade::Seals] < 1) return "Get Seals I at a trader, for worlds without air";
     if (!(app.flags & App::F_MOON)) return "Fly to " + moonName + " and land on it";
     if (!((app.everHeld >> app.sys.moon) & 1u)) return "Mine " + name(app.sys.moon) + " on " + moonName;
-    if (app.upgrades[Trade::Laser] < 1) return "Build Collector II from " + name(app.sys.moon) + ": it takes gold";
+    if (app.upgrades[Trade::Laser] < 1) return "Build Collector II from " + name(app.sys.moon) + ": with it the beam takes gold";
     if (!((app.everHeld >> Trade::GOLD) & 1u)) return "Mine gold, deep underground";
     if (!(app.flags & App::F_PLANET)) return "Land on another planet (a bigger tank helps)";
     if (app.upgrades[Trade::StarDrive] < 1) {
@@ -7788,7 +7821,7 @@ static void drawPlumePass() {
 // darker, until it is all but black — except what a light reaches: the
 // suit's own lamp (a small pool round the player), the blade (a wider,
 // coloured one while it is drawn, flaring on a swing), the glowing things
-// that grow in caves, rock still hot from the cutter, the collector where
+// that grow in caves, rock still hot from digging, the beam where
 // it lands, and flares. A flare is thrown (G, toward the aim), falls,
 // bounces once or twice off the rock and lies there burning red for half a
 // minute. Traders make them from carbon and ferrite (tradeMakeFlares).
@@ -8559,16 +8592,16 @@ static int readHome(const std::function<double(int)>& at, int i) {
 // thing, in the order the bar at the foot of the screen shows them
 // (shell.html: BAR) and the number keys pick them — so a new thing to use is
 // a slot here, not a new key. Two kinds of slot:
-//   HELD   you take it in hand and the fire button works it: the three hand
-//          tools (app.toolMode is the slot);
+//   HELD   you take it in hand and the fire button works it: the beam and
+//          the blade (app.toolMode is the slot);
 //   QUICK  used at once, whatever is in your hand: a flare, the scanner's
 //          pulse. The blade stays out.
 // A quick slot is on the bar once the thing is yours.
 // ============================================================================
 //   BUILD  taken in hand like a tool, and the fire button puts one up where
 //          the pointer shows it (a room). Taking a tool puts it away.
-enum BarSlot { BAR_COLLECTOR = 0, BAR_DRILL, BAR_BLADE, BAR_FLARE, BAR_SCAN, BAR_ROOM, BAR_SLOTS };
-static constexpr int BAR_HELD = 3;          // the first three are held
+enum BarSlot { BAR_BEAM = 0, BAR_BLADE, BAR_FLARE, BAR_SCAN, BAR_ROOM, BAR_SLOTS };
+static constexpr int BAR_HELD = 2;          // the first two are held
 
 static bool barHas(int slot) {
     if (slot == BAR_FLARE) return app.pack[Items::FLARE] > 0 || ((app.everHeld >> Items::FLARE) & 1u);
@@ -8591,16 +8624,17 @@ static void barUse(int slot, bool pressed = false) {
 }
 // What the bar shows, for the page (window.updateBar): "on foot | the slot in
 // hand | then a slot each: on the bar, how many (-1 = not counted), level,
-// meter (0..50), busy". The meter is the drill beam's heat and the scanner's
-// recharge; busy is overheated / recharging.
+// meter (0..50), busy, second level". The beam's level is its Drill beam
+// upgrade and its second its Collector; the meter is the beam's heat and the
+// scanner's recharge; busy is overheated / recharging.
 static std::string barState() {
     std::string t = std::to_string((int)app.spacewalking) + "|" +
                     std::to_string(app.placing ? (int)BAR_ROOM : app.toolMode) + "|";
     for (int k = 0; k < BAR_SLOTS; k++) {
-        int count = -1, level = 0, meter = 0, busy = 0;
-        if (k == BAR_COLLECTOR) level = app.upgrades[Trade::Laser];
-        else if (k == BAR_DRILL) {
+        int count = -1, level = 0, meter = 0, busy = 0, level2 = 0;
+        if (k == BAR_BEAM) {
             level = app.upgrades[Trade::Cutter];
+            level2 = app.upgrades[Trade::Laser];
             meter = (int)lroundf(app.cutHeat * 50.0f);
             busy = app.cutOverheat;
         } else if (k == BAR_FLARE) count = app.pack[Items::FLARE];
@@ -8610,7 +8644,7 @@ static std::string barState() {
             busy = app.scanCooldown > 0.0f;
         }
         t += std::to_string((int)barHas(k)) + "," + std::to_string(count) + "," + std::to_string(level) + "," +
-             std::to_string(meter) + "," + std::to_string(busy) + ";";
+             std::to_string(meter) + "," + std::to_string(busy) + "," + std::to_string(level2) + ";";
     }
     return t;
 }
@@ -8622,7 +8656,7 @@ static void updateFlares(float dt, float timeScale) {
         app.darkHinted = true;
         notice(app.pack[Items::FLARE] <= 0 ? "It is dark down here. Traders make flares"
                : Input::sticksUsed() ? "It is dark down here: Flare, on the bar, throws one"
-                                     : "It is dark down here: 4 throws a flare");
+                                     : "It is dark down here: 3 throws a flare");
     }
     // Out on foot in the full dark of night, the first time: the blade is a
     // light. (Not with it drawn already, nor in a module or down a hole,
@@ -8631,7 +8665,7 @@ static void updateFlares(float dt, float timeScale) {
         app.nightHinted = true;
         if (!app.astronaut.swordOut)
             notice(Input::sticksUsed() ? "It is dark out here. Your blade is a light: Blade, on the bar"
-                                       : "It is dark out here. Your blade is a light: 3 draws it");
+                                       : "It is dark out here. Your blade is a light: 2 draws it");
     }
     for (size_t i = 0; i < app.thrown.size();) {
         App::Flare& f = app.thrown[i];
@@ -9009,7 +9043,7 @@ static void drawDark() {
     }
     // The ship's beam, where it lands.
     if (night > 0.0f && app.lander.beamOn) add(app.lander.beamEnd, 110.0f, 0.7f, 0.45f, 1.0f, 0.88f);
-    // The collector where it lands, and rock the cutter has just heated.
+    // The beam where it lands, and rock its digging has just heated.
     if (app.laserOn) add(app.laserEnd, 60.0f, 0.8f, 1.0f, 0.75f, 0.5f);
     for (const App::Burn& b : app.burns)
         if (b.heat > 0.05f) add(p.center + b.local, 30.0f + 50.0f * b.heat, b.heat, 1.0f, 0.4f, 0.1f);
@@ -9250,9 +9284,12 @@ static void carveRefocused(Planet& p) {
     Deposits::scanWindow(p);
 }
 
-// The drill beam held on a clump of ore: it heats — the beam ends on it,
-// throwing sparks, then embers and smoke as it reddens — and after
-// Deposits::burnSeconds it burns away, pocket and all. Nothing is collected.
+// The beam held on a clump of ore it cannot take (updateLaser): it heats —
+// the beam ends on it, throwing sparks, then embers and smoke as it reddens
+// — and after Deposits::burnSeconds it burns away, pocket and all. Nothing
+// is collected. (The user, 2026-11-19: "we should make it so the minerals
+// turn red and can be destroyed by the cutting laser but it takes longer. So
+// people can destroy gold if they really want to instead of mining it.")
 static void burnOre(Planet& p, int idx, float dt, Vec2 tool) {
     Planet::Ore& o = p.ores[idx];
     app.burnOre = idx;
@@ -9334,8 +9371,8 @@ static void burnOre(Planet& p, int idx, float dt, Vec2 tool) {
     app.burnOre = -1;
 }
 
-// What the collector would work at a point: something growing on the
-// ground strip, something growing in a cave, or ore the cutter has uncovered
+// What the beam would collect at a point: something growing on the
+// ground strip, something growing in a cave, or ore that digging has uncovered
 // (at most one of them: underground that is what you are aiming at, out on
 // the surface a plant comes first; ore is in the wall, behind anything
 // growing there).
@@ -9365,15 +9402,14 @@ static LaserPick laserPick(const Planet& p, const NearField::Frame& f, const Cav
 // pushed past AIM_FIRE it fires. Each frame that becomes a pointer of the
 // game's own — a point on the screen and a button, put where a mouse would
 // be — so the tools read one mouse whichever way they are aimed:
-//   sword   a cut that way as the stick goes over, and another as each ends;
-//   cutter  the beam at its full reach (a direction close to level or plumb
-//           is pulled onto it: a tunnel wants a level beam);
-//   laser   the nearest thing to mine along that line, the line a little
-//           wider the farther out it goes — or, with nothing there, the beam.
+//   blade   a cut that way as the stick goes over, and another as each ends;
+//   beam    the nearest thing to collect along that line, the line a little
+//           wider the farther out it goes — or, with nothing there, the beam
+//           at its full digging reach (a direction close to level or plumb
+//           is pulled onto it: a tunnel wants a level beam).
 static constexpr float AIM_DEAD = 0.14f;           // the stick's dead middle (of its travel)
 static constexpr float AIM_FIRE = 0.58f;           // pushed this far, the tool fires
-static constexpr float AIM_SNAP = 9.0f;            // degrees: the cutter's pull toward level and plumb
-static constexpr float AIM_IDLE = 110.0f;          // the laser's mark with nothing to aim at (world units out)
+static constexpr float AIM_SNAP = 9.0f;            // degrees: the digging's pull toward level and plumb
 
 static void updateAimStick(float time, bool live) {
     Astronaut& a = app.astronaut;
@@ -9404,23 +9440,12 @@ static void updateAimStick(float time, bool live) {
         cursor = mark = origin + dir * SWORD_REACH;
         // Held over: cut again as each cut ends.
         if (fire && app.aimFiring && app.swordT < 0.0f) Input::click();
-    } else if (app.toolMode == 1) {
-        float ang = atan2d(dir.dot(up), dir.dot(right));
-        float square = roundf(ang / 90.0f) * 90.0f;
-        if (fabsf(ang - square) < AIM_SNAP) dir = right * cosd(square) + up * sind(square);
-        Vec2 from = a.pos + up * (CUT_RADIUS - Astronaut::FOOT_R);      // (as updateLaser has it)
-        origin = from - drop;
-        cursor = mark = origin + dir * CUT_REACH;
-        // The mark: the first rock the beam would bite.
-        for (float t = 2.0f; t <= CUT_REACH; t += 2.0f) {
-            if (p.rockAt(from + dir * t) > -0.5f) { mark = origin + dir * t; break; }
-        }
     } else {
-        // Underground the beam leaves the eye and stops at the first rock;
-        // on the surface it runs from where you stand (as updateLaser has it).
-        bool under = app.inHole >= 0.5f;
+        // Something to collect that way comes first. Underground the line to
+        // it leaves the eye and stops at the first rock; on the surface it
+        // runs from where you stand (as updateLaser has it).
+        bool under = app.inHole >= 0.5f, found = false;
         origin = under ? a.pos + up * 16.0f - drop : a.pos;
-        cursor = mark = origin + dir * AIM_IDLE;
         NearField::Frame f = nearFrame(time);
         CaveField::Frame cf = caveFrame(time);
         float wall = -1.0f;
@@ -9433,12 +9458,26 @@ static void updateAimStick(float time, bool live) {
                 cursor = mark = k.ore >= 0 ? Deposits::center(p, p.ores[k.ore])
                               : k.prop >= 0 ? CaveField::center(p, p.caveProps[k.prop])
                                             : NearField::center(p, p.harvest[k.plant]);
+                found = true;
                 break;
             }
             // (A little way into the wall: ore sits in it.)
             if (under && p.rockAt(q + drop) > 0.5f) {
-                if (wall < 0.0f) { wall = t; if (t < AIM_IDLE) mark = q; }
+                if (wall < 0.0f) wall = t;
                 else if (t > wall + 16.0f) break;
+            }
+        }
+        if (!found) {
+            // Nothing: the beam digs that way, at its full reach.
+            float ang = atan2d(dir.dot(up), dir.dot(right));
+            float square = roundf(ang / 90.0f) * 90.0f;
+            if (fabsf(ang - square) < AIM_SNAP) dir = right * cosd(square) + up * sind(square);
+            Vec2 from = a.pos + up * (CUT_RADIUS - Astronaut::FOOT_R);      // (as updateLaser has it)
+            origin = from - drop;
+            cursor = mark = origin + dir * CUT_REACH;
+            // The mark: the first rock the beam would bite.
+            for (float t = 2.0f; t <= CUT_REACH; t += 2.0f) {
+                if (p.rockAt(from + dir * t) > -0.5f) { mark = origin + dir * t; break; }
             }
         }
     }
@@ -9460,11 +9499,28 @@ static void updateAimStick(float time, bool live) {
     app.aimMark = mark;
 }
 
-// Aim, cut, harvest. Runs after the astronaut has moved this frame.
+// Aim, collect, dig. Runs after the astronaut has moved this frame.
+//
+// One tool, the beam, does both jobs (the user, 2026-12-06: "Let's combine
+// the collector and the drill so both functions are done by that"). What the
+// pointer is on says which:
+//   - something to collect (a plant, something growing in a cave, ore
+//     showing in the rock: whatever the brackets are round): it takes it;
+//   - bare ground: it digs, and takes the ore it comes to on the way.
+// A press that starts on something to collect only collects, to the end of
+// the press (App::beamPress): the ground under a plant is not dug out the
+// moment the plant is gone. Digging is what heats the beam; overheated, it
+// still collects.
+// Ore the beam cannot take (gold, before Collector II; anything, into a full
+// pack) is rock to it: it digs up to the clump and, held there, burns it
+// away (burnOre) — so nothing it cannot take can wall you in. Not at once:
+// it rests on the clump for BURN_WAIT first, saying what it is about to do
+// (with one tool, holding the beam on gold is what anyone does first).
 static void updateLaser(float dt, float time) {
     Astronaut& a = app.astronaut;
     Planet& p = dominantPlanet();
     app.laserOn = false;
+    app.laserCutting = false;
     app.laserTarget = -1;
     app.hoverTarget = -1;
     app.laserProp = -1;
@@ -9483,24 +9539,21 @@ static void updateLaser(float dt, float time) {
     }
     // A room in hand: the pointer is showing where it goes (updatePlacing).
     // The sword is out (or still mid-swing): no laser, no target brackets.
-    if (app.placing || app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { app.cutTimer = 0.0f; return; }
+    auto letGo = [&]() { app.cutTimer = 0.0f; app.beamPress = 0; app.beamOre = app.restOre = -1; app.restFor = 0.0f; };
+    if (app.placing || app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { letGo(); return; }
     float mx = Input::getMouseX(), my = Input::getMouseY();
     // (Not while the trade panel is up: the mouse is busy with that.)
-    if (!app.spacewalking || mx < 0.0f || app.mapMode || app.tradePost >= 0) return;
+    if (!app.spacewalking || mx < 0.0f || app.mapMode || app.tradePost >= 0) { letGo(); return; }
 
     NearField::Frame f = nearFrame(time);
     Vec2 cursor = screenToWorld(mx, my);
     float slack = 7.0f / app.view.scale;                 // a few pixels of forgiveness
-    bool cutter = app.toolMode == 1;
-    app.laserCutting = cutter;
-    if (!cutter) {
-        LaserPick k = laserPick(p, f, caveFrame(time), cursor, slack);
-        app.hoverTarget = k.plant;
-        app.hoverProp = k.prop;
-        app.hoverOre = k.ore;
-    }
+    LaserPick k = laserPick(p, f, caveFrame(time), cursor, slack);
+    app.hoverTarget = k.plant;
+    app.hoverProp = k.prop;
+    app.hoverOre = k.ore;
     if (!Input::isMouseDown()) {
-        app.cutTimer = 0.0f;
+        letGo();
         // The aim stick, pushed only a little: the tool comes up and points.
         if (app.aimStick) {
             Vec2 upv = (a.pos - p.center).normalize();
@@ -9512,14 +9565,15 @@ static void updateLaser(float dt, float time) {
         return;
     }
 
-    // Where the cutter's beam leaves the tool, as drawn.
+    // Where the beam leaves the tool when it digs, as drawn.
     auto cutterMouth = [&]() {
         Vec2 u = (a.pos - p.center).normalize();
         return a.pos + u * (CUT_RADIUS - Astronaut::FOOT_R - NearField::WALK_DROP);
     };
     static const float steam[3] = {0.62f, 0.64f, 0.68f};
-    if (cutter && app.cutOverheat) {
-        // Too hot: the tool comes up, hisses, and does nothing.
+    // Too hot to dig: the tool comes up, hisses, and does nothing.
+    auto hiss = [&]() {
+        app.laserOn = false;
         a.aiming = true;
         a.aimWorld = cursor;
         app.cutTimer = 0.0f;
@@ -9532,13 +9586,12 @@ static void updateLaser(float dt, float time) {
         // "Cooling" and its heat bar, say it: the user, 2026-11-30, found a
         // line in mid-screen at every overheat annoying.)
         if (!app.hotExplained && app.hotNoticeIn <= 0.0f) {
-            notice(app.upgrades[Trade::Cutter] < 1 ? "The drill beam is cooling down. Drill beam I from a trader runs longer and cools faster"
-                                                   : "The drill beam is cooling down");
+            notice(app.upgrades[Trade::Cutter] < 1 ? "The beam is too hot to dig: it is cooling down. Drill beam I from a trader digs longer and cools faster"
+                                                   : "The beam is too hot to dig: it is cooling down");
             app.hotNoticeIn = 3.0f;
         }
-        return;
-    }
-    // Each bite (or the same time spent burning ore) heats the cutter; a
+    };
+    // Each bite (or the same time spent burning ore) heats the beam; a
     // full burst overheats it.
     auto heatUp = [&](float bites) {
         int burst = Trade::cutterBurst(app.upgrades[Trade::Cutter]);
@@ -9557,8 +9610,8 @@ static void updateLaser(float dt, float time) {
         app.cutTimer = 0.0f;
         if (!app.hotExplained) {
             notice(app.upgrades[Trade::Cutter] < 1
-                       ? "The drill beam overheated: it cools in a few seconds. Drill beam I from a trader runs longer and cools faster"
-                       : "The drill beam overheated: it cools in a few seconds. Short bursts keep it cool");
+                       ? "The beam overheated from digging: it cools in a few seconds. Drill beam I from a trader digs longer and cools faster"
+                       : "The beam overheated from digging: it cools in a few seconds. Short bursts keep it cool");
             app.hotNoticeIn = 3.0f;
         }
         Vec2 u = (a.pos - p.center).normalize();
@@ -9570,26 +9623,190 @@ static void updateLaser(float dt, float time) {
     app.laserOn = true;
     a.aiming = true;
     static const float sparkCol[3] = {1.0f, 0.78f, 0.50f};
-    // The tool upgrades the traders sell: the laser mines faster, the cutter
-    // bites more often.
+    // The tool upgrades the traders sell: Collector makes it take things
+    // faster, Drill beam makes it bite more often.
     const float mineDt = dt * Trade::laserScale(app.upgrades[Trade::Laser]);
-    // The laser's walls (decisions 6 and 4): it takes nothing into a full
-    // pack, and the stock laser cannot work gold — it glances off.
+    // What it cannot take (decisions 6 and 4): nothing goes into a full
+    // pack, and the stock collector cannot work gold. 0 = it can, 1 = gold
+    // is too hard, 2 = the pack is full; sayWhy says so (`burn`: 1 = the
+    // beam is resting on the clump and about to burn it, 2 = it is burning).
+    auto cannotTake = [&](bool gold) {
+        if (gold && !Trade::laserMinesGold(app.upgrades[Trade::Laser])) return 1;
+        return packRoom() <= 0 ? 2 : 0;
+    };
+    auto sayWhy = [&](int why, int burn) {
+        if (why == 1)
+            notice(burn == 2 ? "Gold is too hard for this beam, so it is burning it away: let go to keep it for Collector II"
+                   : burn == 1 ? "Gold is too hard for this beam: Collector II takes it. Keep the beam on it and it burns away"
+                               : "Gold is too hard for this beam: Collector II takes it");
+        else if (why == 2)
+            notice(burn == 2 ? "The pack is full, so the beam is burning this away: let go to keep it"
+                   : burn == 1 ? "The pack is full: keep the beam on this and it burns away"
+                   : atShip() ? "The pack is full: open it (Tab) and store things in the hold"
+                              : "The pack is full: take it to the ship or sell it");
+    };
     auto canTake = [&](bool gold) {
-        if (gold && !Trade::laserMinesGold(app.upgrades[Trade::Laser])) {
-            notice("Gold is too hard for this collector: Collector II takes it");
-            return false;
-        }
-        if (packRoom() <= 0) {
-            notice(atShip() ? "The pack is full: open it (Tab) and store things in the hold"
-                            : "The pack is full: take it to the ship or sell it");
-            return false;
-        }
-        return true;
+        int why = cannotTake(gold);
+        sayWhy(why, 0);
+        return why == 0;
     };
     const float cutInterval = CUT_INTERVAL / Trade::cutterScale(app.upgrades[Trade::Cutter]);
-    if (cutter) {
-        // ---- Drill beam ---------------------------------------------------
+    // Taking a clump of ore out, a piece at a time: the beam works the next
+    // piece until it comes loose and flies to the player, then moves on to
+    // the one after.
+    auto mineOre = [&](int idx) {
+        Planet::Ore& o = p.ores[idx];
+        app.laserOre = app.beamOre = idx;
+        int had = Deposits::taken(o);
+        app.laserEnd = Deposits::pieceCenter(p, o, had);
+        app.laserDepth = -6.0f;
+        app.laserHit = true;
+        if (canTake(o.kind == Planet::Ore::Gold)) o.hp -= mineDt / Deposits::toughness(o.kind);
+        int got = Deposits::taken(o);
+        float col[3];
+        Deposits::color(p, o.kind, col);
+        const float pale[3] = {0.5f + 0.5f * col[0], 0.5f + 0.5f * col[1], 0.5f + 0.5f * col[2]};
+        int item = resourceItem(p, Deposits::yield(o).resource);
+        for (int k = had; k < got; k++) {
+            addItem(item, 1);
+            Vec2 at = Deposits::pieceCenter(p, o, k);
+            // The piece itself, a few chips of it, and a flash where it was.
+            for (int i = 0; i < 4; i++) {
+                float ang = fxRand() * 360.0f, sp = i == 0 ? 1.0f + fxRand() : 1.5f + fxRand() * 3.0f;
+                spawnParticle(at, Vec2(cosd(ang) * sp, sind(ang) * sp), 0.9f + fxRand() * 0.5f,
+                              i == 0 ? o.size * 0.38f : 1.6f + fxRand() * 1.4f, col, 1);
+            }
+            for (int i = 0; i < 6; i++) {
+                float ang = fxRand() * 360.0f, sp = 2.5f + fxRand() * 4.0f;
+                spawnParticle(at, Vec2(cosd(ang) * sp, sind(ang) * sp), 0.16f + fxRand() * 0.2f,
+                              1.6f + fxRand() * 1.6f, pale, 0);
+            }
+        }
+        if (o.hp <= 0.0f) {
+            // The last piece is out: what is left of the lump crumbles...
+            float g[3];
+            p.groundTone(Deposits::center(p, o), g);
+            const float chip[3] = {g[0] * 0.8f, g[1] * 0.8f, g[2] * 0.8f};
+            float rad = Deposits::radius(o);
+            for (int i = 0; i < 9; i++) {
+                float ang = fxRand() * 360.0f, sp = 0.8f + fxRand() * 2.2f;
+                Vec2 off(cosd(ang) * rad * 0.7f * fxRand(), sind(ang) * rad * 0.7f * fxRand());
+                spawnParticle(Deposits::center(p, o) + off, Vec2(cosd(ang) * sp, sind(ang) * sp),
+                              0.45f + fxRand() * 0.45f, 1.8f + fxRand() * 2.0f, chip, 2);
+            }
+            // ...and its pocket is dug out of the rock, which shows the next
+            // clump of the vein. (That can add to p.ores: `o` is not used past here.)
+            size_t known = p.ores.size();
+            Net::op(4, app.dominantIdx, (double)o.id);
+            uploadCarveRegion(Deposits::extract(p, app.laserOre));
+            oreFound(p, known);
+            app.laserOre = -1;
+        }
+    };
+    // Nothing to work: the beam goes where you point, up to its range.
+    auto idleBeam = [&]() {
+        if (app.inHole >= 0.5f) {
+            // Underground it stops at the first rock on the way there — the
+            // wall of the tunnel or cave you are in. (As for digging: what
+            // the cursor points at is WALK_DROP above where it is drawn.)
+            Vec2 upv = (a.pos - p.center).normalize();
+            Vec2 drop = upv * NearField::WALK_DROP;
+            Vec2 eye = a.pos + upv * 16.0f;
+            Vec2 d = (cursor + drop) - eye;
+            float len = d.length();
+            float reach = len < LASER_RANGE ? len : LASER_RANGE;
+            app.laserEnd = (len > 1e-3f ? eye + d * (reach / len) : eye) - drop;
+            app.laserHit = false;
+            app.laserDepth = 0.0f;
+            for (float t = 6.0f; t <= reach; t += 3.0f) {
+                Vec2 q = eye + d * (t / len);
+                if (p.rockAt(q) > 0.5f) {
+                    app.laserEnd = q - drop;
+                    app.laserHit = true;
+                    break;
+                }
+            }
+        } else {
+            // On the surface, below the terrain line it is hitting the ground
+            // (in front of or behind the walking line — that's what the depth
+            // is for).
+            Vec2 d = cursor - a.pos;
+            float len = d.length();
+            if (len > LASER_RANGE) d = d * (LASER_RANGE / len);
+            app.laserEnd = a.pos + d;
+            float ang = atan2d(app.laserEnd.y - p.center.y, app.laserEnd.x - p.center.x);
+            float drop = p.surfaceRadius(ang) - dist(app.laserEnd.x, app.laserEnd.y, p.center.x, p.center.y);
+            app.laserHit = drop > 0.0f;
+            float depth = NearField::depthAtDrop(drop);
+            app.laserDepth = !app.laserHit ? 0.0f : (depth < -20.0f ? -20.0f : (depth > 80.0f ? 80.0f : depth));
+        }
+    };
+
+    // Ore under the pointer that the beam cannot take is rock to it.
+    int oreWhy = k.ore >= 0 ? cannotTake(p.ores[k.ore].kind == Planet::Ore::Gold) : 0;
+    int oreAt = oreWhy ? -1 : k.ore;
+    bool collects = oreAt >= 0 || k.prop >= 0 || k.plant >= 0;
+    if (app.beamPress == 0) app.beamPress = collects ? 1 : 2;
+    bool digging = false;
+    if (oreAt >= 0) {
+        mineOre(oreAt);
+    } else if (app.hoverProp >= 0) {
+        // Mining something in a cave.
+        Planet::CaveProp& q = p.caveProps[app.hoverProp];
+        app.laserProp = app.hoverProp;
+        app.laserEnd = CaveField::center(p, q);
+        app.laserDepth = q.front ? 10.0f : -6.0f;
+        app.laserHit = true;
+        if (canTake(q.kind == Planet::CaveProp::GoldVein)) q.hp -= mineDt / CaveField::toughness(q.kind);
+        if (q.hp <= 0.0f) {
+            NearField::Yield y = CaveField::yield(q);
+            addItem(resourceItem(p, y.resource), y.amount);
+            float col[3];
+            CaveField::color(p, q.kind, col);
+            int bits = 5 + y.amount * 2;
+            for (int i = 0; i < bits; i++) {
+                float ang = fxRand() * 360.0f, sp = 1.5f + fxRand() * 3.5f;
+                Vec2 off(cosd(ang) * CaveField::radius(q) * 0.6f * fxRand(),
+                         sind(ang) * CaveField::radius(q) * 0.6f * fxRand());
+                spawnParticle(app.laserEnd + off, Vec2(cosd(ang) * sp, sind(ang) * sp),
+                              0.9f + fxRand() * 0.5f, 2.2f + fxRand() * 1.8f, col, 1);
+            }
+            CaveField::mine(q);
+            Net::op(3, app.dominantIdx, app.laserProp);
+            app.laserProp = -1;
+        }
+    } else if (app.hoverTarget >= 0) {
+        // Cutting something.
+        Planet::Harvestable& h = p.harvest[app.hoverTarget];
+        app.laserTarget = app.hoverTarget;
+        app.laserEnd = NearField::center(p, h);
+        app.laserDepth = h.depth;
+        app.laserHit = true;
+        if (canTake(false)) h.hp -= mineDt / NearField::toughness(p, h);
+        if (h.hp <= 0.0f) {
+            NearField::Yield y = NearField::yield(p, h);
+            addItem(resourceItem(p, y.resource), y.amount);
+            const float* col = NearField::color(p, h.kind);
+            int bits = 5 + y.amount * 2;
+            for (int i = 0; i < bits; i++) {
+                float ang = fxRand() * 360.0f, sp = 1.5f + fxRand() * 3.5f;
+                Vec2 off(cosd(ang) * NearField::radius(p, h) * 0.6f * fxRand(),
+                         sind(ang) * NearField::radius(p, h) * 0.6f * fxRand());
+                spawnParticle(app.laserEnd + off, Vec2(cosd(ang) * sp, sind(ang) * sp),
+                              0.9f + fxRand() * 0.5f, 2.2f + fxRand() * 1.8f, col, 1);
+            }
+            NearField::harvest(p, h);
+            Net::op(2, app.dominantIdx, app.laserTarget);
+            app.laserTarget = -1;
+        }
+    } else if (app.beamPress == 1) {
+        idleBeam();
+    } else if (app.cutOverheat) {
+        if (oreWhy) sayWhy(oreWhy, 0);
+        hiss();
+        return;
+    } else {
+        // ---- Digging ------------------------------------------------------
         // Things on the walking line are drawn WALK_DROP below where they
         // physically are (see the body shader), so what the cursor points at
         // is that far above it in the physical world: aim there. The beam runs
@@ -9600,6 +9817,8 @@ static void updateLaser(float dt, float time) {
         // profile: hold it and the hole deepens steadily under the beam. A
         // level beam leaves a tunnel whose floor is the floor you are standing
         // on, tall enough to walk in.
+        digging = true;
+        app.laserCutting = true;
         Vec2 up = (a.pos - p.center).normalize();
         Vec2 drop = up * NearField::WALK_DROP;
         Vec2 origin = a.pos + up * (CUT_RADIUS - Astronaut::FOOT_R);
@@ -9627,23 +9846,47 @@ static void updateLaser(float dt, float time) {
             // for the same reason (and it would be rude).
             bool paved = Outposts::blocksDig(p, hit, CUT_RADIUS);
             bool nearShip = dist(hit.x, hit.y, app.lander.pos.x, app.lander.pos.y) < 90.0f || paved;
-            // (Say why, now and then, while the cutter is held on it.)
-            if (paved && app.pavedNoticeIn <= 0.0f) {
-                notice("The ground round a trading post is paved: the drill beam won't go through it");
+            // (Say why, now and then, while the beam is held on it — held,
+            // not clicked: the beam is what is in your hand at a stall.)
+            if (paved && app.cutTimer > 0.4f && app.pavedNoticeIn <= 0.0f) {
+                notice("The ground round a trading post is paved: the beam won't dig through it");
                 app.pavedNoticeIn = 4.0f;
             }
             Vec2 c = hit - dir * (CUT_RADIUS - CUT_BITE);
-            // Ore stops the cutter: a bite that would cut into a clump is
-            // refused, and leaves it showing in the wall for the mining
-            // laser. Keep the cutter on it and it heats instead — red, then
-            // orange — until it burns away, taking far longer than rock does.
+            // Ore stops the digging: a bite that would cut into a clump is
+            // refused, and leaves it showing in the wall. The beam takes it
+            // out instead, a piece at a time, then digs on. A clump it
+            // cannot take it heats — red, then orange — until it burns away,
+            // taking far longer than rock does.
             size_t known = p.ores.size();
             int ore = nearShip ? -1 : Deposits::blocking(p, c, CUT_RADIUS);
             oreFound(p, known);
             if (ore >= 0) {
                 app.cutTimer = 0.0f;
-                burnOre(p, ore, dt, a.pos);
-                heatUp(dt / cutInterval);
+                int why = cannotTake(p.ores[ore].kind == Planet::Ore::Gold);
+                if (!why) {
+                    app.laserCutting = false;
+                    mineOre(ore);
+                } else if (ore == app.beamOre) {
+                    // (The clump this press was taking, and now the pack is
+                    // full: it is left as it is. A new press burns it.)
+                    app.laserCutting = false;
+                    oreWhy = why;
+                } else {
+                    // One it cannot take: the beam rests on it a moment,
+                    // saying so, and then starts to burn it.
+                    if (ore != app.restOre) { app.restOre = ore; app.restFor = 0.0f; }
+                    app.restFor += dt;
+                    if (app.restFor < BURN_WAIT) {
+                        app.laserCutting = false;
+                        sayWhy(why, 1);
+                    } else {
+                        burnOre(p, ore, dt, a.pos);
+                        heatUp(dt / cutInterval);
+                        sayWhy(why, 2);
+                    }
+                    oreWhy = 0;
+                }
             }
             app.cutTimer += dt;
             if (ore < 0 && app.cutTimer >= cutInterval && !nearShip) {
@@ -9728,145 +9971,9 @@ static void updateLaser(float dt, float time) {
                 }
             }
         }
-    } else if (app.hoverOre >= 0) {
-        // Mining out a clump of ore the cutter uncovered, a piece at a time:
-        // the beam works the next piece until it comes loose and flies to
-        // the player, then moves on to the one after.
-        Planet::Ore& o = p.ores[app.hoverOre];
-        app.laserOre = app.hoverOre;
-        int had = Deposits::taken(o);
-        app.laserEnd = Deposits::pieceCenter(p, o, had);
-        app.laserDepth = -6.0f;
-        app.laserHit = true;
-        if (canTake(o.kind == Planet::Ore::Gold)) o.hp -= mineDt / Deposits::toughness(o.kind);
-        int got = Deposits::taken(o);
-        float col[3];
-        Deposits::color(p, o.kind, col);
-        const float pale[3] = {0.5f + 0.5f * col[0], 0.5f + 0.5f * col[1], 0.5f + 0.5f * col[2]};
-        int item = resourceItem(p, Deposits::yield(o).resource);
-        for (int k = had; k < got; k++) {
-            addItem(item, 1);
-            Vec2 at = Deposits::pieceCenter(p, o, k);
-            // The piece itself, a few chips of it, and a flash where it was.
-            for (int i = 0; i < 4; i++) {
-                float ang = fxRand() * 360.0f, sp = i == 0 ? 1.0f + fxRand() : 1.5f + fxRand() * 3.0f;
-                spawnParticle(at, Vec2(cosd(ang) * sp, sind(ang) * sp), 0.9f + fxRand() * 0.5f,
-                              i == 0 ? o.size * 0.38f : 1.6f + fxRand() * 1.4f, col, 1);
-            }
-            for (int i = 0; i < 6; i++) {
-                float ang = fxRand() * 360.0f, sp = 2.5f + fxRand() * 4.0f;
-                spawnParticle(at, Vec2(cosd(ang) * sp, sind(ang) * sp), 0.16f + fxRand() * 0.2f,
-                              1.6f + fxRand() * 1.6f, pale, 0);
-            }
-        }
-        if (o.hp <= 0.0f) {
-            // The last piece is out: what is left of the lump crumbles...
-            float g[3];
-            p.groundTone(Deposits::center(p, o), g);
-            const float chip[3] = {g[0] * 0.8f, g[1] * 0.8f, g[2] * 0.8f};
-            float rad = Deposits::radius(o);
-            for (int i = 0; i < 9; i++) {
-                float ang = fxRand() * 360.0f, sp = 0.8f + fxRand() * 2.2f;
-                Vec2 off(cosd(ang) * rad * 0.7f * fxRand(), sind(ang) * rad * 0.7f * fxRand());
-                spawnParticle(Deposits::center(p, o) + off, Vec2(cosd(ang) * sp, sind(ang) * sp),
-                              0.45f + fxRand() * 0.45f, 1.8f + fxRand() * 2.0f, chip, 2);
-            }
-            // ...and its pocket is dug out of the rock, which shows the next
-            // clump of the vein. (That can add to p.ores: `o` is not used past here.)
-            size_t known = p.ores.size();
-            Net::op(4, app.dominantIdx, (double)o.id);
-            uploadCarveRegion(Deposits::extract(p, app.laserOre));
-            oreFound(p, known);
-            app.laserOre = -1;
-        }
-    } else if (app.hoverProp >= 0) {
-        // Mining something in a cave.
-        Planet::CaveProp& q = p.caveProps[app.hoverProp];
-        app.laserProp = app.hoverProp;
-        app.laserEnd = CaveField::center(p, q);
-        app.laserDepth = q.front ? 10.0f : -6.0f;
-        app.laserHit = true;
-        if (canTake(q.kind == Planet::CaveProp::GoldVein)) q.hp -= mineDt / CaveField::toughness(q.kind);
-        if (q.hp <= 0.0f) {
-            NearField::Yield y = CaveField::yield(q);
-            addItem(resourceItem(p, y.resource), y.amount);
-            float col[3];
-            CaveField::color(p, q.kind, col);
-            int bits = 5 + y.amount * 2;
-            for (int i = 0; i < bits; i++) {
-                float ang = fxRand() * 360.0f, sp = 1.5f + fxRand() * 3.5f;
-                Vec2 off(cosd(ang) * CaveField::radius(q) * 0.6f * fxRand(),
-                         sind(ang) * CaveField::radius(q) * 0.6f * fxRand());
-                spawnParticle(app.laserEnd + off, Vec2(cosd(ang) * sp, sind(ang) * sp),
-                              0.9f + fxRand() * 0.5f, 2.2f + fxRand() * 1.8f, col, 1);
-            }
-            CaveField::mine(q);
-            Net::op(3, app.dominantIdx, app.laserProp);
-            app.laserProp = -1;
-        }
-    } else if (app.hoverTarget >= 0) {
-        // Cutting something.
-        Planet::Harvestable& h = p.harvest[app.hoverTarget];
-        app.laserTarget = app.hoverTarget;
-        app.laserEnd = NearField::center(p, h);
-        app.laserDepth = h.depth;
-        app.laserHit = true;
-        if (canTake(false)) h.hp -= mineDt / NearField::toughness(p, h);
-        if (h.hp <= 0.0f) {
-            NearField::Yield y = NearField::yield(p, h);
-            addItem(resourceItem(p, y.resource), y.amount);
-            const float* col = NearField::color(p, h.kind);
-            int bits = 5 + y.amount * 2;
-            for (int i = 0; i < bits; i++) {
-                float ang = fxRand() * 360.0f, sp = 1.5f + fxRand() * 3.5f;
-                Vec2 off(cosd(ang) * NearField::radius(p, h) * 0.6f * fxRand(),
-                         sind(ang) * NearField::radius(p, h) * 0.6f * fxRand());
-                spawnParticle(app.laserEnd + off, Vec2(cosd(ang) * sp, sind(ang) * sp),
-                              0.9f + fxRand() * 0.5f, 2.2f + fxRand() * 1.8f, col, 1);
-            }
-            NearField::harvest(p, h);
-            Net::op(2, app.dominantIdx, app.laserTarget);
-            app.laserTarget = -1;
-        }
-    } else {
-        // Nothing under the cursor: the beam goes where you point, up to its
-        // range.
-        if (app.inHole >= 0.5f) {
-            // Underground it stops at the first rock on the way there — the
-            // wall of the tunnel or cave you are in. (As for the cutter: what
-            // the cursor points at is WALK_DROP above where it is drawn.)
-            Vec2 upv = (a.pos - p.center).normalize();
-            Vec2 drop = upv * NearField::WALK_DROP;
-            Vec2 eye = a.pos + upv * 16.0f;
-            Vec2 d = (cursor + drop) - eye;
-            float len = d.length();
-            float reach = len < LASER_RANGE ? len : LASER_RANGE;
-            app.laserEnd = (len > 1e-3f ? eye + d * (reach / len) : eye) - drop;
-            app.laserHit = false;
-            app.laserDepth = 0.0f;
-            for (float t = 6.0f; t <= reach; t += 3.0f) {
-                Vec2 q = eye + d * (t / len);
-                if (p.rockAt(q) > 0.5f) {
-                    app.laserEnd = q - drop;
-                    app.laserHit = true;
-                    break;
-                }
-            }
-        } else {
-            // On the surface, below the terrain line it is hitting the ground
-            // (in front of or behind the walking line — that's what the depth
-            // is for).
-            Vec2 d = cursor - a.pos;
-            float len = d.length();
-            if (len > LASER_RANGE) d = d * (LASER_RANGE / len);
-            app.laserEnd = a.pos + d;
-            float ang = atan2d(app.laserEnd.y - p.center.y, app.laserEnd.x - p.center.x);
-            float drop = p.surfaceRadius(ang) - dist(app.laserEnd.x, app.laserEnd.y, p.center.x, p.center.y);
-            app.laserHit = drop > 0.0f;
-            float depth = NearField::depthAtDrop(drop);
-            app.laserDepth = !app.laserHit ? 0.0f : (depth < -20.0f ? -20.0f : (depth > 80.0f ? 80.0f : depth));
-        }
     }
+    if (!digging) app.cutTimer = 0.0f;
+    if (oreWhy) sayWhy(oreWhy, 0);
     a.aimWorld = app.laserEnd;
     // Face whatever you're shooting at.
     Vec2 up = (a.pos - p.center).normalize();
@@ -10121,7 +10228,7 @@ static void drawLaserFx(float time) {
                 r.triangleV(a0, col, b0, col, b1, col);
                 r.triangleV(a0, col, b1, col, a1, col);
             };
-            // Collector: hot orange. Drill beam: the ship's teal.
+            // Collecting: hot orange. Digging: the ship's teal.
             const bool cut = app.laserCutting;
             const float g0[3] = {cut ? 0.20f : 1.0f, cut ? 0.85f : 0.36f, cut ? 0.80f : 0.16f};
             const float g1[3] = {cut ? 0.35f : 1.0f, cut ? 0.95f : 0.55f, cut ? 0.88f : 0.25f};
@@ -10710,8 +10817,550 @@ static void init() {
     printf("W/Up - thrust | A/D or Left/Right - rotate | M - system map\n");
 }
 
+// ============================================================================
+// The approach autopilot.
+//
+// (The user, 2026-12-07: "We should probably have some auto pilot type thing
+// when we're approaching a planet because it's too easy to crash into a moon.
+// Maybe it auto sends us into an orbit around the planet or something.")
+//
+// Coming up on a world out of open space, the ship takes itself into a low
+// orbit round it and keeps that orbit until the player steers: any fresh
+// touch of the steering takes the ship back, and P turns it off (or asks for
+// it). It flies with the ship's own engine and turning (Lander::setThrust,
+// targetRotation), so it burns the fuel a player would, and other players
+// see it flown.
+//
+// When (autoWants): closing on a world from above its orbit height, on a path
+// that would come down near it, a braking distance out (autoRange: further
+// the faster the ship is closing). Not on the way up from a world, and not
+// again straight after the player took the ship back: that world is "spent"
+// until the ship has been away from it (autoSpent).
+//
+// How (autoAim): through every place there is one path that just grazes the
+// orbit height and gets there at the orbit's speed: a coast in along the
+// curve the world's own pull bends it to, with any speed over what the
+// engine could still shed in the distance left taken off on the way. The
+// autopilot burns toward that path's velocity whenever the ship's is off it.
+// Far out that is mostly a small push sideways (to miss the ground by the
+// right amount: cheap there, dear close in), near the end it is the braking
+// burn. Stopping dead and then building an orbit's speed sideways would cost
+// two to four times the fuel. (Tried outside the game first, on the home
+// world and its moon: 5 to 12 fuel of the 160 to make orbit round the moon
+// from 12 to 30 units a frame, 16 to 23 round the planet, 35 from 100.)
+//
+// Which way round: the way the ship is already passing the world. But a moon
+// is pulled about by its planet (at the home moon's orbit height, by a tenth
+// of the moon's own pull), and there an orbit that turns the way the moon
+// goes round the planet comes apart inside a minute or two, into the ground
+// or away; one that turns the other way holds. So round a world pulled about
+// like that (AutoOrbit::tidal) it always takes the way that holds.
+//
+// And round such a world a circle is not an orbit that stays put. The moons
+// here are big for how near their planets are (the highest peaks stand at
+// about half the distance at which the planet takes a ship away), and a ship
+// left on a circle just over them wanders between 0.8 and 1.4 of its height
+// within minutes: into the peaks. Bringing it back to the circle each time
+// cost 1 to 4 fuel a minute, for ever. But there is one closed path the
+// planet's pull does not disturb: a slight oval, lowest on the line through
+// the planet and up to a tenth higher at the sides, flown a few percent
+// faster than a circle. A ship put on it stays within a few percent of it
+// with the engine off. So that is the orbit it keeps (AutoTrack): worked out
+// for the world when the autopilot comes on, by trying speeds across the
+// line through the planet until the path closes.
+// ============================================================================
+static constexpr float AUTO_BRAKE   = 0.6f;    // the share of the engine the braking is planned on (the rest bends the path)
+static constexpr float AUTO_LEAD    = 420.0f;  // frames of the closing speed allowed for turning round and bending the path...
+static constexpr float AUTO_ROOM    = 0.15f;   // ...and this share of the orbit height on top
+static constexpr float AUTO_CLOSING = 0.5f;    // closing slower than this (units a frame) is not coming up on it
+static constexpr float AUTO_CATCH   = 1.6f;    // a path that comes within this many orbit heights is an arrival
+static constexpr float AUTO_TURN    = 5.0f;    // degrees a frame it turns the ship
+static constexpr float AUTO_START   = 0.5f;    // it burns once the ship's velocity is this far off the path's (units a frame)...
+static constexpr float AUTO_STOP    = 0.12f;   // ...until it is this close
+static constexpr float AUTO_SOFT    = 1.5f;    // nearer than this, the engine is throttled back in proportion
+static constexpr float AUTO_REACH   = 4.0f;    // P asks for it within this many orbit heights of a world
+static constexpr float AUTO_SPRING  = 0.002f;  // settling onto the kept orbit: this share of the height it is off, a frame
+// Keeping an orbit: the ship is settled onto it to within AUTO_TIGHT of the
+// orbit's speed, and then left alone until it is AUTO_LOOSE off, in speed or
+// (as a share of the height) in height. The two go together: a ship 1% off
+// in speed is 4% off in height half a turn later, and comes back by itself.
+// (With the settling at 3% and the leaving alone at 15% by one measure of
+// both, it was out again every half turn: 0.6 fuel a minute round the moon.)
+static constexpr float AUTO_LOOSE   = 0.10f;
+static constexpr float AUTO_TIGHT   = 0.006f;
+
+// The orbit it parks in round a world: how far from the center (at its
+// lowest, where it is not a circle: see AutoTrack), the height a kept orbit
+// is never let under, the speed of a circle there, whether the world's
+// parent pulls it about, and the way round that holds then.
+//
+// As low as is safe, and for a moon that matters: the lower the orbit, the
+// less its planet pulls it about (above three quarters of the distance at
+// which the planet takes a ship away, nothing holds at all).
+struct AutoOrbit { float radius, low, speed; bool tidal; int holds; };
+static AutoOrbit autoOrbit(int idx) {
+    const Planet& p = app.planets[idx];
+    AutoOrbit o;
+    // Clear of the highest peak (which stands well over baseRadius +
+    // noiseIntensity: the ranges are taller), and well over the top of the
+    // air (an orbit in it decays). The peak is looked up once per world.
+    static std::vector<float> peaks;
+    static unsigned int peaksOf = 0;
+    if (peaksOf != app.system.seed || peaks.size() != app.planets.size()) {
+        peaksOf = app.system.seed;
+        peaks.assign(app.planets.size(), 0.0f);
+    }
+    if (peaks[idx] <= 0.0f) peaks[idx] = p.maxSurfaceRadius();
+    float ground = peaks[idx];
+    float top = std::max(ground, p.atmosphereOuterRadius());
+    o.radius = std::max(ground * 1.12f + 300.0f, p.atmosphere ? top * 1.10f : 0.0f);
+    o.low = top + (o.radius - top) * 0.3f;
+    o.speed = sqrtf(std::max(1.0f, p.gravity) / o.radius);
+    o.tidal = false;
+    o.holds = 1;
+    if (p.orbitParent >= 0 && p.orbitParent < (int)app.planets.size() && p.orbitRadius > 1.0f) {
+        const Planet& parent = app.planets[p.orbitParent];
+        // (Pulled about: the parent's pull across the orbit is over a
+        // fiftieth of the world's own there. That is from about a third of
+        // the distance at which the parent takes a ship away.)
+        float k = o.radius / p.orbitRadius;
+        o.tidal = 2.0f * parent.gravity / std::max(1.0f, p.gravity) * k * k * k > 0.02f;
+        Vec2 r = p.center - parent.center, v = p.orbitVel - parent.orbitVel;
+        o.holds = r.x * v.y - r.y * v.x >= 0.0f ? -1 : 1;
+    }
+    return o;
+}
+// The orbit it keeps, as a table round the world: at each of N places (by
+// angle from the line parent -> world, turning the way the ship goes), how
+// far out the orbit is there and the velocity it has (outward, and round:
+// against the world, in a frame that does not turn). `with`: +1 the ship
+// goes round the way the world goes round its parent, -1 against it (the
+// two are different paths). It is the closed path in the frame that turns
+// with the world round its parent (for the star, which goes round nothing,
+// a circle). Every world gets it, not only the moons: the star stretches an
+// orbit round the home world too, by a hundredth of the planet's pull, and a
+// ship left on a plain circle there was a tenth too high within two minutes
+// and trimmed back every few turns (5 fuel in 5 minutes). Started square
+// across the line through the parent at the orbit height, it comes back
+// square across it on the other side at one speed only, found by halving.
+// (The parent is put where it is, not taken as far off: a ship coasting from
+// the far-off answer strays 8% of its speed from it in fifteen minutes round
+// the home moon, from this one under 1%.)
+struct AutoTrack {
+    static constexpr int N = 48;
+    float radius[N], out[N], round[N];
+    void at(float turns, float& r, float& vOut, float& vRound) const {
+        float u = (turns - floorf(turns)) * N;
+        int a = (int)u % N, b = (a + 1) % N;
+        float f = u - floorf(u);
+        r = radius[a] + (radius[b] - radius[a]) * f;
+        vOut = out[a] + (out[b] - out[a]) * f;
+        vRound = round[a] + (round[b] - round[a]) * f;
+    }
+};
+static const AutoTrack& autoTrack(int idx, int with) {
+    static AutoTrack t;
+    static int of = -1, ofWith = 0;
+    static unsigned int ofSeed = 0;
+    static float ofRadius = 0.0f, ofPull = 0.0f;
+    const Planet& p = app.planets[idx];
+    AutoOrbit o = autoOrbit(idx);
+    if (of == idx && ofWith == with && ofSeed == app.system.seed && ofRadius == o.radius && ofPull == p.gravity) return t;
+    of = idx; ofWith = with; ofSeed = app.system.seed; ofRadius = o.radius; ofPull = p.gravity;
+    for (int k = 0; k < AutoTrack::N; k++) { t.radius[k] = o.radius; t.out[k] = 0.0f; t.round[k] = o.speed; }
+    if (p.orbitParent < 0 || p.orbitParent >= (int)app.planets.size() || p.orbitRadius <= 1.0f) return t;
+    const double way = with >= 0 ? 1.0 : -1.0;
+
+    const double mu = p.gravity, x0 = o.radius;
+    const double far = p.orbitRadius, big = app.planets[p.orbitParent].gravity;
+    const double om = sqrt(big / (far * far * far));        // the world's turn round its parent, a frame
+    // (x: out along the line from the parent, from the world's center; y:
+    // the way the world goes; the ship sets off along y times `way`. The
+    // frame turns about the parent, which is at (-far, 0).)
+    auto rate = [&](const double s[4], double d[4]) {
+        double r3 = pow(s[0] * s[0] + s[1] * s[1], 1.5);
+        double X = far + s[0];
+        double R3 = pow(X * X + s[1] * s[1], 1.5);
+        d[0] = s[2]; d[1] = s[3];
+        d[2] = 2.0 * om * s[3] + om * om * X - big * X / R3 - mu * s[0] / r3;
+        d[3] = -2.0 * om * s[2] + om * om * s[1] - big * s[1] / R3 - mu * s[1] / r3;
+    };
+    auto step = [&](double s[4], double dt) {
+        double k1[4], k2[4], k3[4], k4[4], q[4];
+        rate(s, k1);
+        for (int i = 0; i < 4; i++) q[i] = s[i] + 0.5 * dt * k1[i];
+        rate(q, k2);
+        for (int i = 0; i < 4; i++) q[i] = s[i] + 0.5 * dt * k2[i];
+        rate(q, k3);
+        for (int i = 0; i < 4; i++) q[i] = s[i] + dt * k3[i];
+        rate(q, k4);
+        for (int i = 0; i < 4; i++) s[i] += dt / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+    };
+    // Half way round from (x0, 0) at speed v: how fast it is still moving
+    // along the line when it crosses it again (0 = square across: closed).
+    auto half = [&](double v, double& across) {
+        double s[4] = {x0, 0.0, 0.0, way * v};
+        for (int i = 0; i < 6000; i++) {
+            double b[4] = {s[0], s[1], s[2], s[3]};
+            step(s, 4.0);
+            if (i > 3 && b[1] * way > 0.0 && s[1] * way <= 0.0) {
+                double f = -b[1] / (s[1] - b[1]);
+                across = b[2] + f * (s[2] - b[2]);
+                return true;
+            }
+            if (s[0] * s[0] + s[1] * s[1] > 16.0 * x0 * x0) return false;     // gone
+        }
+        return false;
+    };
+    double circle = sqrt(mu / x0) - way * om * x0;
+    // (Looked for within an eighth of a circle's speed either way: further
+    // out the trial paths leave before they come round. Found at 1.2% over
+    // it round the home world going with its turn, 3.6% round its moon.)
+    double lo = circle * 0.88, hi = circle * 1.12, flo = 0.0, fhi = 0.0;
+    if (!half(lo, flo) || !half(hi, fhi) || (flo > 0.0) == (fhi > 0.0)) return t;     // nothing holds here: the circle will have to do
+    for (int i = 0; i < 40; i++) {
+        double mid = 0.5 * (lo + hi), fm = 0.0;
+        if (!half(mid, fm)) return t;
+        if ((fm > 0.0) == (flo > 0.0)) { lo = mid; flo = fm; } else hi = mid;
+    }
+    // Once round it, noting it down place by place.
+    AutoTrack made;
+    bool have[AutoTrack::N] = {false};
+    int got = 0;
+    double s[4] = {x0, 0.0, 0.0, way * 0.5 * (lo + hi)};
+    for (int i = 0; i < 20000 && got < AutoTrack::N; i++) {
+        double r = sqrt(s[0] * s[0] + s[1] * s[1]);
+        double turns = way * atan2(s[1], s[0]) / (2.0 * M_PI);
+        turns -= floor(turns);
+        int k = std::min(AutoTrack::N - 1, (int)(turns * AutoTrack::N));
+        if (!have[k]) {
+            // (Its velocity against the world, without the frame's turning.)
+            double vx = s[2] - om * s[1], vy = s[3] + om * s[0];
+            have[k] = true;
+            got++;
+            made.radius[k] = (float)r;
+            made.out[k] = (float)((vx * s[0] + vy * s[1]) / r);
+            made.round[k] = (float)(way * (vy * s[0] - vx * s[1]) / r);
+        }
+        if (r > 4.0 * x0) return t;
+        step(s, 2.0);
+    }
+    if (got == AutoTrack::N) t = made;
+    return t;
+}
+// How far from a world's center it comes on, for a ship there closing at this
+// rate: the orbit height, the distance the engine needs to shed the speed it
+// would arrive with over the orbit's, and room to turn.
+static float autoShed(const Planet& p, const AutoOrbit& o, float r, float speed2) {
+    float arrive2 = speed2 + 2.0f * p.gravity * (1.0f / o.radius - 1.0f / std::max(r, o.radius));
+    return std::max(0.0f, arrive2 - o.speed * o.speed) / (2.0f * gDebug.thrust * AUTO_BRAKE);
+}
+static float autoRange(const Planet& p, const AutoOrbit& o, float r, float closing, float speed2) {
+    return o.radius * (1.0f + AUTO_ROOM) + autoShed(p, o, r, speed2) + std::max(0.0f, closing) * AUTO_LEAD;
+}
+// The lowest and highest the ship's coast round a world would take it, by
+// that world's pull alone (center distances; `high` is huge on a path that
+// does not come back).
+static void autoApses(const Planet& p, Vec2 rel, Vec2 vel, float& low, float& high) {
+    double r = std::max(1.0f, rel.length()), gm = std::max(1.0f, p.gravity);
+    double energy = 0.5 * vel.lengthSq() - gm / r;
+    double h = (double)rel.x * vel.y - (double)rel.y * vel.x;
+    double ecc = sqrt(std::max(0.0, 1.0 + 2.0 * energy * h * h / (gm * gm)));
+    low = (float)(h * h / (gm * (1.0 + ecc)));
+    high = ecc < 0.999 ? (float)(h * h / (gm * (1.0 - ecc))) : 1e30f;
+}
+// What is to be burned: the velocity the grazing path has where the ship is
+// (see above), less the ship's own. `rel`, `vel`: the ship against the world.
+static Vec2 autoAim(const Planet& p, const AutoOrbit& o, int sense, Vec2 rel, Vec2 vel) {
+    float r = std::max(1.0f, rel.length());
+    Vec2 out = rel * (1.0f / r);
+    Vec2 along = Vec2(-out.y, out.x) * (float)sense;
+    float gm = std::max(1.0f, p.gravity), brake = gDebug.thrust * AUTO_BRAKE;
+    float down, round;      // the path's speed toward the world (negative) and round it
+    if (r >= o.radius) {
+        // Speeds are measured as what they would be on arrival at the orbit
+        // height (coasting keeps that, and a burn against the way it is
+        // going takes it off at the engine's rate over the ground covered).
+        float well = 2.0f * gm * (1.0f / o.radius - 1.0f / r);
+        float circle2 = gm / o.radius;
+        float least = circle2 * 2.0f * r / (r + o.radius);                      // the least that comes up this high at all
+        float most = std::max(least, circle2 + 2.0f * brake * (r - o.radius));  // the most that can still be shed
+        float arrive2 = std::clamp(vel.lengthSq() + well, least, most);
+        round = o.radius * sqrtf(arrive2) / r;
+        down = -sqrtf(std::max(0.0f, arrive2 - well - round * round));
+    } else {
+        // Under it: back up, at a circle's speed.
+        round = sqrtf(gm / r);
+        down = 2.0f * (o.radius - r) * sqrtf(brake / o.radius);
+    }
+    return out * down + along * round - vel;
+}
+
+// Is the player's hand on the ship's steering?
+static bool steering() {
+    return Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP) ||
+           Input::isKeyDown(Input::KEY_A) || Input::isKeyDown(Input::KEY_LEFT) ||
+           Input::isKeyDown(Input::KEY_D) || Input::isKeyDown(Input::KEY_RIGHT) || Input::stickX() != 0.0f;
+}
+// The HUD's line: what it is doing ("" = off).
+static void autoShow() {
+    std::string text;
+    if (app.autoBody >= 0)
+        text = app.autoHold ? "Holding orbit" : "Making orbit";      // (which world: the notice said, and it is the one ahead)
+    EM_ASM({ if (window.setAutopilot) window.setAutopilot(UTF8ToString($0)); }, text.c_str());
+}
+static void autoOn(int idx) {
+    const Planet& p = app.planets[idx];
+    AutoOrbit o = autoOrbit(idx);
+    Vec2 rel = app.lander.pos - p.center, vel = app.lander.vel - p.orbitVel;
+    app.autoBody = idx;
+    app.autoSense = o.tidal ? o.holds : (rel.x * vel.y - rel.y * vel.x >= 0.0f ? 1 : -1);
+    app.autoHold = app.autoRest = app.autoBurn = false;
+    app.autoKeys = steering();
+    app.warp = 1;
+    notice("Autopilot on: making orbit round " + displayName(p) + ". Steer to take the ship back");
+    autoShow();
+}
+// Off: `why` is said, if anything; that world is done with until the ship
+// has been away from it.
+static void autoOff(const char* why) {
+    if (app.autoBody < 0) return;
+    app.autoSpent = app.autoBody;
+    app.autoBody = -1;
+    app.autoHold = app.autoRest = app.autoBurn = false;
+    if (why) notice(why);
+    autoShow();
+}
+// Off, and nothing remembered (a new game, another system).
+static void autoReset() {
+    bool was = app.autoBody >= 0;
+    app.autoBody = app.autoSpent = -1;
+    app.autoHold = app.autoRest = app.autoBurn = false;
+    if (was) autoShow();
+}
+// Is the ship coming up on this world, near enough to start?
+static bool autoWants(int idx) {
+    const Planet& p = app.planets[idx];
+    if (p.isSun || idx == app.autoSpent) return false;
+    AutoOrbit o = autoOrbit(idx);
+    Vec2 rel = app.lander.pos - p.center, vel = app.lander.vel - p.orbitVel;
+    float r = rel.length();
+    if (r < o.radius * 1.02f) return false;
+    float closing = -vel.dot(rel) / r;
+    if (closing < AUTO_CLOSING || r > autoRange(p, o, r, closing, vel.lengthSq())) return false;
+    float low, high;
+    autoApses(p, rel, vel, low, high);
+    return low < o.radius * AUTO_CATCH;
+}
+// Seconds (frames) until the ship comes down to a world's orbit height, at
+// the rate it is closing on it now.
+static float autoArrival(int idx) {
+    const Lander& l = app.lander;
+    const Planet& w = app.planets[idx];
+    Vec2 rel = l.pos - w.center;
+    float r = rel.length(), closing = -(l.vel - w.orbitVel).dot(rel) / std::max(1.0f, r);
+    return (r - autoOrbit(idx).radius) / std::max(0.01f, closing);
+}
+// Of the worlds it could come on for, the one the ship comes to first (a
+// moon with its planet behind it is the moon); -1 = none. With `than` (a
+// world it is already on for): only one reached sooner than that.
+static int autoSoonest(int than) {
+    int best = -1;
+    float soonest = than >= 0 ? autoArrival(than) : 1e30f;
+    for (int i = 0; i < (int)app.planets.size(); i++) {
+        if (i == than || !autoWants(i)) continue;
+        float in = autoArrival(i);
+        if (in < soonest) { soonest = in; best = i; }
+    }
+    return best;
+}
+// P: off if it is on, else on for the world the ship is at.
+static void autoKey() {
+    if (app.autoBody >= 0) {
+        autoOff("Autopilot off: the ship is yours");
+        return;
+    }
+    if (app.lander.fuel <= 0.0f) {
+        notice("Autopilot: the tank is empty");
+        return;
+    }
+    // The world it is nearest, in orbit heights.
+    int best = -1;
+    float bestK = AUTO_REACH;
+    for (int i = 0; i < (int)app.planets.size(); i++) {
+        if (app.planets[i].isSun) continue;
+        float k = (app.lander.pos - app.planets[i].center).length() / autoOrbit(i).radius;
+        if (k < bestK) { bestK = k; best = i; }
+    }
+    if (best < 0) {
+        notice("Autopilot: no world near enough to orbit. It comes on by itself as you come up on one");
+        return;
+    }
+    const Planet& p = app.planets[best];
+    float top = std::max(p.baseRadius + p.noiseIntensity, p.atmosphereOuterRadius());
+    if ((app.lander.pos - p.center).length() < top * 1.01f) {
+        notice(p.atmosphere ? "Autopilot: too low. It makes orbit from above the air"
+                            : "Autopilot: too low. Climb clear of the ground first");
+        return;
+    }
+    autoOn(best);
+}
+// How far over a world's clear height a warp at it stops, for braking's sake
+// (warpAllowed): the same distance the autopilot starts from.
+static float autoWarpStop(int idx, float r, float closing, float speed2) {
+    const Planet& p = app.planets[idx];
+    return autoShed(p, autoOrbit(idx), r, speed2) + closing * AUTO_LEAD;
+}
+// One frame of it, in flight: comes on if the ship is coming up on a world,
+// and flies the ship while it is on. True = it has the steering this frame
+// (the player's is not read).
+static bool autopilot(float timeScale) {
+    Lander& l = app.lander;
+    const int n = (int)app.planets.size();
+    if (!l.active || app.spacewalking || app.jumpTime >= 0.0f) {
+        autoReset();
+        return false;
+    }
+    // A world the ship is down inside (the start, a lift-off) is no arrival...
+    if (app.autoBody != app.dominantIdx &&
+        (l.pos - dominantPlanet().center).length() < autoOrbit(app.dominantIdx).radius * 0.9f)
+        app.autoSpent = app.dominantIdx;
+    // ...and a world is forgotten once the ship is well away and going away.
+    if (app.autoSpent >= n) app.autoSpent = -1;
+    if (app.autoSpent >= 0) {
+        const Planet& s = app.planets[app.autoSpent];
+        Vec2 rel = l.pos - s.center;
+        if (rel.length() > autoOrbit(app.autoSpent).radius * 2.5f && (l.vel - s.orbitVel).dot(rel) >= 0.0f)
+            app.autoSpent = -1;
+    }
+    if (app.autoBody >= n) autoReset();
+    if (app.autoBody < 0) {
+        if (l.fuel <= 0.0f) return false;       // (nothing to fly it with)
+        int best = autoSoonest(-1);
+        if (best < 0) return false;
+        autoOn(best);
+    } else if (!app.autoHold) {
+        // Still on the way in: a world the ship now comes to sooner takes
+        // over. (A planet's braking distance is the longer, so coming at a
+        // moon it came on for the planet first, and took the ship into
+        // orbit round that instead.)
+        // (Not once nearly there: then it is that world's.)
+        const Planet& on = app.planets[app.autoBody];
+        if ((l.pos - on.center).length() > autoOrbit(app.autoBody).radius * 1.3f) {
+            int sooner = autoSoonest(app.autoBody);
+            if (sooner >= 0) autoOn(sooner);
+        }
+    }
+
+    // The player's hand on the steering takes the ship back (a key that was
+    // already down when it came on, once it has been let go and pressed again).
+    if (!steering()) app.autoKeys = false;
+    else if (!app.autoKeys) {
+        autoOff("Autopilot off: the ship is yours");
+        return false;
+    }
+    if (l.fuel <= 0.0f) {
+        autoOff("Autopilot off: the tank is empty");
+        return false;
+    }
+
+    const Planet& p = app.planets[app.autoBody];
+    AutoOrbit o = autoOrbit(app.autoBody);
+    Vec2 rel = l.pos - p.center, vel = l.vel - p.orbitVel;
+    float r = std::max(1.0f, rel.length());
+    float climb = vel.dot(rel) / r;
+    Vec2 burn;
+    float off;
+    // Keeping an orbit it has made (unless the ship has been thrown right
+    // out of it: then it is made again).
+    if (app.autoHold && r < o.radius * 1.7f) {
+        // Where the kept orbit is, at this place round the world, and how
+        // it moves there (AutoTrack); the ship is eased onto it.
+        float turns = 0.0f;
+        if (p.orbitParent >= 0 && p.orbitParent < n) {
+            Vec2 line = p.center - app.planets[p.orbitParent].center;
+            turns = (atan2f(rel.y, rel.x) - atan2f(line.y, line.x)) / (2.0f * (float)M_PI) * (float)app.autoSense;
+        }
+        float trackR, trackOut, trackRound;
+        // (o.holds is the way round AGAINST the world's own.)
+        autoTrack(app.autoBody, app.autoSense == o.holds ? -1 : 1).at(turns, trackR, trackOut, trackRound);
+        Vec2 out = rel * (1.0f / r);
+        Vec2 along = Vec2(-out.y, out.x) * (float)app.autoSense;
+        float ease = std::clamp((trackR - r) * AUTO_SPRING, -0.2f * o.speed, 0.2f * o.speed);
+        burn = out * (trackOut + ease) + along * trackRound - vel;
+        off = burn.length();
+        app.autoTrace[0] = turns - floorf(turns); app.autoTrace[1] = trackR; app.autoTrace[2] = trackOut;
+        app.autoTrace[3] = trackRound; app.autoTrace[4] = off;
+        // It rests while the ship stays near that orbit (a little wander is
+        // its own, and costs nothing), and settles it again when it has
+        // gone far off it, or low.
+        float offSpeed = (out * trackOut + along * trackRound - vel).length();
+        if (app.autoRest) {
+            if (offSpeed > AUTO_LOOSE * o.speed || fabsf(trackR - r) > AUTO_LOOSE * o.radius ||
+                (r < o.low && climb < 0.0f)) app.autoRest = app.autoBurn = false;
+        } else if (offSpeed < AUTO_TIGHT * o.speed && fabsf(trackR - r) < 0.003f * o.radius) {
+            // (On it, not merely heading for it: a ship still easing in from
+            // 1% off in height is doing 2% of the orbit's speed toward it,
+            // and left at that it swings 6% low half a turn on.)
+            app.autoRest = true;
+        }
+        if (app.autoRest) app.autoBurn = false;
+        else if (!app.autoBurn && off > AUTO_TIGHT * 1.5f * o.speed) app.autoBurn = true;
+        else if (app.autoBurn && off < AUTO_TIGHT * 0.5f * o.speed) app.autoBurn = false;
+    } else {
+        burn = autoAim(p, o, app.autoSense, rel, vel);
+        off = burn.length();
+        float low, high;
+        autoApses(p, rel, vel, low, high);
+        // Made it: a near circle at the height. (The orbit to keep is not
+        // quite that circle: it is settled onto next.) Or near enough that
+        // the path in wants no more burning: the keeping settles it. (A ship
+        // left 5% high at the far side, with nothing more to burn here, went
+        // round like that for two minutes, seed 3's sixth world.)
+        if (low > o.radius * 0.97f &&
+            (high < o.radius * 1.04f || (high < o.radius * 1.08f && !app.autoBurn && off < AUTO_START))) {
+            app.autoRest = false;
+            app.autoBurn = false;
+            if (!app.autoHold) {
+                app.autoHold = true;
+                notice("In orbit round " + displayName(p) + ": the autopilot is holding it. Steer to take the ship back");
+                autoShow();
+            }
+        } else {
+            app.autoRest = false;
+            if (!app.autoBurn && off > AUTO_START) app.autoBurn = true;
+            else if (app.autoBurn && off < AUTO_STOP) app.autoBurn = false;
+        }
+    }
+
+    // The nose to the burn: or, resting in orbit, the way the ship is going.
+    Vec2 to = l.noseDir();
+    // (While it wants the engine the nose follows the burn however small it
+    // is. With that left at 0.2, a moon's orbit, flown at 9 units a frame and
+    // trimmed to a twentieth of one, was wanted trimmed for minutes on end
+    // and never was: the nose was not turned to do it.)
+    if (app.autoRest) { if (vel.length() > 0.1f) to = vel.normalize(); }
+    else if (off > (app.autoBurn ? 1e-3f : 0.2f)) to = burn * (1.0f / off);
+    float turn = atan2d(to.x, -to.y) - l.targetRotation;
+    turn -= 360.0f * floorf((turn + 180.0f) / 360.0f);        // the short way round
+    float step = AUTO_TURN * timeScale;
+    l.targetRotation += std::clamp(turn, -step, step);
+    float power = 0.0f;
+    if (app.autoBurn && off > 1e-4f && l.noseDir().dot(burn) / off > 0.96f)
+        power = std::clamp(off / AUTO_SOFT, 0.05f, 1.0f);
+    l.setThrust(power);
+    return true;
+}
+
 static void pollInput(float timeScale) {
     Lander& l = app.lander;
+
+    // (The autopilot's turn first: with it flying, the steering is not read,
+    // only watched for a take-over.)
+    if (autopilot(timeScale)) {
+        l.abducting = Input::isKeyDown(Input::KEY_SPACE);
+        return;
+    }
 
     bool left  = Input::isKeyDown(Input::KEY_A) || Input::isKeyDown(Input::KEY_LEFT);
     bool right = Input::isKeyDown(Input::KEY_D) || Input::isKeyDown(Input::KEY_RIGHT);
@@ -12851,6 +13500,26 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugWarpAngle(int idx, float angle, float 
     warpAbove(idx, angle, altitude < 20.0f ? 20.0f : altitude);
 }
 
+// Dev hook: put the ship out in space coming at a world (for trying the
+// autopilot): `distance` from its center at `angle` round it (degrees),
+// closing at `speed` (units a frame), on a line that passes `offset` units to
+// one side of the center. Module._debugApproach(index, angle, distance, speed, offset).
+extern "C" EMSCRIPTEN_KEEPALIVE void debugApproach(int idx, float angle, float distance, float speed, float offset) {
+    if (idx < 0 || idx >= (int)app.planets.size() || app.planets[idx].isSun) return;
+    warpAbove(idx, angle, 2000.0f);
+    const Planet& p = app.planets[idx];
+    Lander& l = app.lander;
+    Vec2 out(cosd(angle), sind(angle)), side(-out.y, out.x);
+    l.pos = p.center + out * distance + side * offset;
+    l.vel = p.orbitVel - out * speed;
+    l.rotation = l.targetRotation = atan2d(-out.x, out.y);      // nose at the world
+    app.dominantIdx = dominantBody(l.pos);
+    app.camAlt = distance - p.baseRadius;
+    app.view.focusX = l.pos.x;
+    app.view.focusY = l.pos.y;
+    autoReset();
+}
+
 // Dev hook: put the astronaut (on foot) beside one of the dominant world's
 // cave props — for looking at / testing a particular part of a cave. Returns
 // how many props there are (so a test can walk the list); index < 0 just asks.
@@ -13124,11 +13793,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
 }
 // A press on one of the item bar's slots (on foot only): Module._barUseSlot(slot).
 extern "C" EMSCRIPTEN_KEEPALIVE void barUseSlot(int slot) { barUse(slot, true); }
-// Dev hook: take a hand tool. Module._selectTool(mode): 0 laser, 1 cutter, 2 sword.
+// Dev hook: take a hand tool. Module._selectTool(mode): 0 the beam, 1 the blade.
 extern "C" EMSCRIPTEN_KEEPALIVE void selectTool(int mode) {
     if (app.spacewalking && mode >= 0 && mode < BAR_HELD) { app.toolMode = mode; app.placing = false; }
 }
-// Dev hook: the cutter's heat (0..1; 1 overheats it). Module._debugCutHeat(h)
+// Dev hook: the beam's heat from digging (0..1; 1 overheats it). Module._debugCutHeat(h)
 extern "C" EMSCRIPTEN_KEEPALIVE void debugCutHeat(float h) {
     app.cutHeat = std::clamp(h, 0.0f, 1.0f);
     app.cutOverheat = app.cutHeat >= 1.0f;
@@ -13286,10 +13955,17 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     std::string bodies = "[";
     for (int i = 0; i < (int)app.planets.size(); i++) {
         const Planet& p = app.planets[i];
-        char buf[256];
-        snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"name\":\"%s\",\"given\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"vx\":%.3f,\"vy\":%.3f,\"r\":%.0f,\"found\":%d,\"visited\":%d}",
+        char buf[512];
+        // (gm: its pull; parent, orb: what it goes round and how far out; top:
+        // the top of its air; noise: how high its ground can stand; ro, tidal:
+        // where the autopilot orbits it, and whether it must pick the way round.)
+        AutoOrbit o = p.isSun ? AutoOrbit{0.0f, 0.0f, 0.0f, false, 1} : autoOrbit(i);
+        snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"name\":\"%s\",\"given\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"vx\":%.3f,\"vy\":%.3f,\"r\":%.0f,\"found\":%d,\"visited\":%d,"
+                 "\"sun\":%d,\"gm\":%.0f,\"parent\":%d,\"orb\":%.0f,\"top\":%.0f,\"noise\":%.0f,\"ro\":%.0f,\"low\":%.0f,\"peak\":%.0f,\"tidal\":%d,\"holds\":%d}",
                  i ? "," : "", i, p.name.c_str(), p.given.c_str(), p.center.x, p.center.y, p.orbitVel.x, p.orbitVel.y,
-                 p.baseRadius, p.discovered ? 1 : 0, p.visited ? 1 : 0);
+                 p.baseRadius, p.discovered ? 1 : 0, p.visited ? 1 : 0,
+                 p.isSun ? 1 : 0, p.gravity, p.orbitParent, p.orbitRadius, p.atmosphereOuterRadius(), p.noiseIntensity,
+                 o.radius, o.low, p.isSun ? 0.0f : p.maxSurfaceRadius(), o.tidal ? 1 : 0, o.holds);
         bodies += buf;
     }
     bodies += "]";
@@ -13401,6 +14077,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     items += ",\"hoverProp\":" + std::to_string(app.hoverProp) + ",\"hoverOre\":" + std::to_string(app.hoverOre) +
              ",\"burnOre\":" + std::to_string(app.burnOre) +
              ",\"tool\":" + std::to_string(app.toolMode) + ",\"cutHeat\":" + std::to_string(app.cutHeat) +
+             ",\"beamPress\":" + std::to_string(app.beamPress) + ",\"digging\":" + std::to_string((int)app.laserCutting) +
+             ",\"laserOre\":" + std::to_string(app.laserOre) +
              ",\"cutOverheat\":" + std::to_string((int)app.cutOverheat) + ",\"inv\":[";
     for (int i = 0; i < App::ITEM_COUNT; i++) items += (i ? "," : "") + std::to_string(app.pack[i]);
     items += "],\"hold\":[";
@@ -13417,6 +14095,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              ",\"placing\":" + std::to_string((int)app.placing) + ",\"inRoom\":" + std::to_string(app.inRoom) +
              ",\"ghostOk\":" + std::to_string((int)(app.ghostOn && app.ghostOk)) + ",\"rooms\":" + roomsDump() +
              ",\"fuel\":" + std::to_string(app.lander.fuel) + ",\"maxFuel\":" + std::to_string(maxFuel()) +
+             ",\"thrust\":" + std::to_string(app.lander.thrusting) +
+             ",\"auto\":{\"body\":" + std::to_string(app.autoBody) + ",\"hold\":" + std::to_string((int)app.autoHold) +
+             ",\"rest\":" + std::to_string((int)app.autoRest) + ",\"burn\":" + std::to_string((int)app.autoBurn) +
+             ",\"sense\":" + std::to_string(app.autoSense) + ",\"spent\":" + std::to_string(app.autoSpent) +
+             ",\"at\":" + std::to_string(app.autoTrace[0]) + ",\"trackR\":" + std::to_string(app.autoTrace[1]) +
+             ",\"trackOut\":" + std::to_string(app.autoTrace[2]) + ",\"trackRound\":" + std::to_string(app.autoTrace[3]) +
+             ",\"off\":" + std::to_string(app.autoTrace[4]) + "}" +
              ",\"title\":" + std::to_string(app.titleOpen ? 1 : 0) + ",\"stuck\":" + std::to_string(app.stuckIdx) +
              ",\"scan\":" + std::to_string((int)app.scanMarks.size()) + ",\"online\":" +
              std::to_string(app.online ? 1 : 0) + ",\"netId\":" + std::to_string(app.netId) + ",\"clock\":" +
@@ -13818,14 +14503,20 @@ static void mainLoop() {
             if (warpAllowed()) {
                 app.warp = app.warp == 1 ? 4 : (app.warp == 4 ? 16 : 1);
                 notice(app.warp == 1 ? "Warp off" : "Warp x" + std::to_string(app.warp) + ": running ahead along your path");
+            } else if (app.autoBody >= 0 && app.state == PLAYING && !app.autoHold) {
+                notice("No warp while the autopilot is making orbit: steer to take the ship back");
             } else {
                 notice("Warp works only in open space: out of the air and well clear of every world");
             }
         }
         app.prevWarpKey = warpKey;
-        bool steer = Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP) ||
-                     Input::isKeyDown(Input::KEY_A) || Input::isKeyDown(Input::KEY_LEFT) ||
-                     Input::isKeyDown(Input::KEY_D) || Input::isKeyDown(Input::KEY_RIGHT);
+        // The autopilot (P), in flight. (Anywhere else it is off.)
+        bool flying = app.state == PLAYING && app.lander.active && !app.spacewalking && app.jumpTime < 0.0f;
+        bool autoKeyDown = hands && Input::isKeyDown(KEY_P);
+        if (autoKeyDown && !app.prevAutoKey && flying) autoKey();
+        app.prevAutoKey = autoKeyDown;
+        if (!flying && app.autoBody >= 0) autoOff(nullptr);
+        bool steer = steering() || app.autoBurn;
         if (app.warp > 1 && steer) {
             app.warp = 1;
         } else if (app.warp > 1 && !warpAllowed()) {
@@ -14018,9 +14709,9 @@ static void mainLoop() {
             slideDust(timeScale);
         }
 
-        // The item bar: 1, 2, 3 take a hand tool, 4 throws a flare, 5 scans
-        // (so does a press on a slot). Q cycles the hand tools: collector,
-        // drill beam, blade.
+        // The item bar: 1 and 2 take the beam and the blade, 3 throws a
+        // flare, 4 scans, 5 takes a module (so does a press on a slot). Q
+        // swaps the beam and the blade.
         bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
         if (toolKey && !app.prevToolKey) { app.toolMode = (app.toolMode + 1) % BAR_HELD; app.placing = false; }
         app.prevToolKey = toolKey;
@@ -14136,7 +14827,7 @@ static void mainLoop() {
     updateSway(dt);
     updateWeather(dt);
 
-    // Collector, regrowth of what it cut, and the bits it throws off. After
+    // The beam, regrowth of what it took, and the bits it throws off. After
     // the camera: the cursor is turned into a world point through the view,
     // and the world moves ~60 units a frame along its orbit — aiming through
     // last frame's view would put the beam that far off target.
@@ -14434,7 +15125,7 @@ static void mainLoop() {
     markWorld(true);
 
     // 3c1) Harvestables IN FRONT of the walking line, over the ship and the
-    //      astronaut — you walk behind the grass — then the collector, its
+    //      astronaut — you walk behind the grass — then the beam, its
     //      sparks and the harvested bits on top of those.
     {
         NearField::Frame nf = nearFrame(shaderTime);
@@ -14525,7 +15216,7 @@ static void mainLoop() {
                    l < MAX_LEVEL ? xpFor(l + 1) - xpFor(l) : 0, app.xp);
         }
         // The item bar: what is on it, the tool in hand, counts, levels, the
-        // drill beam's heat (only told when something it shows has changed).
+        // beam's heat (only told when something it shows has changed).
         std::string bar = barState();
         if (bar != app.barTold) {
             app.barTold = bar;

@@ -581,9 +581,9 @@ void draw(Renderer2D& r, const Planet& p, const CaveField::Frame& f, int hot, in
                 }
                 r.fill(col.r, col.g, col.b, alpha);
             };
-            // Under the cutter the whole clump shudders, harder as it heats.
+            // Being burnt, the whole clump shudders, harder as it heats.
             if (i == burning) r.translate(sinf(f.time * 9.0f + o.phase * 3.0f) * (0.3f + 0.9f * heat), 0.0f);
-            // Under the collector only the piece being worked does, and
+            // Being taken, only the piece being worked does, and
             // whitens until it comes loose.
             float work = 0.0f;
             if (i == hot && gone < n) {

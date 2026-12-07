@@ -86,7 +86,7 @@ that is the only thing it gates:
 |---|---|---|
 | **Ship** | Where can you go? | **Range** — the tank decides which worlds one hop reaches |
 | **Suit** | How long can you stay, how much can you carry? | **Time** — the air bar on hostile worlds; the pack's size |
-| **Tool** | What can you take? | **Hardness** — the drill beam opens the underground; gold needs a better collector |
+| **Tool** | What can you take? | **Hardness** — a beam that digs longer (Drill beam) opens the underground; gold needs one that collects better (Collector) |
 
 **5. On foot you have hits and air.** (Changed 2026-12-04. It was one suit
 meter that bites, falls and bad air all came off, and carbon "breathed" back
@@ -183,7 +183,10 @@ too. The tank is saved; a bigger tank is room, not fuel.
 **11. Drill beam I is the first thing you buy.** (Revised 2026-11-29: the user
 asked to start the player off with a limited drill beam, "there is a cool down
 and this will motivate them to get an upgrade but learn what it does early in
-the game".) You start with a *starter drill beam*: it digs like the real one, but
+the game".) (Since 2026-12-06 the drill beam is not a tool of its own but
+how the one beam digs: *What the hand tools are called*. Drill beam I, II
+and III are still what a trader builds, and all of this is as it was.) You
+start with a *starter drill beam*: it digs like the real one, but
 after a burst of 24 bites (about a second and a half, two body-lengths of
 tunnel) it overheats and locks for five seconds while it cools; short bursts
 cool on their own. Burning ore heats it too. Every level overheats (the user,
@@ -228,7 +231,7 @@ with (see *Night*). 2026-11-25, the user again: "I think the sword should be
 the same button as the laser. You have to equip it when enemies are near.
 Right click can be for opening chests or something. In the caves there
 should be some enemies in the day. e.g. flying bats. I'm kind of going for
-hallow knight vibes here." So the blade is the hand tool's third mode, and
+hallow knight vibes here." So the blade is the other hand tool (beside the beam), and
 the right mouse button is kept free for interacting with things. (Since
 2026-12-03 it opens a chest: see *Chests and galaxy stones*.) That is all the
 combat there is: nothing shoots, a bite takes a hit (decision 5), and
@@ -316,7 +319,7 @@ there.
   desert or a volcanic world. The drop-in point and the trading posts stay
   open ground.
 - **A wood is the best place for carbon.** A tree takes about a second and
-  a half to two of the collector and gives 5 to 12 carbon by its size; it is
+  a half to two of the beam and gives 5 to 12 carbon by its size; it is
   back in a few minutes. Per second of beam that is no better than
   flowers: the gain is that the next one is a step away.
 - **You walk through a wood, not past it.** Most trees stand behind the
@@ -361,6 +364,64 @@ up to speed in about a second and back more quickly. No fuel.
 Measured (seed 6): 46 units a frame against the worlds, x16 for ten
 seconds, went 409,000 units, 4 degrees off its heading, and came out at 40
 (the home world's pull had slowed it).
+
+## The approach autopilot
+
+(2026-12-07. The user: "We should probably have some auto pilot type thing
+when we're approaching a planet because it's too easy to crash into a moon.
+Maybe it auto sends us into an orbit around the planet or something.")
+
+Coming up on a world out of open space, the ship **takes itself into a low
+orbit round it and holds that orbit** until you steer. The HUD says
+"Autopilot: Making orbit", then "Holding orbit".
+
+- **It comes on by itself** when the ship is closing on a world from above
+  its orbit height, on a path that would come down near it, a braking
+  distance out (further the faster you are closing). Not on the way up from
+  a world (the start, a lift-off), not with an empty tank, and not again for
+  a world you just took the ship back from until you have been away from it.
+  Of two worlds it could be for, the one the ship reaches first (a moon
+  with its planet behind it is the moon), and while it is still on the way
+  in, a world the ship will now reach sooner takes over (a moon in the way
+  of a planet). Now and then, coming at a moon with its planet close
+  behind, it brakes for the planet first and the ship misses the moon: safe,
+  and P near the moon asks for the moon.
+- **Steer to take the ship back** (W, A, D or the stick): any fresh press.
+  A key already held when it came on counts once it has been let go. **P**
+  turns it off, or on for the nearest world within four orbit heights
+  (refused in the air or near the ground: "too low"). On a phone, the
+  **Auto** pill in the top row is P.
+- **It flies with the ship's own engine and turning**, so it burns the
+  fuel you would. Making orbit: about 6 to 15 fuel at a moon, 13 to 20 at a
+  planet from 30 to 40 units a frame, 38 from 100. Holding: 0 to 1 fuel in
+  five minutes. Runs dry: off, "the tank is empty".
+- **The orbit:** just over the highest peak (12% plus 300 units) or 10%
+  over the top of the air, whichever is higher. How it gets there: it burns
+  toward the one path that just grazes that height at the orbit's speed, so
+  far out it is a small sideways push and close in the braking burn.
+- **Round a moon it always goes the way that holds:** against the way the
+  moon goes round its planet. An orbit turning the other way is torn apart
+  by the planet within a minute or two. And it holds not a circle but the
+  one closed path the planet's pull leaves alone (a slight oval, worked out
+  for the world when the autopilot comes on); a plain circle round the home
+  moon wandered into the peaks.
+- **Warp:** none while it is making orbit or trimming it ("No warp while the
+  autopilot is making orbit"); once it rests in orbit, T as you like. A warp
+  aimed at a world now also stops where the autopilot would come on, so the
+  ship is never handed back closer than it could brake.
+
+**Changed on the way, for every ship (my call, not asked for):** the
+worlds run on fixed circles, so a world never feels the other planets or
+(for a moon) the star the way a free ship does. Beside a world, that
+difference was a push from nowhere on the ship: beside the home moon as
+strong as the planet's own disturbance, and nothing stayed in orbit
+through it. Now a ship beside a world is carried as the world is, and
+feels only the true tides of the others (Lander::gravityAt, carryOf). Far
+from every world nothing changes. Flying past worlds, landing and taking
+off feel the same; only coasting near a world for minutes is different.
+
+Not built: an autopilot that lands, or one that flies you from world to
+world.
 
 ## Wind, and a camera that eases back
 
@@ -461,7 +522,7 @@ world orbits. On every world with life on it — not the airless moons —
 **crawlers** come up out of the ground there after dark, and the natural
 caves have **bats** whatever the hour. Built 2026-11-25; the rules below
 are first passes. The user's: crawlers at night, bats in the caves by day,
-a blade that cuts toward the mouse on the collector's button and has to be
+a blade that cuts toward the mouse on the beam's button and has to be
 drawn, right-click left for interacting, the Hollow Knight feel. The rest
 is my call, not yet confirmed.
 
@@ -498,8 +559,8 @@ is my call, not yet confirmed.
   an answer, and six seconds after you do it goes. One at a time. (The
   `serpents` knob; src/entities/serpent.h.)
 - **The blade** is everyone's from the start (a new player can land
-  at night). It is the hand tool's third mode: **Q** cycles collector → drill beam
-  → blade, and **1 / 2 / 3** pick one (the item bar), so you **draw it**
+  at night). It is the other hand tool: **Q** swaps the beam and the
+  blade, and **1 / 2** pick one (the item bar), so you **draw it**
   when something comes for you (the game says so, at most every 25 s, when
   something is coming and the blade is not out). Drawn, it is always out:
   held lit at a guard in your hand (the user: "When your light sword is out
@@ -546,7 +607,7 @@ is my call, not yet confirmed.
 - **Shelter.** None come up near a trading post (450 along the ground),
   and one that reaches the edge of its paving (215 either side of the
   stall, a kerb in the locals' paint and a lamp at each end) digs back in:
-  a post is safe ground at night. The paving is also why the drill beam won't
+  a post is safe ground at night. The paving is also why the beam won't
   dig there. None come up while you are underground (they will follow you into
   a hole they can drop into). They stop at the water's edge. In the ship
   you are out of reach; they give up after a few seconds.
@@ -567,7 +628,7 @@ pointing the sword, and less on the other side"; it swells only a little on
 a cut, eased, after the user found the bigger swell "flickery"), what glows
 down there, and **flares**. Any trader makes them to order:
 3 for 2 carbon, 1 ferrite and 10 credits, up to 12 carried (saved with the
-game). **4**, or a press on the Flare slot of the item bar, throws one
+game). **3**, or a press on the Flare slot of the item bar, throws one
 toward the aim, whatever is in your hand (G, the key it had first, still
 does); it bounces to rest and burns red for
 about half a minute, lighting a wide stretch of cave; at most 8 burn at
@@ -588,7 +649,7 @@ shapes, which is how you find your way; and open water keeps the sky's
 light on it, so a shore shows. It comes on through dusk (from the sun just
 under the horizon to well under it; at once on a world with no air). It is
 the caves' own dark, with the caves' lights: the suit lamp, the blade,
-flares, the jetpack's flame, a module's lamp, the collector's end, hot
+flares, the jetpack's flame, a module's lamp, the beam's end, hot
 rock. Night adds:
 
 - **Your ship** carries a lamp under it, thrown down past the tail (260
@@ -607,7 +668,7 @@ rock. Night adds:
   from space is unchanged.
 
 The first time you are out on foot in the full dark the game says the
-blade is a light ("3 draws it"). Mine, unconfirmed, is everything past
+blade is a light ("2 draws it"). Mine, unconfirmed, is everything past
 "dark at night like the caves": that the sky and the water stay lit, which
 things are lights and how far each reaches, the eyes, how quickly dusk
 comes, that it lifts from the air, and that it is as black as the caves
@@ -670,7 +731,7 @@ they have **rarity** ("We should add rarity to the stones if we can"), and
 **you may dig straight to a chest**
 (2026-12-03: "This isn't really an issue in minecraft. Digging is hard and
 annoying so maybe we shouldn't worry too much about people cutting
-ahead."). So no rock the drill beam cannot cut. For the deep: **a shaft
+ahead."). So no rock the beam cannot dig. For the deep: **a shaft
 may be deeper than the jetpack can climb** ("I think we can have a shaft
 deeper than the jet pack. They'll have to carve into the wall to make
 another launch spot."), and **no cave map and no trail** ("We don't really
@@ -719,7 +780,7 @@ down. What grows beside a chest stands behind it, so it is never hidden.
   to 110 near the top, 320 to 370 from 1,650 down), and one of: 3 flares, a
   few of the world's crystal, calcite, or glowcap, up to twice as many at
   the bottom of a network. Never gold: gold moves the objective on and
-  belongs to the collector.
+  belongs to Collector II.
 
 **Galaxy stones.** Eight of them: three common, three rare, two legendary.
 Each changes how one thing you already do works; none is a bigger number on
@@ -734,7 +795,7 @@ colour.
 | **Deep breath** | common | carbon gives twice the air | 5 carbon fills half the air bar, was a quarter |
 | **Leech** | rare | kills give hits back | one for every third kill (was 8% of the suit meter a kill, before hits) |
 | **Long edge** | rare | the blade is longer and reaches further | x1.35 |
-| **Coolant** | rare | the drill beam digs longer and cools faster | heats at 0.6 the rate, cools in half the time |
+| **Coolant** | rare | the beam digs longer and cools faster | heats at 0.6 the rate, cools in half the time |
 | **Spines** | legendary | whatever bites you takes a cut for it and is thrown back | one cut: kills a bat, half kills a crawler |
 | **Updraft** | legendary | a second jump in mid-air | one, until you next stand, climb or swim |
 
@@ -952,10 +1013,10 @@ Everything you can own, and nothing else:
 | **Suit** | Seals | 3 | air lasts 2x / 3x / 4x |
 | | Pack | 3 | carries 40 items stock, then 70 / 100 / 140 |
 | | Jetpack cell | 3 | the jetpack's fuel x2, x2.6, x3.1 (the starting tank was cut to 70% on 2026-12-05, the user: "the jet pack starts out over powered. We should make it about half of what it is currently"; 70% is about half the climb, 215 units where it was 430 on the home world; the cells still give what they did) |
-| **Tool** | Drill beam | 3 | every level overheats: the starter after 1.5 s of digging (5 s to cool), I after 4 s (3.5 s); then +35% / +75% cutting speed, 5 s / 6.5 s before it overheats (2.5 s / 2 s) |
-| | Collector | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
+| **Tool** | Drill beam (how the beam digs) | 3 | every level overheats: the starter after 1.5 s of digging (5 s to cool), I after 4 s (3.5 s); then +35% / +75% cutting speed, 5 s / 6.5 s before it overheats (2.5 s / 2 s) |
+| | Collector (how the beam collects) | 2 | you start with I; II mines **gold** and works 40% faster; III twice as fast |
 | | Scanner | unlock | a pulse that shows buried ore nearby for a few seconds |
-| | Blade | owned | the tool's third mode (Q, or 3): a click is a cut toward the cursor (see *Night*); not upgraded yet |
+| | Blade | owned | the other hand tool (Q, or 2): a click is a cut toward the cursor (see *Night*); not upgraded yet |
 
 ## The ladder
 
@@ -990,12 +1051,14 @@ three places that are already there.
 
 - **In your hands or at your hip: the item bar**, at the foot of the screen
   on foot (between the sticks on a phone). A slot each, under its number.
-  *Held* slots are the hand tools, **1 / 2 / 3**: one is in hand and the fire
-  button works it. *Quick* slots come after a rule: **4 flare, 5 scanner**.
+  *Held* slots are the hand tools, **1 the beam, 2 the blade** (three until
+  2026-12-06, when the collector and the drill beam became the one beam):
+  one is in hand and the fire button works it. *Quick* slots come after a
+  rule: **3 flare, 4 scanner**.
   A quick thing is used at once by its key or a press on its slot, whatever
   is in your hand, so the blade stays out when you throw a flare. A quick
   slot shows how many are left (dim at none) or its recharge, and joins the
-  bar once the thing is yours. After another rule, *build* slots: **6 a
+  bar once the thing is yours. After another rule, *build* slots: **5 a
   module**, taken in hand like a tool, and the fire button puts one up where
   the pointer shows (see *Modules*). (BarSlot / barUse in main.cpp; BAR in
   shell.html.)
@@ -1041,7 +1104,7 @@ you and is not lost with the pack. Flares are the first kit, and now show in
 the bag. A new item is a row in the table.
 
 **A phone's top row is three pills at most:** Map and Bag, with Warp in
-flight. Flare, Scan, Breathe and Fuel went to the bar and the meters; the
+flight. (Four since 2026-12-07: Auto, the autopilot, joins Warp in flight.) Flare, Scan, Breathe and Fuel went to the bar and the meters; the
 zoom buttons went (two fingers pinch); the Tool button went (the bar picks
 the tool); Use comes and goes (above). The galaxy is a tab of the map
 (*The maps: one menu, three tabs*); until 2026-12-04 a Galaxy pill joined
@@ -1092,7 +1155,7 @@ map. A module is a place that is.
   whoever is inside one you are not in is hidden. Inside: a lamp and a
   crate (your store). (There was a cot; the user: "lose the bed for now.
   You can't really use it at this point".)
-- **You put it up from the item bar** (6, once you have one: a *build*
+- **You put it up from the item bar** (5, once you have one: a *build*
   slot). In hand, the pointer shows where it would go, green if it may, and
   a click builds it. Aimed at open air it is set down on what is under the
   aim, its floor level with the highest ground beneath it (on a slope the
@@ -1196,15 +1259,57 @@ abandoned modules fading.
 
 ## What the hand tools are called
 
-(2026-11-30.) The **collector** takes things: plants, rocks, crystals, ore.
-The **drill beam** digs: tunnels and shafts. The **blade** is for what
-attacks you. They were the mining laser, the terrain cutter and the light
-sword. The user: "I feel like the Terrain Cutter and Mining Laser are easy
-to mix up on purpose", then "Let's go with collector and drill beam." The
-game told you to *cut* plants with the *mining* laser while the *cutter*
-was the one that mined into rock. So the words go with the names too: the
-collector gathers or takes, the drill beam digs. The code still says laser,
-cutter and sword.
+(2026-11-30, and 2026-12-06.) There are two: the **beam** and the
+**blade**. The blade is for what attacks you.
+
+**The beam takes things and digs.** Until 2026-12-06 that was two tools,
+the **collector** (plants, rocks, crystals, ore) and the **drill beam**
+(tunnels and shafts), on 1 and 2 with the blade on 3. The user: "Let's
+combine the collector and the drill so both functions are done by that."
+Now what the pointer is on says which it does:
+
+- **Something to collect** (a plant, a rock, a crystal, something growing
+  in a cave, ore showing in the rock): the brackets are round it, and
+  holding the button takes it. The beam is orange.
+- **Bare ground**: no brackets, and holding the button digs. The beam is
+  teal. Ore it comes to on the way it takes out, a piece at a time, and
+  then it digs on.
+- **A press that starts on something to collect only collects**, until you
+  let go: the ground under a plant is not dug out the moment the plant is
+  gone. A press that starts on the ground digs, and takes whatever it comes
+  to.
+- **Digging is what heats it** (decision 11). Overheated, it will not dig
+  until it has cooled, but it still collects.
+- **Ore it cannot take it burns**, as the drill beam did (the user,
+  2026-11-19: "we should make it so the minerals turn red and can be
+  destroyed by the cutting laser but it takes longer. So people can destroy
+  gold if they really want to instead of mining it."). That is gold before
+  Collector II, and anything once the pack is full. It digs up to the
+  clump, rests on it for 1.2 s while a line says what it is about to do,
+  then heats it red and burns it away in three times the time collecting it
+  would take. Let go and it cools. A clump that fills your pack part-way
+  through is left alone for the rest of that press.
+- **On a phone** the right stick aims it: the nearest thing to collect that
+  way, or with nothing there, a dig that way.
+
+The traders' two upgrades keep their names and are its two halves:
+**Drill beam** I to III (it digs longer before it overheats, cools faster,
+bites faster) and **Collector** II and III (it takes gold, and collects
+faster). The slot on the item bar is tagged with the Drill beam level.
+
+Mine, unconfirmed: the name "beam"; a press that starts on something only
+collecting; collecting while overheated; burning only what it cannot take,
+the 1.2 s before that starts, and sparing the clump that filled the pack;
+the blade moving to 2 and the flare, scanner and module to 3, 4 and 5;
+keeping two upgrades rather than making them one.
+
+The names before that (2026-11-30): they were the mining laser, the
+terrain cutter and the light sword. The user: "I feel like the Terrain
+Cutter and Mining Laser are easy to mix up on purpose", then "Let's go with
+collector and drill beam." The game told you to *cut* plants with the
+*mining* laser while the *cutter* was the one that mined into rock. So the
+words go with the names too: the beam gathers or takes, and it digs. The
+code still says laser (its collecting), cutter (its digging) and sword.
 
 ## The shop grows with you
 
@@ -1218,10 +1323,10 @@ step up puts the next few things on the shelf:
 
 | When | The traders add |
 |---|---|
-| to begin with | the drill beam |
+| to begin with | Drill beam (the beam digs longer) |
 | Drill beam I built (the caves are open) | seals, pack, jetpack cell; flares; modules |
 | Seals I built (the moon is in reach) | fuel tank, cargo bay |
-| landed on the moon, or holding its crystal | collector, scanner |
+| landed on the moon, or holding its crystal | Collector (the beam takes gold), scanner |
 | Collector II, or gold, or another planet | the star drive |
 
 Under the tiles a line says what brings more ("The traders build more once
@@ -1258,9 +1363,9 @@ The objective line walks a new player up the first rungs, one at a time:
 (n of 10 carbon). → 4. Go back to the ship and board it. → 5. Hold F to
 make fuel. → 6. Walk to the trading post (its trader talks you through it
 the first time). → 7. Sell something. → 8. Take 5 ferrite from rocks,
-and build Drill beam I (25 credits). → 9. Dig with it: press 2, hold the
-mouse button on the ground. → 10. Bring back calcite from a cave, with the
-waypoint at the cave's mouth; in the dark inside, press 3 for the blade.
+and build Drill beam I (25 credits). → 9. Dig with it: hold the mouse
+button on the ground. → 10. Bring back calcite from a cave, with the
+waypoint at the cave's mouth; in the dark inside, press 2 for the blade.
 → 11. Get Seals I. → 12. Land on the moon. → 13. Bring back moon crystal.
 → 14. Mine gold. → 15. Reach another planet. → 16. Collect every kind of
 crystal (n of N). → 17. Build the star drive. → 18. Jump.
@@ -1277,14 +1382,14 @@ trading post until they're up to speed."
 
 - **One thing to do per line**, in a few words: "Press E to step out of the
   ship", "Hold the mouse button on a plant to gather it (3 of 10 carbon)".
-  With another tool in hand the line first says "Press 1 to take the
-  collector".
+  With the blade in hand the line first says "Press 1 to take the
+  beam".
 - **A clip under the line** for the steps that are a skill: gathering
-  (the collector taken with 1, the cursor held on a tree until it comes
+  (the beam taken with 1, the cursor held on a tree until it comes
   apart and its carbon flies over), making fuel (F held, the gauge
   filling), and digging (added 2026-12-05, the user: "once we buy the drill
-  beam 1 it should show us a little tutorial on how to use it": the drill
-  beam taken with 2, held on the ground in front, then under the feet, and
+  beam 1 it should show us a little tutorial on how to use it": the beam
+  held on the bare ground in front, then under the feet, and
   the figure drops down the shaft it has dug). The dig step is done after
   a couple of seconds' digging with Drill beam I. A few seconds each, looping, recorded from the game itself
   (`trailers/tutorial_clips.mjs` into `assets/tutorial/`; record them again
@@ -1300,12 +1405,12 @@ trading post until they're up to speed."
   the cave to get calcite and recover it. It tells you that it's dark in
   there. Pull out your blade to light the way and defend against
   enemies."). In a cave's rooms on the calcite step (not down a hole of
-  your own), the line says "It's dark in here. Press 3 to pull out your
+  your own), the line says "It's dark in here. Press 2 to pull out your
   blade: it lights the way and fends off enemies", over a clip of the
   blade's light opening up in a dark cave and following where it points.
   Drawn there once, the step is done for good. Then, at the calcite with
   the blade still out and nothing after you for a few seconds, "Press 1
-  for the collector, and hold the mouse button on the calcite".
+  for the beam, and hold the mouse button on the calcite".
 - **The trader talks to you the first time.** Coming up to an open stall
   for the first time, its trader calls you over: the panel opens and they
   talk you through it in their speech bubble, a page at a time, each on the
@@ -1330,7 +1435,7 @@ waypoints ending after the calcite (from there a trader marks the way on
 request), the ferrite step added before Drill beam I, and how much digging
 ends the dig step. For the blade step: what counts as in the cave (under
 the ground and in or near one of its rooms), the step skipped if the blade
-is already out as you come in, the collector line at the calcite, and the
+is already out as you come in, the beam line at the calcite, and the
 flare tip held back until the blade step is done.
 
 ### Waypoints
@@ -1609,13 +1714,14 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
 ## Keys
 
 Ship: W thrust, A/D turn, Space tractor beam, E step out, **hold F to make
-fuel from carbon**, M map (tabs: 1 world, 2 system, 3 galaxy; M or Esc shuts it), **T warp** (open space only: see *Warp*), **J galaxy map**
+fuel from carbon**, M map (tabs: 1 world, 2 system, 3 galaxy; M or Esc shuts it), **T warp** (open space only: see *Warp*), **P autopilot** (see *The approach autopilot*), **J galaxy map**
 (jump from it with a star drive, clear of every world), **N name** the world
 you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the blade out, each click
-is a cut), the item bar: **1 / 2 / 3 collector / drill beam / blade** (or Q
-to cycle), **4 flare**, **5 scan**, **6 a module in hand** (or a press on a
+is a cut), the item bar: **1 the beam** (it takes what you point at, and
+digs into bare ground), **2 the blade** (or Q to swap them), **3 flare**,
+**4 scan**, **5 a module in hand** (or a press on a
 slot), **F air from carbon**, E trade / board / open a chest / open your
 module's store, W and S on a ladder between modules, Tab the bag (tabs:
 Suit with the galaxy stones, Ship, Module). The right mouse button is kept for interacting with things: it opens

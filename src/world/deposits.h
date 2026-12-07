@@ -20,7 +20,7 @@
 // its darkest shade, so gold glints out of the dark — weighted by the kind of
 // world. Long stretches of ground are rich, others barren.
 //
-// How they are found. Ore stops the drill beam: a bite that would cut
+// How they are found. Ore stops the beam's digging: a bite that would cut
 // into a clump is refused (it skips off in sparks), and the clump is revealed
 // — left standing in the tunnel wall. A bite that brings dug space within
 // REVEAL_GAP of a clump reveals it too. When a bite lands near a clump that
@@ -30,12 +30,13 @@
 //
 // How they are mined. A clump holds as many pieces as it yields — gold
 // nuggets, ferrite cubes, crystal shards: what you see is what you get — and
-// the collector takes them one at a time, each flying to the player as it
+// the beam takes them one at a time, each flying to the player as it
 // comes loose. What has been taken stays taken. With the last piece the lump
 // crumbles and leaves a pocket dug out of the rock where it was, which shows
 // the next clump of its vein.
 //
-// Or destroyed. The cutter held on a clump heats it instead (Ore::heat): it
+// Or destroyed. The beam held on a clump it cannot take (gold before
+// Collector II, anything into a full pack) heats it instead (Ore::heat): it
 // turns red, then orange, and after burnSeconds — a few times longer than
 // mining it would take — burns away to nothing, pocket and all. Nothing is
 // collected. Left alone before that, it cools again.
@@ -68,7 +69,7 @@ Vec2 pieceCenter(const Planet& p, const Planet::Ore& o, int k);
 // Cutter-seconds to burn a clump away (toughness x the oreBurn knob).
 float burnSeconds(Planet::Ore::Kind kind);
 
-// ---- The drill beam ---------------------------------------------------
+// ---- Digging ----------------------------------------------------------
 // The clump a bite (a circle, world space) would cut into, as an index into
 // p.ores, or -1. One still hidden is revealed first (appended to p.ores).
 int blocking(Planet& p, Vec2 world, float radius);
@@ -83,12 +84,12 @@ float glitter(const Planet& p, Vec2 world, float radius, Planet::Ore::Kind* kind
 // Returns how many it revealed.
 int scanWindow(Planet& p);
 
-// ---- The collector -------------------------------------------------------
+// ---- Collecting -------------------------------------------------------
 // Index of the revealed clump under `cursor`, within `range` of `from`, that
 // the tool at `eye` (a physical point) has a clear line to — or -1.
 int pick(const Planet& p, const CaveField::Frame& f, Vec2 cursor, Vec2 from, Vec2 eye, float range, float slack);
-// Per-frame upkeep: a clump the cutter has heated cools when left alone
-// (`burning` = the one under the cutter now, -1 = none).
+// Per-frame upkeep: a clump the beam has heated cools when left alone
+// (`burning` = the one it is burning now, -1 = none).
 void update(Planet& p, float dt, int burning);
 // Take a clump out — mined or burnt: gone for good, its pocket dug out of
 // the rock (returned for the texture upload), and any neighbours the pocket
@@ -97,8 +98,8 @@ CarveMap::Rect extract(Planet& p, int idx);
 
 // Draw the revealed clumps. Inside an active world-space batch, after the
 // body pass (they sit in the rock, over it) and before the front-ground veil.
-// `hot` is the index under the collector, `burning` the one under the
-// cutter (-1 = none).
+// `hot` is the index the beam is taking, `burning` the one it is burning
+// (-1 = none).
 void draw(Renderer2D& r, const Planet& p, const CaveField::Frame& f, int hot, int burning);
 
 // The scanner: every clump within `range` of a world point that is still in

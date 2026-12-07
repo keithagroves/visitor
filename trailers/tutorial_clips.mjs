@@ -101,15 +101,15 @@ function finish(raw, name, crop, seconds) {
     console.log(name, (fs.statSync(out).size / 1024).toFixed(0) + ' KB');
 }
 
-// Gather: take the collector (1), then hold the mouse button on a plant
-// until it comes apart and its carbon flies to you, and once more.
+// Gather: take the beam (1), then hold the mouse button on a plant until it
+// comes apart and its carbon flies to you, and once more.
 async function gather() {
     const rig = await launch({ width: W, height: H, base });
     await setup(rig);
     await rig.call('debugParkAt', -93);
     await rig.wait(2500);
     await stepOut(rig);
-    await tap(rig, '2');                          // the drill beam in hand: the clip takes the collector
+    await tap(rig, '2');                          // the blade in hand: the clip takes the beam
     await rig.wait(400);
     // The pickup feed, beside the figure, where the crop sees it.
     await rig.page.addStyleTag({ content: '#pickups { right: auto !important; left: calc(50% + 70px) !important; bottom: auto !important; top: calc(50% - 150px) !important; flex-direction: column !important; }' });
@@ -118,9 +118,9 @@ async function gather() {
     const rec = await rig.record(raw, { fps: FPS });
     const keyAt = [W / 2 - 290, H / 2 - 150];
     await rec.play(0.6);
-    await keyCap(rig, '1', 'the collector', keyAt[0], keyAt[1], true);
+    await keyCap(rig, '1', 'the beam', keyAt[0], keyAt[1], true);
     await rig.down('1'); await rec.play(0.15); await rig.up('1');
-    await keyCap(rig, '1', 'the collector', keyAt[0], keyAt[1], false);
+    await keyCap(rig, '1', 'the beam', keyAt[0], keyAt[1], false);
     await rec.play(0.6);
     await keyCap(rig, '');
     // Over to the nearest plant (the waypoint's mark is on it), and hold.
@@ -181,8 +181,8 @@ async function fuel() {
     finish(raw, 'fuel', [480, 270, 0, 0], seconds);
 }
 
-// Drill: with Drill beam I built, take the drill beam (2) and hold the mouse
-// button on the ground in front: it digs a hole, then on down into it.
+// Drill: with Drill beam I built, hold the mouse button on the bare ground
+// in front with the beam: it digs a hole, then on down into it.
 async function drill() {
     const rig = await launch({ width: W, height: H, base });
     await setup(rig);
@@ -197,13 +197,7 @@ async function drill() {
     await mouseTo(rig, W / 2 + 60, H / 2 - 60);
     const raw = path.join(tmpDir, 'drill-raw.mp4');
     const rec = await rig.record(raw, { fps: FPS });
-    const keyAt = [W / 2 - 290, H / 2 - 120];
-    await rec.play(0.5);
-    await keyCap(rig, '2', 'the drill beam', keyAt[0], keyAt[1], true);
-    await rig.down('2'); await rec.play(0.15); await rig.up('2');
-    await keyCap(rig, '2', 'the drill beam', keyAt[0], keyAt[1], false);
-    await rec.play(0.5);
-    await keyCap(rig, '');
+    await rec.play(0.8);
     // Down to the ground in front, and hold; then a little deeper.
     const glide = async (x, y, n = 12) => {
         const from = await rig.eval(() => { const c = document.getElementById('rec-cursor'); return [parseFloat(c.style.left), parseFloat(c.style.top)]; });
@@ -228,7 +222,7 @@ async function drill() {
     finish(raw, 'drill', [720, 405, W / 2 - 360, H / 2 - 110], seconds);
 }
 
-// Blade: in the dark of a cave, take the blade (3): its light opens up
+// Blade: in the dark of a cave, take the blade (2): its light opens up
 // round you and goes where it points; a cut or two.
 async function blade() {
     const rig = await launch({ width: W, height: H, base });
@@ -236,7 +230,7 @@ async function blade() {
     await rig.call('debugParkAt', -93);
     await rig.wait(2500);
     await stepOut(rig);
-    // Past the calcite step (no mark to show), the collector in hand, in the
+    // Past the calcite step (no mark to show), the beam in hand, in the
     // first room of a cave.
     await rig.eval(() => { Module._debugSetUpgrade(6, 1); Module._debugProgress(1 | 2 | 4 | 64 | 256 | 512 | 1024, -1); Module._debugGive(9, 1); });
     await tap(rig, '1');
@@ -247,9 +241,9 @@ async function blade() {
     const rec = await rig.record(raw, { fps: FPS });
     const keyAt = [W / 2 - 290, H / 2 - 150];
     await rec.play(0.8);
-    await keyCap(rig, '3', 'the blade', keyAt[0], keyAt[1], true);
-    await rig.down('3'); await rec.play(0.15); await rig.up('3');
-    await keyCap(rig, '3', 'the blade', keyAt[0], keyAt[1], false);
+    await keyCap(rig, '2', 'the blade', keyAt[0], keyAt[1], true);
+    await rig.down('2'); await rec.play(0.15); await rig.up('2');
+    await keyCap(rig, '2', 'the blade', keyAt[0], keyAt[1], false);
     await rec.play(0.9);
     await keyCap(rig, '');
     const glide = async (x, y, n = 18) => {
