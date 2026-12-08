@@ -2221,8 +2221,13 @@ static void setMyHue(int hue) {
 // The ship drops in over the home world, as at the very start: a new game,
 // or arriving in a new system after a jump. Moves things; owns nothing.
 // `crash`: it comes down broken instead (a new game: beginCrash).
+static float gCrashT = -1.0f;                   // seconds into the new game's fall (-1 = not falling: beginCrash)
 static void beginCrash(float angle);
 static void startRun(bool crash = false) {
+    // (No fall left over: the page readies a new game behind the title, and
+    // that one comes down broken. Arriving through a jump starts a run over
+    // it, and the crash used to play out when the ship touched down.)
+    gCrashT = -1.0f;
     app.lander.reset();
     gShipBlown = false;
     app.lander.fuel = std::min(gDebug.startFuel, maxFuel());     // enough to get down, no more
@@ -3172,7 +3177,6 @@ static bool shipToFetch(int post) {
 static constexpr int MEND_FERRITE = 5;          // what the hull takes
 static constexpr int MEND_CALCITE = 5;          // ...and the engine
 static constexpr int REPAIR_TILE = 99;          // the mending, as a tile on the Equipment tab (the page: UPGRADES[99])
-static float gCrashT = -1.0f;                   // seconds into the new game's fall (-1 = not falling: beginCrash)
 static std::string repairTile(bool hold);
 static int mendTalk(bool hold);
 static int mendShip();
@@ -3704,6 +3708,7 @@ static void parkShip(int idx, float angle, float fuel) {
     app.view.rotation = 90.0f - atan2d(g.y, g.x);
 }
 
+static void arriveInOrbit();   // (with the autopilot)
 static void applySave() {
     auto num = [](const char* k, double def = 0.0) { return (long long)svNum(k, def); };
     app.jumps = (int)num("jumps");
@@ -3757,6 +3762,7 @@ static void applySave() {
         recallSystem();
         startRun();
         app.lander.fuel = std::min(std::max(fuel, gDebug.startFuel), maxFuel());
+        arriveInOrbit();
     }
     // Online: any room of mine the server's log lacks (built playing alone).
     publishRooms();
@@ -6654,7 +6660,8 @@ static void recallSystem() {
 
 // The drive has spooled up: the star you picked. Everything you own comes
 // with you, the drive too; this system is remembered (rememberSystem), the
-// page reloads into the new seed and drops you in over its home world. Where
+// page reloads into the new seed and puts you in orbit round its home world
+// (arriveInOrbit). Where
 // a star is, and what is there, is the same for everyone (Galaxy), so
 // whoever picks the same star arrives in the same system.
 static void finishJump() {
@@ -11639,6 +11646,44 @@ static void autoOn(int idx) {
     notice("Autopilot on: making orbit round " + displayName(p) + ". Steer to take the ship back");
     autoShow();
 }
+// Through a jump: the ship comes out in the orbit the autopilot keeps round
+// the new system's home world (the user, 2026-12-08: "Maybe it should take
+// us into orbit of a planet instead"), over the place a drop-in would have
+// come down by (startRun has picked it), the autopilot holding it. From there
+// you go down yourself, or anywhere else.
+static void arriveInOrbit() {
+    const int idx = app.homeIdx;
+    const Planet& p = app.planets[idx];
+    AutoOrbit o = autoOrbit(idx);
+    Lander& l = app.lander;
+    Vec2 out = (l.pos - p.center).normalize();     // (startRun's drop spot)
+    int sense = o.tidal ? o.holds : 1;
+    float turns = 0.0f;
+    if (p.orbitParent >= 0 && p.orbitParent < (int)app.planets.size()) {
+        Vec2 line = p.center - app.planets[p.orbitParent].center;
+        turns = (atan2f(out.y, out.x) - atan2f(line.y, line.x)) / (2.0f * (float)M_PI) * (float)sense;
+    }
+    float trackR, trackOut, trackRound;
+    autoTrack(idx, sense == o.holds ? -1 : 1).at(turns, trackR, trackOut, trackRound);
+    Vec2 along = Vec2(-out.y, out.x) * (float)sense;
+    l.pos = p.center + out * trackR;
+    l.vel = p.orbitVel + out * trackOut + along * trackRound;
+    l.rotation = l.targetRotation = atan2d(along.y, along.x) + 90.0f;   // nose along the way it goes
+    app.state = PLAYING;
+    app.autoBody = idx;
+    app.autoSense = sense;
+    app.autoHold = true;
+    app.autoRest = app.autoBurn = false;
+    app.autoKeys = false;
+    autoShow();
+    notice("In orbit round " + displayName(p) + ": the autopilot is holding it. Steer to take the ship back");
+    float alt = std::max(1.0f, trackR - p.surfaceRadius(atan2d(out.y, out.x)));
+    app.camAlt = alt;
+    app.view.focusX = l.pos.x;
+    app.view.focusY = l.pos.y;
+    app.view.scale = std::fmin(gDebug.cameraGroundZoom, app.height * gDebug.cameraFraming / alt);
+}
+
 // Off: `why` is said, if anything; that world is done with until the ship
 // has been away from it.
 static void autoOff(const char* why) {

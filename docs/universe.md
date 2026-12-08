@@ -148,6 +148,14 @@ Each stage leaves the game playable.
   (Stage 5), get marks.
 - **The jump itself is unchanged:** the spool-up, the white-out and the reload,
   into the seed you picked.
+- **Arriving (2026-12-08):** the ship comes out in orbit round the new
+  system's home world, over a trading post, with the autopilot holding the
+  orbit (`arriveInOrbit`): you take it down yourself. The user, after a jump
+  had dropped them in and then played the new game's crash: "Maybe it should
+  take us into orbit of a planet instead." (The crash was a leftover: the
+  page readies a new game behind the title, which starts falling, and the
+  run a jump starts never stopped that fall.) My calls, unconfirmed: the home
+  world, the orbit the autopilot keeps, and the place above the post.
 - **Range:** **Decide.** Default: the drive reaches 3 cells, and further drive
   upgrades reach 6, then 12. This makes range part of the equipment ladder in
   [gameplay.md](gameplay.md). **Taken.** Star drive II is 5,000 credits, 15 of
