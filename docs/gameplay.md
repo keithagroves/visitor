@@ -164,7 +164,19 @@ world and landing on it first pay credits (the locals buy your survey), in
 place of the old score bonuses.
 
 **10. Fuel is made from carbon.** (Changed 2026-11-27: it used to refill
-for free on every landing.) The ship drops in with a little over what a shaky
+for free on every landing.) **Since 2026-12-07 the ship makes it by itself
+while it is parked; F no longer does** (the user: "I feel like the fuel
+system is a little weird", then picked this from four ideas). Parked and
+not broken, the ship turns one carbon into 8 fuel every 0.6 s (about 13 fuel
+a second; a stock tank fills from empty in about 12 s) until the tank is
+full: from the hold first, and while you are aboard from your pack too, all
+but 5 (one quarter of the air bar). On foot it goes on with what is in the
+hold. The FUEL gauge says "Making fuel" while it does, and a notice says
+what it made when it stops. Not in flight: adrift with an empty tank, the
+carbon aboard is no use until you are down, so R (a rescue) is the way out.
+F aboard only says how it works now. (`updateRefinery`, `REFINE_EVERY`,
+`CARBON_KEEP` in main.cpp; the rate, the 5 kept and parked-only are my calls,
+unconfirmed.) What follows is how it was before: The ship drops in with a little over what a shaky
 landing takes (20 of the stock 160) and landing no longer tops it up. **F
 held aboard** (or a press held on the FUEL gauge) turns carbon into fuel, 8 a
 piece, one piece after another for as long as it is held, parked or adrift:
@@ -179,6 +191,9 @@ anyone: landed on under 6 fuel, **R calls a rescue** (as adrift with an empty
 tank: the cargo is lost), and a rescue always sets you down on a world where
 plants grow, with 20 fuel. Arriving in a new system after a jump starts with what the jump left in the tank, never less than 20
 too. The tank is saved; a bigger tank is room, not fuel.
+(Since 2026-12-07 a new game starts with the ship broken, and the traders
+fill the tank when they mend it: see *The ship comes down broken*. The
+20-fuel drop is now what a rescue, a jump and an old save get.)
 
 **11. Drill beam I is the first thing you buy.** (Revised 2026-11-29: the user
 asked to start the player off with a limited drill beam, "there is a cool down
@@ -215,7 +230,7 @@ easier. What you buy changes where you can land and how long you can stay,
 not how well you fly.
 
 **14. An objective line, not a quest system.** One line on the HUD that
-always says the next rung ("Hold F to make fuel from your carbon", "Bring
+always says the next rung ("Take your carbon to the trading post and sell it", "Bring
 back moon crystal"). No dialogue trees, no quest log, no story. (Since
 2026-12-02 it shows in full when it changes and on landing, then dims to a
 smaller line: the HUD keeps to the suit and what the moment needs.)
@@ -1323,6 +1338,7 @@ step up puts the next few things on the shelf:
 
 | When | The traders add |
 |---|---|
+| while your ship is broken (a new game) | nothing but Ship repair; the line under it says "The traders build more once your ship is mended" |
 | to begin with | Drill beam (the beam digs longer) |
 | Drill beam I built (the caves are open) | seals, pack, jetpack cell; flares; modules |
 | Seals I built (the moon is in reach) | fuel tank, cargo bay |
@@ -1357,11 +1373,17 @@ credits prove you have **worked**. Every upgrade costs both.
 
 ## The first ten minutes
 
-The objective line walks a new player up the first rungs, one at a time:
+The objective line walks a new player up the first rungs, one at a time.
+Since 2026-12-07 a new game starts with the ship down and broken, and the
+first rungs are mending it (*The ship comes down broken*, below): gather
+10 carbon, sell it, dig 5 ferrite for the hull (the trader gives you the
+blade), bring 5 calcite from a cave for the engine, then lift off and land
+again. After that the list goes on from step 11. The list as it was, still
+what a save that never crashed follows:
 
 1. Land. → 2. Press E to step out. → 3. Hold the mouse button on a plant
-(n of 10 carbon). → 4. Go back to the ship and board it. → 5. Hold F to
-make fuel. → 6. Walk to the trading post (its trader talks you through it
+(n of 10 carbon). → 4. Go back to the ship and board it. → 5. Parked,
+it makes fuel from the carbon (F held, until 2026-12-07). → 6. Walk to the trading post (its trader talks you through it
 the first time). → 7. Sell something. → 8. Take 5 ferrite from rocks,
 and build Drill beam I (25 credits). → 9. Dig with it: hold the mouse
 button on the ground. → 10. Bring back calcite from a cave, with the
@@ -1438,6 +1460,111 @@ the ground and in or near one of its rooms), the step skipped if the blade
 is already out as you come in, the beam line at the calcite, and the
 flare tip held back until the blade step is done.
 
+### The ship comes down broken
+
+(2026-12-07. The user: "Let's change the tutorial so your ship is broken.
+... mainly you drop in on the planet and it shows you how to harvest
+carbon, then you go sell it, and then they tell you how to dig and you go
+get some ferrite, and then they gift you the sword and you go use it in the
+cave to get calcite. They then use the calcite to fix your ship.")
+
+- **The fall.** Play, and the ship comes down on its own: from high over
+  the world and off to one side, trailing smoke and sparks, rocking, in
+  three seconds; it hits beside the trading post (within 520 of it, where
+  the hold can still be sold from), tips over at 18 degrees, throws up
+  earth, smoke and embers, and the screen shakes. A banner: "Crash landing.
+  Your ship came down hard by a trading post. It won't fly again until it
+  is mended." No first landing to fly.
+- **Broken.** Smoke rises from the crack and the engine, with now and then
+  a spurt of sparks. W does nothing but cough smoke ("It won't lift off:
+  the hull is split and the engine is dead. The trader at the post can mend
+  it"). The HUD says BROKEN, "SHIP DOWN". You start without the blade; the
+  beam is all you have. A broken ship is still somewhere to shelter: at
+  night the line says "It is dark out here, and the crawlers are coming
+  out. Your ship keeps you safe".
+- **The task line.** "Press E to step out of the ship" → "Press A or D to
+  walk" → "Press W to jump" → "Hold Space to fly with your jetpack" (see
+  *First steps*, below) → "Hold the mouse
+  button on a plant to gather it (n of 10 carbon)" → "Take your carbon to
+  the trading post and sell it" (the trader's welcome, told the ship came
+  down smoking) → "Dig down to ferrite: hold the mouse button on bare
+  ground. Let the beam cool when it steams (n of 5 ferrite)", with the dig
+  clip and a waypoint at the nearest buried ferrite ("Ferrite: dig down",
+  a shallow clump before a deep one) → "Take the ferrite to the trader to
+  mend your hull" → on Equipment, **Ship repair**, Mend → the hull is
+  patched and the trader gives you **the blade** for the dark and the bats
+  → "Bring calcite from a cave ... (n of 5)", with the cave waypoint and the
+  blade-in-the-dark step → "Take the calcite to the trader to mend your
+  engine" → Mend → "Your ship is mended", the tank filled → "Your ship
+  flies again: go back and press E to board it" → "Hold W to lift off" →
+  "Now land again". Then the moon, as before.
+- **The shop** offers nothing but Ship repair while the ship is broken
+  (*The shop grows with you*). Ship repair is a tile like any upgrade, in
+  two steps: hull (5 ferrite) then engine (5 calcite), no credits.
+- **The ferrite is near the top** (added 2026-12-07, the user asked "why
+  is the ferrite so deep?", then: "maybe just make ferrite more common on
+  the surface level only and then keep it pretty much the same
+  underneath"). Ferrite was as likely 300 down as 50 down, so most of it
+  was deep, and in a poor stretch the nearest shallow clump could be 760
+  away. Now the top of the ground, on every world, holds more ferrite,
+  24–70 under the surface; below that, nothing changed. From the post on
+  seed 1 the waypoint's ferrite went from 740 away to 46. See
+  docs/architecture/world.md, *Buried ore*. `WORLD_GEN` is 4: the hosted
+  server starts each system's log afresh. My numbers, unconfirmed.
+- **Who gets it.** A new game only. A save from before it has no
+  `broken` field, reads 0 and flies as it did; there was no version bump.
+
+My calls, all unconfirmed: ferrite mends the hull and the blade comes with
+that mend (the user said "they gift you the sword" after the ferrite; I made
+the gift part of the hull repair rather than a separate step); 5 ferrite and
+5 calcite; the crash happens on its own, with no landing first; the tank
+filled on the engine mend (so the make-fuel step is skipped unless the tank
+runs low later); no credits for the repair; the shop held back while broken;
+the old-save rule above. In code: `App::broken` (2 hull and engine, 1
+engine, 0 flies), `F_MENDED`, `beginCrash` / `crashImpact` /
+`updateBrokenShip` / `mendShip` / `mendTalk` in main.cpp; `REPAIR` (99) and
+`mendLine` in shell.html. Test hooks: `?notitle&wreck` starts broken without
+the title, `Module._debugBroken(n)` sets it, `GAME_DUMP.broken` and
+`GAME_DUMP.crashT` (the fall's clock, -1 when down).
+
+### Where the task line is
+
+(2026-12-07. The user: "The tutorial instruction are a little hidden. Maybe
+the should appear in the middle of the screen or up top.") The task line is
+no longer a row at the top of the HUD panel but a card of its own at the top
+middle of the screen: NEXT over the step in large type, the step's clip
+under it, glowing like a waypoint's tag. A new step slides in and glows
+three times (a count going up, "3 of 10 carbon", does not). After 15 s it
+sits back, smaller and calmer, but stays up. Event banners ("Crash
+landing") come up under it. Hidden while a map is open. On a phone it is
+one smaller line between the HUD and the Map and Bag buttons, and the
+steps speak of the sticks from the start (they used to say keys until a
+thumb touched a stick). My calls, unconfirmed: top middle rather than the
+middle of the screen (the middle is where the ship, the figure and the
+LANDED message are), the look, the glow, and still going quiet after 15 s.
+(`#topstack`, `#hud-obj` in shell.html.)
+
+### First steps
+
+(2026-12-07. The user: "We should remove the on foot pop up. It's way to
+much information. Maybe we can add tutorials for basic movements before
+harvesting.") The card that came up each time you stepped out, with every
+key and rule for being on foot, is gone. In its place, before the first
+gathering, the task line teaches getting about, one thing at a time, each
+done as soon as you do it: "Press A or D to walk" (a second's walking on
+the ground), "Press W to jump" (one jump), "Hold Space to fly with your
+jetpack" (half a second on it). On a phone: "Push the left stick left or
+right to walk", "Flick the left stick up to jump", "Jump, and keep the left
+stick up to fly with your jetpack". Both openings get them, broken ship or
+not. Anything else the card said is in the key menu (H) and the help.
+My calls, unconfirmed: these three and no more (sliding, swimming, the bag,
+health and air are left to the key menu and to when they come up), how much
+of each counts. Each has a clip under the line (added 2026-12-07, the user:
+"can we add videos for those as well?"): walk (D held, then A), jump (W,
+twice), jet (Space held, up and back down), close on the figure with the key
+cap in the corner; `walk`, `jump`, `jet` in `trailers/tutorial_clips.mjs`. (`moveStep` in objective(),
+`F_WALKED`, `F_HOPPED`, `F_JETTED`.)
+
 ### Waypoints
 
 One mark at a time: a ring and a light where the thing is, a point coming
@@ -1496,7 +1623,7 @@ call, unconfirmed:
   each plant taken is seen to be a step. It says how: hold the mouse button
   on a plant (on a phone, the right stick).
 - **Then fuel, then the post.** With the carbon in hand the line sends you
-  back to the ship to hold F, so the ship is fit to fly before you wander
+  back to the ship (to hold F, until 2026-12-07; now boarding is enough), so the ship is fit to fly before you wander
   off, and only then to the post. The walk and the sale now say what to
   bring ("it buys rocks and crystals").
 - **If nothing grows in sight**, the waypoint shows the way to the nearest
@@ -1713,8 +1840,8 @@ Good ideas that wait until the loop above is fun. Parked, not dropped:
 
 ## Keys
 
-Ship: W thrust, A/D turn, Space tractor beam, E step out, **hold F to make
-fuel from carbon**, M map (tabs: 1 world, 2 system, 3 galaxy; M or Esc shuts it), **T warp** (open space only: see *Warp*), **P autopilot** (see *The approach autopilot*), **J galaxy map**
+Ship: W thrust, A/D turn, Space tractor beam, E step out (parked, the ship makes fuel from
+the carbon you carry by itself; F aboard only says so, since 2026-12-07), M map (tabs: 1 world, 2 system, 3 galaxy; M or Esc shuts it), **T warp** (open space only: see *Warp*), **P autopilot** (see *The approach autopilot*), **J galaxy map**
 (jump from it with a star drive, clear of every world), **N name** the world
 you have charted, **R rescue** (after a crash, adrift with an
 empty tank, or parked on too little to lift off). On foot: A/D walk,

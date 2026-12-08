@@ -71,6 +71,16 @@ constexpr float MAX_DEPTH = 3000.0f;   // nothing deeper than this
 // richness. Tuned so that tunnelling turns up a find every ten seconds or so
 // (see docs/architecture/world.md).
 constexpr float BASE_CHANCE = 0.58f;
+// The top of the ground: a square whose middle is within SHALLOW_CELL of the
+// surface holds a ferrite vein more often (SHALLOW_CHANCE, less the poorer
+// the stretch, but never as poor as below), laid along just under the
+// surface, SHALLOW_LO to SHALLOW_HI down. (The user, 2026-12-07, asked why
+// the ferrite was so deep: "maybe just make ferrite more common on the
+// surface level only and then keep it pretty much the same underneath".
+// The squares below are as they were.)
+constexpr float SHALLOW_CELL = 90.0f;
+constexpr float SHALLOW_CHANCE = 0.8f;
+constexpr float SHALLOW_LO = 24.0f, SHALLOW_HI = 70.0f;
 
 // One clump of the grid, before anything is known about it.
 struct Clump {
@@ -125,7 +135,9 @@ int cell(const Planet& p, int cx, int cy, Clump out[MAX_VEIN]) {
     float n = noise1(p.seed * 7919u + 17u, along / 1500.0f);
     float regional = 0.2f + 1.6f * n * sqrtf(n);
     float deep = 1.0f + 0.2f * smooth(150.0f, 700.0f, d);
-    float chance = BASE_CHANCE * gDebug.oreRichness * regional * deep;
+    const bool top = d < SHALLOW_CELL;
+    float chance = top ? SHALLOW_CHANCE * gDebug.oreRichness * std::min(1.0f, 0.55f + 0.35f * regional)
+                       : BASE_CHANCE * gDebug.oreRichness * regional * deep;
     if (rng.next01() >= std::min(chance, 0.9f)) return 0;
 
     float w[3];
@@ -134,6 +146,7 @@ int cell(const Planet& p, int cx, int cy, Clump out[MAX_VEIN]) {
     if (total <= 0.0f) return 0;
     float k0 = rng.next01() * total;
     Kind kind = k0 < w[0] ? Ore::Ferrite : (k0 < w[0] + w[1] ? Ore::Crystal : Ore::Gold);
+    if (top) kind = Ore::Ferrite;                   // (the top is ferrite's alone)
 
     // A vein: a few clumps in a wandering line, roughly along the ground
     // (the way strata run), each a little apart from the last. (Its kind
@@ -173,7 +186,18 @@ int cell(const Planet& p, int cx, int cy, Clump out[MAX_VEIN]) {
     }
     float room = 0.5f * CELL - MAX_SIZE - 2.0f;
     float jx = std::max(0.0f, room - 0.5f * (mx.x - mn.x)), jy = std::max(0.0f, room - 0.5f * (mx.y - mn.y));
-    Vec2 shift = mid - (mn + mx) * 0.5f + Vec2(rng.range(-jx, jx), rng.range(-jy, jy));
+    Vec2 shift;
+    if (top) {
+        // Its middle a little way under the surface, straight down from the
+        // square's middle (kept inside the square).
+        float td = rng.range(SHALLOW_LO, SHALLOW_HI);
+        Vec2 want = mid * ((p.surfaceRadius(ang) - td) / r);
+        want.x = std::clamp(want.x, mid.x - jx, mid.x + jx);
+        want.y = std::clamp(want.y, mid.y - jy, mid.y + jy);
+        shift = want - (mn + mx) * 0.5f;
+    } else {
+        shift = mid - (mn + mx) * 0.5f + Vec2(rng.range(-jx, jx), rng.range(-jy, jy));
+    }
     int found = 0;
     for (int k = 0; k < count; k++) {
         Vec2 c = pos[k] + shift;

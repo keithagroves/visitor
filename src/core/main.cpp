@@ -1521,16 +1521,26 @@ struct App {
     // have jumped through. All of it goes in the save.
     enum Flag : unsigned int {
         F_LANDED = 1u, F_POST = 2u, F_SOLD = 4u, F_MOON = 8u, F_PLANET = 16u, F_JUMPED = 32u,
-        F_FUELED = 64u,      // made fuel from carbon (F aboard)
+        F_FUELED = 64u,      // the ship has made fuel from carbon (parked: updateRefinery)
         F_ROOMED = 128u,     // has put a room up
         F_DUG = 256u,        // dug with Drill beam I (the task line's step after it is built)
         F_TALKED = 512u,     // a trader has told you how trading works (the first time at a post)
         F_BLADED = 1024u,    // drew the blade in a cave (the task line's step on the way to calcite)
+        F_MENDED = 2048u,    // began with the ship down broken, and the locals have mended it (the task line's steps after)
+        F_WALKED = 4096u,    // walked a little on foot (the task line's first steps out of the ship: moveStep)
+        F_HOPPED = 8192u,    // jumped (F_JUMPED is the star drive's jump)
+        F_JETTED = 16384u,   // flew a little with the jetpack
     };
     unsigned int flags = 0;
     unsigned int everHeld = 0;
     int lastPostPlanet = -1, lastPostIdx = -1;
     int jumps = 0;
+    // A new game begins with the ship coming down hard by a trading post,
+    // broken, and the locals' price for mending it is the first jobs (see
+    // "The ship comes down broken"): 2 = the hull split and the engine dead,
+    // 1 = the hull mended (and the blade given) but the engine still dead, 0
+    // = it flies. A save from before reads 0.
+    int broken = 0;
     Trade::System sys;              // the system's crystals, by role (recipes)
     // The suit's AIR (decision 5; the player reads AIR, the code still says
     // suit): 1 = full. Drains on worlds you cannot breathe on, refills in the
@@ -1547,13 +1557,12 @@ struct App {
     int xp = 0;                     // experience, from what you have killed (playerLevel; kept as visitor:xp)
     int leechKills = 0;             // kills toward the Leech stone's next hit
     bool prevAirKey = false;
-    // Making fuel (F held aboard: pourFuel): a pour under way, what it has
-    // used and made so far, and when the next piece goes in.
-    bool pouring = false;
-    bool pourOver = false;          // it ended by itself (full, or no carbon left): nothing more until F is let go
-    float pourIn = 0.0f, pourHeld = 0.0f;
-    int pourCarbon = 0;
-    float pourMade = 0.0f;
+    // The ship making fuel while it is parked (updateRefinery): under way,
+    // what it has used and made so far, and when the next piece goes in.
+    bool refining = false;
+    float refineIn = 0.0f;
+    int refineCarbon = 0;
+    float refineMade = 0.0f;
     // Time warp in open space (T): 1, 4 or 16 simulation steps a frame.
     int warp = 1;                   // the warp asked for: 1 (off), 4 or 16 frames of the ship's flight a frame
     float warpRate = 1.0f;          // ...and what it is running at now (it eases up and back)
@@ -1660,6 +1669,7 @@ struct App {
     std::string charmsTold;                     // what the page was last told of them
     int airJumps = 0;                           // jumps made since leaving the ground (Charm::UPDRAFT)
     bool prevUpKey = false;                     // the jump key, last frame (a second jump is a fresh press)
+    float walkedT = 0.0f, jettedT = 0.0f;       // seconds walked / on the jetpack, toward F_WALKED / F_JETTED
     // The front door: the simulation waits while the title screen is up.
     bool titleOpen = true;
     bool hasSave = false;           // a save for this system was found at start
@@ -2077,6 +2087,10 @@ static Pickings pickingsNear(const Planet& p, float angle, float reach) {
 // ranch (-90 degrees), beside the home world's first post. The capture rig
 // and the tests (?notitle) drop in at the ranch every time.
 static constexpr float DROP_NEAR = 400.0f, DROP_FAR = 750.0f, DROP_STEP = 50.0f;   // how far to one side of the post
+// A new game's ship comes down broken (see "The ship comes down broken"), no
+// further off than this: near enough that a trader at the post reaches its
+// hold (HOLD_REACH), and the locals mend it where it lies.
+static constexpr float CRASH_FAR = 520.0f;
 static constexpr float DROP_SIGHT = 350.0f;        // about what is on screen either way of a parked ship
 static constexpr int   DROP_GREEN = 20;            // carbon growing in sight: plenty for the first job (FIRST_CARBON), twice over
 static constexpr float DROP_DOWN = 1.0f;           // minutes: about what the first landing takes
@@ -2102,15 +2116,15 @@ static float dropHour(float postAngle, float sunAngle, float turn) {
 }
 
 // The places a ship might come down beside a post: every DROP_STEP from
-// DROP_NEAR to DROP_FAR, to each side. For each one that is dry: its angle,
-// the carbon growing in sight of it, and how uneven a ship's width of ground
-// is there.
+// DROP_NEAR to `far` (DROP_FAR, or CRASH_FAR), to each side. For each one
+// that is dry: its angle, the carbon growing in sight of it, and how uneven a
+// ship's width of ground is there.
 struct DropPlace { float angle; int carbon; float uneven; };
-static std::vector<DropPlace> dropPlaces(const Planet& p, int post) {
+static std::vector<DropPlace> dropPlaces(const Planet& p, int post, float far = DROP_FAR) {
     std::vector<DropPlace> out;
     const float perDeg = p.baseRadius * DEG2RAD;
     for (float side = -1.0f; side <= 1.0f; side += 2.0f)
-        for (float off = DROP_NEAR; off <= DROP_FAR + 0.5f; off += DROP_STEP) {
+        for (float off = DROP_NEAR; off <= far + 0.5f; off += DROP_STEP) {
             float a = p.outposts[post].angle + side * off / perDeg;
             if (p.overWater(a)) continue;
             float lo = 1e30f, hi = -1e30f;
@@ -2128,12 +2142,12 @@ static std::vector<DropPlace> dropPlaces(const Planet& p, int post) {
 // where little or nothing grows in sight of the ground beside it (a post in
 // the snow, or on bare rock, is a quarter as good as one in the green). -1 =
 // the world has none. `scoreOut`: how good the pick is.
-static int dropPost(const Planet& p, float sunAngle, float turn, float* scoreOut = nullptr) {
+static int dropPost(const Planet& p, float sunAngle, float turn, float* scoreOut = nullptr, float far = DROP_FAR) {
     int best = -1;
     float bestScore = -1e30f;
     for (int i = 0; i < (int)p.outposts.size(); i++) {
         int carbon = 0;
-        for (const DropPlace& d : dropPlaces(p, i)) carbon = std::max(carbon, d.carbon);
+        for (const DropPlace& d : dropPlaces(p, i, far)) carbon = std::max(carbon, d.carbon);
         float score = dropHour(p.outposts[i].angle, sunAngle, turn);
         if (score > 0.0f) score *= std::clamp((float)carbon / DROP_GREEN, 0.25f, 1.0f);
         if (score > bestScore) { bestScore = score; best = i; }
@@ -2150,18 +2164,18 @@ static float sunTurn(const Planet& p) {
     return p.orbitParent == app.sunIdx && !p.orbitPinned ? p.orbitSpeed * 3600.0f : 0.0f;
 }
 
-static float dropSpot(int& post) {
+static float dropSpot(int& post, float far = DROP_FAR) {
     post = -1;
     const Planet& p = homePlanet();
     bool fixed = EM_ASM_INT({ return new URLSearchParams(window.location.search).has('notitle') ? 1 : 0; }) != 0;
     if (fixed || p.outposts.empty()) return -90.0f;
     const float perDeg = p.baseRadius * DEG2RAD;
     Vec2 toSun = (sunWorldPos() - p.center).normalize();
-    post = dropPost(p, atan2d(toSun.y, toSun.x), sunTurn(p));
+    post = dropPost(p, atan2d(toSun.y, toSun.x), sunTurn(p), nullptr, far);
     // Beside it: where the most grows in sight, and of the places about as
     // green as that, one of the levellest (any of those, so that people who
     // arrive together are not all set down on one spot).
-    std::vector<DropPlace> places = dropPlaces(p, post);
+    std::vector<DropPlace> places = dropPlaces(p, post, far);
     if (places.empty()) return p.outposts[post].angle + 420.0f / perDeg;
     int most = 0;
     for (const DropPlace& d : places) most = std::max(most, d.carbon);
@@ -2183,12 +2197,14 @@ static void setMyHue(int hue) {
 
 // The ship drops in over the home world, as at the very start: a new game,
 // or arriving in a new system after a jump. Moves things; owns nothing.
-static void startRun() {
+// `crash`: it comes down broken instead (a new game: beginCrash).
+static void beginCrash(float angle);
+static void startRun(bool crash = false) {
     app.lander.reset();
     gShipBlown = false;
     app.lander.fuel = std::min(gDebug.startFuel, maxFuel());     // enough to get down, no more
     int post;
-    float drop = dropSpot(post);
+    float drop = dropSpot(post, crash ? CRASH_FAR : DROP_FAR);
     app.lander.spawnOnPlanet(homePlanet(), drop);
     if (post >= 0) { app.lastPostPlanet = app.homeIdx; app.lastPostIdx = post; }
     // Bring the home field back before anything (the cows) reads the home
@@ -2229,6 +2245,17 @@ static void startRun() {
     // Align the initial roll so gravity points screen-down.
     Vec2 g = app.lander.gravityAt(homePlanet(), app.lander.pos);
     app.view.rotation = 90.0f - atan2d(g.y, g.x);
+    if (crash) beginCrash(drop);
+}
+
+// Does a new game begin with the ship coming down broken? Always, but for
+// the capture rig and the tests (?notitle), which drop in flying at the ranch
+// as before unless they ask for it (?notitle&wreck).
+static bool wreckStart() {
+    return EM_ASM_INT({
+        var q = new URLSearchParams(window.location.search);
+        return !q.has('notitle') || q.has('wreck') ? 1 : 0;
+    }) != 0;
 }
 
 // A new game: nothing owned, nothing charted, the stalls restocked.
@@ -2247,6 +2274,8 @@ static void newGame() {
     app.thrown.clear();
     app.stores.assign(app.planets.size(), {});
     app.placing = false;
+    app.toolMode = 0;
+    app.broken = wreckStart() ? 2 : 0;
     for (int i = 0; i < (int)app.planets.size(); i++) {
         Planet& p = app.planets[i];
         p.discovered = p.isSun || i == app.homeIdx;
@@ -2257,7 +2286,7 @@ static void newGame() {
         }
     }
     applyUpgrades();
-    startRun();
+    startRun(app.broken > 0);
 }
 
 // Local terrain slope test (ports checkSafeLanding's flatness check): compare
@@ -3055,8 +3084,10 @@ static constexpr int MAKE_ROOM[3] = {600, 20, 10};
 //   2  Seals I built (the moon is in reach) fuel tank, cargo bay
 //   3  landed on the moon, or its crystal   Collector (the beam's collecting), scanner
 //   4  Laser II, gold, or another planet    the star drive
-// Whatever you already own some of is always offered.
+// Whatever you already own some of is always offered. And while the ship is
+// broken (-1), nothing but the mending (REPAIR_TILE): one thing at a time.
 static int shopStage() {
+    if (app.broken > 0) return -1;
     if ((app.flags & App::F_PLANET) || ((app.everHeld >> Trade::GOLD) & 1u) || app.upgrades[Trade::Laser] >= 1) return 4;
     if ((app.flags & App::F_MOON) || ((app.everHeld >> app.sys.moon) & 1u)) return 3;
     if (app.upgrades[Trade::Seals] >= 1) return 2;
@@ -3073,6 +3104,7 @@ static bool flaresOffered() { return shopStage() >= 1 || app.pack[Items::FLARE] 
 static std::string shopNext() {
     int moon = homeMoon();
     switch (shopStage()) {
+        case -1: return "The traders build more once your ship is mended.";
         case 0: return "The traders build more once you have Drill beam I.";
         case 1: return "More to build once you have Seals I.";
         case 2: return "More to build once you have landed on " +
@@ -3111,6 +3143,17 @@ static bool shipToFetch(int post) {
     return app.spacewalking && app.state == LANDED && app.stuckIdx == app.dominantIdx && app.fetchT <= 0.0f &&
            !holdAtPost(post);
 }
+// While the ship is broken (see "The ship comes down broken"): the mending
+// as an Equipment tile, what the trader says about it, the Mend button, and
+// the post whose trader has just mended it (they say so till the panel shuts).
+static constexpr int MEND_FERRITE = 5;          // what the hull takes
+static constexpr int MEND_CALCITE = 5;          // ...and the engine
+static constexpr int REPAIR_TILE = 99;          // the mending, as a tile on the Equipment tab (the page: UPGRADES[99])
+static float gCrashT = -1.0f;                   // seconds into the new game's fall (-1 = not falling: beginCrash)
+static std::string repairTile(bool hold);
+static int mendTalk(bool hold);
+static int mendShip();
+static int gMendedAt = -1;
 // What a trader has marked for you ("Show me where": see Waypoints), and
 // how many of it you were short of; -1 for nothing.
 static int gWayAsk = -1, gWayNeed = 0;
@@ -3150,6 +3193,10 @@ static void pushTrade() {
     if (hold) sellRow(Trade::COW, 0, app.cargo);
     j += "],\"up\":[";
     bool firstUp = true;
+    if (app.broken > 0) {
+        j += repairTile(hold);
+        firstUp = false;
+    }
     for (int u = 0; u < Trade::UPGRADES; u++) {
         if (!offered(u)) continue;              // (not on the shelf yet: shopStage)
         int lvl = app.upgrades[u], mx = Trade::maxLevel(u);
@@ -3183,6 +3230,9 @@ static void pushTrade() {
     }
     j += "],\"room\":" + num(packRoom() + (hold ? holdRoom() : 0));
     j += ",\"way\":" + num(gWayAsk) + ",\"intro\":" + num((app.flags & App::F_TALKED) ? 0 : 1);
+    // The broken ship: what the trader says of it, and the pad or the keys.
+    j += ",\"mend\":" + num(mendTalk(hold)) + ",\"broken\":" + num(app.broken) + ",\"mendF\":" + num(MEND_FERRITE) +
+         ",\"mendC\":" + num(MEND_CALCITE) + ",\"pad\":" + num(Input::sticksUsed() ? 1 : 0);
     if (flaresOffered()) {
         j += ",\"flares\":{\"n\":" + num(app.pack[Items::FLARE]) + ",\"max\":" + num(Items::def(Items::FLARE).carry) + ",\"make\":" +
              num(FLARE_MAKE) + ",\"carbon\":" + num(FLARE_CARBON) + ",\"ferrite\":" + num(FLARE_FERRITE) +
@@ -3233,6 +3283,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void tradeIntroDone() {
     if (app.tradePost >= 0) pushTrade();
 }
 static void closeTrade() {
+    gMendedAt = -1;
     if (app.tradePost < 0) return;
     app.tradePost = -1;
     EM_ASM({ if (window.hideTrade) window.hideTrade(); });
@@ -3294,6 +3345,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int tradeSell(int item, int count) {
 // Build the next level of an upgrade (Trade::Upgrade): its credits and its
 // materials, from the pack first, then the hold if the ship is parked close.
 extern "C" EMSCRIPTEN_KEEPALIVE int tradeBuyUpgrade(int id) {
+    if (id == REPAIR_TILE) return mendShip();     // (the broken ship's mending: free, for the material)
     if (app.tradePost < 0 || id < 0 || id >= Trade::UPGRADES || !offered(id)) return 0;
     int level = app.upgrades[id];
     if (level >= Trade::maxLevel(id)) return 0;
@@ -3489,6 +3541,7 @@ static std::string saveText(unsigned int seed, bool arriving) {
     put("everHeld", app.everHeld);
     put("cows", app.cargo);
     put("xp", app.xp);
+    put("broken", app.broken);
     int park = -1;
     float angle = 0.0f;
     if (!arriving) {
@@ -3591,6 +3644,7 @@ static void parkShip(int idx, float angle, float fuel) {
     Planet& p = app.planets[idx];
     Vec2 out(cosd(angle), sind(angle));
     gShipBlown = false;
+    gCrashT = -1.0f;
     closeTrade();
     app.fetchT = 0.0f;
     app.spacewalking = false;
@@ -3627,6 +3681,8 @@ static void applySave() {
     app.flags = (unsigned int)num("flags");
     app.xp = std::max(0, (int)num("xp"));        // (before parkShip: the health you are put down with depends on the level)
     app.everHeld = (unsigned int)num("everHeld");
+    app.broken = std::clamp((int)num("broken"), 0, 2);   // (none in a save from before the broken start: it flies)
+    if (app.broken >= 2) app.toolMode = 0;                // (no blade yet)
     app.lastPostPlanet = (int)svNum("post", -1, 0);
     app.lastPostIdx = (int)svNum("post", -1, 1);
     int park = (int)num("park", -1);
@@ -4248,16 +4304,258 @@ static void fetchLanded(const Planet& p) {
     if (app.tradePost >= 0) pushTrade();
 }
 
+// ============================================================================
+// The ship comes down broken. (The user, 2026-12-07: "Let's change the
+// tutorial so your ship is broken... you drop in on the planet and it shows
+// you how to harvest carbon, then you go sell it, and then they tell you how
+// to dig and you go get some ferrite, and then they gift you the sword and you
+// go use it in the cave to get calcite. They then use the calcite to fix your
+// ship.") A new game opens on the ship falling out of the sky trailing fire
+// and smoke, a few hundred units from a trading post, and coming down hard
+// beside it (CRASH_FAR). It will not lift off. It smokes and throws sparks
+// until the post's people mend it, at the trader's Equipment tab, in two
+// goes: the hull from ferrite (and the trader gives you the blade with it),
+// then the engine from calcite (and they fill the tank). The task line walks
+// you there (objective). app.broken says how far that has got.
+// ============================================================================
+static constexpr float CRASH_TIME = 3.0f;       // seconds from the top of the fall to the ground
+static constexpr float CRASH_HIGH = 1500.0f;    // how far up it starts...
+static constexpr float CRASH_WIDE = 650.0f;     // ...and how far off to one side
+static constexpr float MEND_GLOW = 3.5f;        // seconds the locals' light stands on the ship as they mend it
+static float gCrashSide = 1.0f;                 // which way along the ground it comes in from
+static float gCrashShakeT = -1.0f;              // seconds since it hit (-1 = none to shake for)
+static float gMendGlow = 0.0f;                  // seconds left of the light on the ship
+static bool hasBlade() { return app.broken < 2; }
+static bool crashing() { return gCrashT >= 0.0f; }
+
+// Where the falling ship is, `s` of the way back up its path (1 = the top,
+// 0 = on the ground), from where it will rest (landingOffset): a slant
+// down, steepening, that is still going fast when it hits.
+static void crashPose(const Planet& body, float s) {
+    Lander& l = app.lander;
+    Vec2 up = l.landingOffset.normalize(), side(-up.y, up.x);
+    float h = CRASH_HIGH * (0.55f * s + 0.45f * s * s);
+    float w = CRASH_WIDE * s * gCrashSide;
+    l.pos = body.center + l.landingOffset + up * h + side * w;
+    // Leaning into the fall, and rocking as it goes.
+    float t = (1.0f - s) * CRASH_TIME;
+    float upright = atan2d(up.y, up.x) + 90.0f;
+    l.rotation = l.targetRotation = upright - gCrashSide * (22.0f + 9.0f * sinf(t * 7.0f) + 5.0f * sinf(t * 17.0f));
+}
+static void beginCrash(float angle) {
+    parkShip(app.homeIdx, angle, app.lander.fuel);
+    gCrashT = 0.0f;
+    gCrashShakeT = -1.0f;
+    gCrashSide = emscripten_random() < 0.5f ? -1.0f : 1.0f;
+    const Planet& p = homePlanet();
+    crashPose(p, 1.0f);
+    // Framed for the height it falls from, as a drop-in is (startRun).
+    app.view.focusX = app.lander.pos.x;
+    app.view.focusY = app.lander.pos.y;
+    app.camAlt = CRASH_HIGH;
+    app.view.scale = std::fmin(gDebug.cameraGroundZoom, app.height * gDebug.cameraFraming / CRASH_HIGH);
+}
+// It hits: earth thrown up, smoke and burning bits, sparks, the view shaken.
+// The legs take it, it slides a little and rocks upright (Lander::settle).
+static void crashImpact(const Planet& body) {
+    Lander& l = app.lander;
+    Vec2 up = l.landingOffset.normalize(), side(-up.y, up.x);
+    l.pos = body.center + l.landingOffset;
+    l.rotation = l.targetRotation = atan2d(up.y, up.x) + 90.0f - gCrashSide * 18.0f;
+    l.vel = body.orbitVel - up * 6.0f - side * (2.5f * gCrashSide);
+    l.land(body);
+    l.vel = body.orbitVel;
+    gCrashShakeT = 0.0f;
+    Vec2 feet = l.pos - up * (l.radius * 0.9f);
+    float g[3];
+    body.groundTone(feet - up * 6.0f, g);
+    const float earth[3] = {g[0] * 0.85f, g[1] * 0.85f, g[2] * 0.85f};
+    auto spray = [&](float spread, float lo, float hi) {    // out of the ground: up, give or take `spread` degrees
+        float a = (fxRand() - 0.5f) * 2.0f * spread;
+        return (up * cosd(a) + side * sind(a)) * (lo + (hi - lo) * fxRand());
+    };
+    for (int i = 0; i < 30; i++)
+        spawnParticle(feet + side * ((fxRand() - 0.5f) * l.radius * 1.6f), spray(80.0f, 1.0f, 4.5f), 0.7f + 0.6f * fxRand(),
+                      1.0f + 1.6f * fxRand(), earth, 7);
+    for (int i = 0; i < 18; i++) {
+        const float smoke[3] = {0.18f, 0.17f, 0.17f};
+        spawnParticle(feet + up * (6.0f + 14.0f * fxRand()), spray(110.0f, 0.3f, 1.4f), 2.5f + 2.5f * fxRand(),
+                      8.0f + 8.0f * fxRand(), smoke, 3);
+    }
+    for (int i = 0; i < 22; i++) {
+        const float hot[3] = {1.0f, 0.55f + 0.35f * fxRand(), 0.15f + 0.2f * fxRand()};
+        spawnParticle(l.pos, spray(100.0f, 1.0f, 4.0f), 0.5f + 0.8f * fxRand(), 1.2f + 1.6f * fxRand(), hot, 2);
+    }
+    showEvent("Crash landing", "Your ship came down hard by a trading post. It won't fly again until it is mended.");
+    saveGame();
+}
+// Each LANDED frame while it falls (after Lander::settle has put it where it
+// will rest): where it is now, and the fire and smoke it trails.
+static void updateCrash(const Planet& body, float timeScale) {
+    gCrashT += timeScale / 60.0f;
+    if (gCrashT >= CRASH_TIME) {
+        gCrashT = -1.0f;
+        crashImpact(body);
+        return;
+    }
+    float s = 1.0f - gCrashT / CRASH_TIME;
+    crashPose(body, s);
+    Lander& l = app.lander;
+    Vec2 nose(cosd(l.rotation - 90.0f), sind(l.rotation - 90.0f));     // (the way the hull points)
+    Vec2 tail = l.pos - nose * (l.radius * 0.8f);
+    Vec2 up = l.landingOffset.normalize(), side(-up.y, up.x);
+    // (Back up the path it came down: particles move over the world's ground.)
+    Vec2 back = (up * (CRASH_HIGH * (0.55f + 0.9f * s)) + side * (CRASH_WIDE * gCrashSide)).normalize();
+    static float owed = 0.0f;
+    owed += timeScale * 0.9f;
+    for (; owed >= 1.0f; owed -= 1.0f) {
+        const float hot[3] = {1.0f, 0.5f + 0.4f * fxRand(), 0.12f + 0.2f * fxRand()};
+        Vec2 jig = side * ((fxRand() - 0.5f) * 8.0f);
+        spawnParticle(tail + jig, back * (1.0f + 2.0f * fxRand()), 0.3f + 0.4f * fxRand(), 1.4f + 1.8f * fxRand(), hot, 2);
+        if (fxRand() < 0.55f) {
+            const float smoke[3] = {0.20f, 0.19f, 0.19f};
+            spawnParticle(tail + jig, back * (0.4f + 0.8f * fxRand()), 1.6f + 1.6f * fxRand(), 6.0f + 6.0f * fxRand(), smoke, 3);
+        }
+    }
+}
+// How hard the view shakes for it now, in pixels.
+static float crashShake() {
+    if (gCrashShakeT < 0.0f || gCrashShakeT > 0.8f) return 0.0f;
+    float k = 1.0f - gCrashShakeT / 0.8f;
+    return 16.0f * k * k;
+}
+
+// A broken ship smokes (dark from the split hull and the engine, lighter
+// once only the engine is left) and now and then throws a few sparks, while
+// you are anywhere near it.
+static void updateBrokenShip(float dt) {
+    if (gCrashShakeT >= 0.0f) gCrashShakeT = gCrashShakeT > 2.0f ? -1.0f : gCrashShakeT + dt;
+    gMendGlow = std::max(0.0f, gMendGlow - dt);
+    if (app.broken <= 0 || app.state != LANDED || crashing() || app.stuckIdx != app.dominantIdx || app.fetchT > 0.0f) return;
+    if ((app.lander.pos - playerPos()).length() > 2500.0f) return;
+    const Lander& l = app.lander;
+    Vec2 up = l.landingOffset.normalize(), side(-up.y, up.x);
+    Vec2 crack = l.pos + side * (l.radius * 0.35f) + up * (l.radius * 0.25f), engine = l.pos - up * (l.radius * 0.55f);
+    static float owed = 0.0f, sparkIn = 1.0f;
+    owed += dt * (app.broken >= 2 ? 7.0f : 3.0f);
+    for (; owed >= 1.0f; owed -= 1.0f) {
+        bool hull = app.broken >= 2 && fxRand() < 0.6f;
+        float shade = hull ? 0.16f : app.broken >= 2 ? 0.22f : 0.42f;
+        const float col[3] = {shade, shade * 0.97f, shade * 0.95f};
+        Vec2 from = (hull ? crack : engine) + side * ((fxRand() - 0.5f) * 6.0f);
+        spawnParticle(from, up * (0.35f + 0.45f * fxRand()) + side * ((fxRand() - 0.5f) * 0.3f), 2.6f + 2.0f * fxRand(),
+                      5.0f + 5.0f * fxRand(), col, 3);
+    }
+    sparkIn -= dt;
+    if (sparkIn <= 0.0f) {
+        sparkIn = app.broken >= 2 ? 0.7f + 2.0f * fxRand() : 2.5f + 3.5f * fxRand();
+        Vec2 from = app.broken >= 2 && fxRand() < 0.5f ? crack : engine;
+        int n = 4 + (int)(4.0f * fxRand());
+        for (int i = 0; i < n; i++) {
+            const float hot[3] = {1.0f, 0.75f + 0.2f * fxRand(), 0.35f + 0.3f * fxRand()};
+            float a = (fxRand() - 0.5f) * 160.0f;
+            Vec2 v = (up * cosd(a) + side * sind(a)) * (1.0f + 2.2f * fxRand());
+            spawnParticle(from, v, 0.25f + 0.35f * fxRand(), 0.8f + 0.8f * fxRand(), hot, 0);
+        }
+    }
+}
+// W aboard a broken ship: the engine coughs, and the line says why.
+static void engineDead() {
+    const Lander& l = app.lander;
+    const Planet& p = app.planets[app.stuckIdx];
+    Vec2 up = (l.pos - p.center).normalize(), side(-up.y, up.x);
+    Vec2 engine = l.pos - up * (l.radius * 0.7f);
+    for (int i = 0; i < 10; i++) {
+        const float smoke[3] = {0.24f, 0.23f, 0.23f};
+        spawnParticle(engine + side * ((fxRand() - 0.5f) * 10.0f), (side * (fxRand() - 0.5f) * 1.6f) - up * (0.2f * fxRand()),
+                      1.4f + 1.2f * fxRand(), 4.0f + 4.0f * fxRand(), smoke, 3);
+    }
+    for (int i = 0; i < 6; i++) {
+        const float hot[3] = {1.0f, 0.7f, 0.3f};
+        float a = (fxRand() - 0.5f) * 140.0f;
+        spawnParticle(engine, (up * -cosd(a) + side * sind(a)) * (1.0f + 1.5f * fxRand()), 0.25f + 0.3f * fxRand(), 1.0f, hot, 0);
+    }
+    notice(app.broken >= 2 ? "It won't lift off: the hull is split and the engine is dead. The trader at the post can mend it"
+                           : "The engine is still dead: the trader mends it with calcite");
+}
+// The trader's Equipment tab, while the ship is broken: the mending as a
+// tile of its own (REPAIR_TILE), for the page's grid, as pushTrade writes
+// an upgrade: two levels, hull then engine, free but for the material.
+static std::string repairTile(bool hold) {
+    if (app.broken <= 0) return std::string();
+    int item = app.broken >= 2 ? Trade::FERRITE : Trade::CALCITE;
+    int need = app.broken >= 2 ? MEND_FERRITE : MEND_CALCITE;
+    int have = haveItem(item, hold);
+    return "{\"id\":" + std::to_string(REPAIR_TILE) + ",\"lvl\":" + std::to_string(2 - app.broken) +
+           ",\"max\":2,\"cr\":0,\"can\":" + std::to_string(have >= need ? 1 : 0) + ",\"now\":0,\"next\":0,\"mats\":[{\"id\":" +
+           std::to_string(item) + ",\"need\":" + std::to_string(need) + ",\"have\":" + std::to_string(have) +
+           ",\"known\":" + std::to_string((app.everHeld >> item) & 1u) + "}]}";
+}
+// What the trader says about it (the page words it: shell.html mendLine):
+// 0 nothing (it flies, and they have not just mended it), 1 sell me something
+// first, 2 the hull wants ferrite, 3 you have the ferrite, 7 the hull mended
+// just now (and the blade given), 4 the engine wants calcite, 5 you have the
+// calcite, 6 the engine mended just now.
+static int mendTalk(bool hold) {
+    bool justNow = gMendedAt >= 0 && gMendedAt == app.tradePost;
+    if (app.broken <= 0) return justNow ? 6 : 0;
+    if (!(app.flags & App::F_SOLD)) return 1;
+    if (app.broken >= 2) return haveItem(Trade::FERRITE, hold) >= MEND_FERRITE ? 3 : 2;
+    if (justNow) return 7;
+    return haveItem(Trade::CALCITE, hold) >= MEND_CALCITE ? 5 : 4;
+}
+// The page's Mend button: the post's people mend the next part of the ship
+// with what you brought. Returns 1 if they did.
+static int mendShip() {
+    if (app.broken <= 0 || app.tradePost < 0) return 0;
+    const Planet& p = dominantPlanet();
+    if (app.tradePost >= (int)p.outposts.size()) return 0;
+    bool hold = holdAtPost(app.tradePost);
+    int item = app.broken >= 2 ? Trade::FERRITE : Trade::CALCITE;
+    int need = app.broken >= 2 ? MEND_FERRITE : MEND_CALCITE;
+    if (haveItem(item, hold) < need) return 0;
+    takeItem(item, need, hold);
+    const std::string keeper = p.outposts[app.tradePost].keeper;
+    app.broken--;
+    gMendGlow = MEND_GLOW;
+    gMendedAt = app.tradePost;
+    const bool pad = Input::sticksUsed();
+    if (app.broken == 1) {
+        showEvent("A blade, from " + keeper,
+                  std::string("Your hull is mended. ") + (pad ? "Tap the blade on the bar to draw it" : "Press 2 to draw the blade") +
+                      ": it lights the dark and cuts what comes for you.");
+    } else {
+        app.flags |= App::F_MENDED;
+        app.lander.fuel = maxFuel();
+        showEvent("Your ship is mended", keeper + "'s people mended the engine and filled your tank. " +
+                                             (pad ? "Board it and push the stick up to lift off." : "Board it and hold W to lift off."));
+    }
+    // A few motes of the locals' colour on the ship, in their light.
+    if (app.state == LANDED && app.stuckIdx == app.dominantIdx) {
+        const float* c = p.folk.accent;
+        Vec2 up = (app.lander.pos - p.center).normalize();
+        for (int i = 0; i < 18; i++) {
+            float a = fxRand() * 360.0f, sp = 0.4f + 1.2f * fxRand();
+            spawnParticle(app.lander.pos + up * ((fxRand() - 0.3f) * 30.0f), Vec2(cosd(a), sind(a)) * sp + up * 0.4f,
+                          0.9f + 0.8f * fxRand(), 1.6f + 1.4f * fxRand(), c, 0);
+        }
+    }
+    dealDone(12);
+    return 1;
+}
+
 // The light the locals lower a fetched ship in: a shaft of their colour from
-// high above, down to the hull, fading as it nears the ground. Inside an
-// active world-space batch.
+// high above, down to the hull, fading as it nears the ground. (The same
+// light stands on the ship while they mend it.) Inside an active world-space
+// batch.
 static void drawFetchBeam(Renderer2D& r) {
-    if (app.fetchT <= 0.0f || app.state != LANDED) return;
+    if ((app.fetchT <= 0.0f && gMendGlow <= 0.0f) || app.state != LANDED) return;
     using Color = Renderer2D::Color;
     const Planet& p = app.planets[app.stuckIdx];
     const float* c = p.folk.accent;
     Vec2 at = app.lander.pos, up = (at - p.center).normalize(), side(-up.y, up.x);
-    float k = std::min(1.0f, app.fetchT / 0.5f) * std::min(1.0f, (FETCH_TIME - app.fetchT) / 0.3f);
+    float k = app.fetchT > 0.0f ? std::min(1.0f, app.fetchT / 0.5f) * std::min(1.0f, (FETCH_TIME - app.fetchT) / 0.3f)
+                                : std::min(1.0f, gMendGlow / 1.0f) * std::min(1.0f, (MEND_GLOW - gMendGlow) / 0.4f);
     float hw = app.lander.radius * 1.5f;
     Vec2 top = at + up * 1400.0f, base = at - up * (app.lander.radius * 0.6f);
     r.setBlend(Renderer2D::Blend::Additive);
@@ -4379,57 +4677,55 @@ static void useCarbon() {
     notice("Made air from 5 carbon");
 }
 
-// F held aboard (or a press held on the fuel gauge): the ship makes fuel from
-// carbon (gDebug.fuelPerCarbon a piece), one piece after another for as long
-// as it is held — so how much of your carbon goes is yours to say: it is your
-// air as well. From the hold first, then the pack (what is on you is what you
-// breathe). Parked or adrift alike: carbon carried is fuel in reserve.
-// Letting go says what was made. (It used to be one press for as much as the
-// tank took, the pack first: one press could be all your air.)
-static constexpr float POUR_FIRST = 0.13f, POUR_FAST = 0.035f;    // seconds a piece: to begin with, and held a while
-static void pourFuel(bool held, float dt) {
-    bool can = !app.spacewalking && app.state != CRASHED;
-    if (held && can && !app.pourOver) {
-        if (!app.pouring) {
-            app.pouring = true;
-            app.pourIn = app.pourHeld = app.pourMade = 0.0f;
-            app.pourCarbon = 0;
+// Parked, the ship makes fuel by itself from the carbon you carry
+// (gDebug.fuelPerCarbon a piece, one piece every REFINE_EVERY seconds) until
+// the tank is full. The user, 2026-12-07, picking this over holding F ("the
+// fuel system is a little weird"). From the hold first, and while you are
+// aboard from your pack too, all but CARBON_KEEP (what is on you is your
+// air). Out on foot it goes on with what is in the hold. Not in flight: out
+// there the carbon you carry is no use until you land somewhere. (Until
+// 2026-12-07, F held aboard did this, one piece at a time.)
+static constexpr float REFINE_EVERY = 0.6f;
+static constexpr int CARBON_KEEP = 5;
+static int refinable() {
+    return app.hold[Trade::CARBON] + (app.spacewalking ? 0 : std::max(0, app.pack[Trade::CARBON] - CARBON_KEEP));
+}
+static void updateRefinery(float dt) {
+    float room = maxFuel() - app.lander.fuel;
+    bool can = app.state == LANDED && app.broken == 0 && gCrashT < 0.0f && app.lander.ignition <= 0.0f &&
+               room >= 0.5f && refinable() > 0;
+    if (can) {
+        if (!app.refining) {
+            app.refining = true;
+            EM_ASM({ window.SHIP_REFINING = 1; });
+            app.refineIn = REFINE_EVERY;
+            app.refineCarbon = 0;
+            app.refineMade = 0.0f;
         }
-        app.pourHeld += dt;
-        app.pourIn -= dt;
+        app.refineIn -= dt;
         float per = std::max(0.1f, gDebug.fuelPerCarbon);
-        while (app.pourIn <= 0.0f) {
-            float room = maxFuel() - app.lander.fuel;
-            if (room < 0.5f) {
-                if (app.pourCarbon == 0) notice("The tank is full");
-                app.pourOver = true;
-                break;
-            }
-            if (haveItem(Trade::CARBON, true) <= 0) {
-                if (app.pourCarbon == 0) notice("No carbon to make fuel from: gather plants with the beam");
-                app.pourOver = true;
-                break;
-            }
+        while (app.refineIn <= 0.0f && room >= 0.5f && refinable() > 0) {
             (app.hold[Trade::CARBON] > 0 ? app.hold : app.pack)[Trade::CARBON]--;
             app.inventoryDirty = true;
             float made = std::min(room, per);
             app.lander.fuel += made;
-            app.pourCarbon++;
-            app.pourMade += made;
+            room -= made;
+            app.refineCarbon++;
+            app.refineMade += made;
             app.flags |= App::F_FUELED;
-            app.pourIn += std::max(POUR_FAST, POUR_FIRST - 0.05f * app.pourHeld);
+            app.refineIn += REFINE_EVERY;
         }
+        return;
     }
-    if (app.pouring && (!held || !can || app.pourOver)) {
-        app.pouring = false;
-        if (app.pourCarbon > 0) {
-            bool full = app.lander.fuel >= maxFuel() - 0.5f;
-            notice("Made " + std::to_string((int)lroundf(app.pourMade)) + " fuel from " + std::to_string(app.pourCarbon) +
-                   " carbon" + (full ? ": the tank is full" : haveItem(Trade::CARBON, true) <= 0 ? " (all you had)" : ""));
-            if (app.state == LANDED) saveGame();
-        }
+    if (!app.refining) return;
+    app.refining = false;
+    EM_ASM({ window.SHIP_REFINING = 0; });
+    if (app.refineCarbon > 0) {
+        bool full = app.lander.fuel >= maxFuel() - 0.5f;
+        notice("The ship made " + std::to_string((int)lroundf(app.refineMade)) + " fuel from " +
+               std::to_string(app.refineCarbon) + " carbon" + (full ? ": the tank is full" : ""));
+        if (app.state == LANDED) saveGame();
     }
-    if (!held) app.pourOver = false;
 }
 
 // Landed with less than this in the tank, the ship cannot get anywhere: R
@@ -5350,7 +5646,8 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     if (engaged) gEngagedAt = app.worldFrames / 60.0;
     // The sword is not out and something is coming: say how to draw it.
     if (engaged && app.spacewalking && app.toolMode != TOOL_SWORD && app.equipHintIn <= 0.0f) {
-        notice("Something is coming for you: Q (or 2) draws the blade");
+        notice(hasBlade() ? "Something is coming for you: Q (or 2) draws the blade"
+                          : "Something is coming for you: get back to your ship");
         app.equipHintIn = 25.0f;
     }
 }
@@ -6746,6 +7043,9 @@ static int gObjGoal = -1;
 static const char* gObjClip = "";
 // The step is the blade's, in the dark of a cave (the flare hint waits for it).
 static bool gObjBlade = false;
+// The step is digging for it: the waypoint goes to the nearest of it still
+// buried, not to rocks on the ground (wayResolve).
+static bool gObjBuried = false;
 // In one of the world's own caves (not down a hole of your own): under the
 // ground, and in one of its rooms. (Not merely near a mouth: at the foot
 // of a mesa you are under its slope's line, out in the daylight.)
@@ -6774,6 +7074,7 @@ static std::string objective() {
     gObjGoal = -1;
     gObjClip = "";
     gObjBlade = false;
+    gObjBuried = false;
     auto name = [](int id) {
         return std::string(id >= 0 && id < App::ITEM_COUNT ? Items::def(id).name : "?");
     };
@@ -6788,6 +7089,95 @@ static std::string objective() {
     int moon = homeMoon();
     std::string moonName = moon >= 0 ? displayName(app.planets[moon]) : std::string("the moon");
     const bool pad = Input::sticksUsed();
+    const std::string stepOut = pad ? "Press Out to step out of the ship" : "Press E to step out of the ship";
+    const std::string takeBeam = pad ? "Tap the beam on the bar at the bottom" : "Press 1 to take the beam";
+    // The first steps out of the ship, before anything is gathered: how to
+    // get about, one thing at a time (the user, 2026-12-07: "Maybe we can
+    // add tutorials for basic movements before harvesting", in place of the
+    // on-foot pop-up). Empty once all three are done.
+    auto moveStep = [&]() -> std::string {
+        if (!(app.flags & App::F_WALKED)) return to(-1, pad ? "Push the left stick left or right to walk" : "Press A or D to walk", "walk");
+        if (!(app.flags & App::F_HOPPED)) return to(-1, pad ? "Flick the left stick up to jump" : "Press W to jump", "jump");
+        if (!(app.flags & App::F_JETTED))
+            return to(-1, pad ? "Jump, and keep the left stick up to fly with your jetpack" : "Hold Space to fly with your jetpack", "jet");
+        return std::string();
+    };
+    // Calcite, from a cave. Into the cave: it is dark, and the blade is the
+    // light (the user, 2026-12-05: "It tells you that it's dark in there.
+    // Pull out your blade to light the way and defend against enemies.").
+    // Then, at the calcite with the blade still out, the beam is what takes
+    // it. Else `line`.
+    auto calciteStep = [&](const std::string& line) {
+        if (inNaturalCave()) {
+            if (!(app.flags & App::F_BLADED)) {
+                gObjBlade = true;
+                return to(Trade::CALCITE, pad ? "It's dark in here. Tap the blade on the bar: it lights the way and fends off enemies"
+                                              : "It's dark in here. Press 2 to pull out your blade: it lights the way and fends off enemies",
+                          "blade");
+            }
+            bool near = false;
+            if (gWay.goal == Trade::CALCITE && gWay.cave && gWay.planet >= 0 && gWay.planet < (int)app.planets.size()) {
+                Vec2 w = app.planets[gWay.planet].center + gWay.local, me = app.astronaut.pos;
+                near = dist(w.x, w.y, me.x, me.y) < 160.0f;
+            }
+            bool calm = app.worldFrames / 60.0 - gEngagedAt > 4.0;   // (nothing has come for you for a while)
+            if (app.toolMode != 0 && near && calm)
+                return to(Trade::CALCITE, pad ? "Tap the beam on the bar, and aim it at the calcite"
+                                              : "Press 1 for the beam, and hold the mouse button on the calcite", "gather");
+        }
+        return to(Trade::CALCITE, line);
+    };
+    // A new game: the ship down broken by a trading post, and the locals'
+    // price for mending it is the first jobs, one thing to learn at a time
+    // (the user, 2026-12-07: "you drop in on the planet and it shows you how
+    // to harvest carbon, then you go sell it, and then they tell you how to
+    // dig and you go get some ferrite, and then they gift you the sword and
+    // you go use it in the cave to get calcite. They then use the calcite to
+    // fix your ship."). See "The ship comes down broken".
+    if (app.broken > 0 || crashing()) {
+        if (crashing()) return std::string();
+        if (!(app.flags & App::F_SOLD)) {
+            int have = haveItem(Trade::CARBON, true);
+            if (have < FIRST_CARBON) {
+                if (!app.spacewalking) return to(-1, stepOut);
+                std::string mv = moveStep();
+                if (!mv.empty()) return mv;
+                if (app.toolMode != 0) return to(Trade::CARBON, takeBeam, "gather");
+                std::string count = " (" + std::to_string(have) + " of " + std::to_string(FIRST_CARBON) + " carbon)";
+                return to(Trade::CARBON, (pad ? "Aim the right stick at a plant and push it over to gather it"
+                                              : "Hold the mouse button on a plant to gather it") + count, "gather");
+            }
+            if (!app.spacewalking) return to(-1, stepOut);
+            return to(WAY_POST, app.tradePost >= 0 ? "Sell your carbon to the trader" : "Take your carbon to the trading post and sell it");
+        }
+        if (app.broken >= 2) {
+            int have = haveItem(Trade::FERRITE, true);
+            if (have < MEND_FERRITE) {
+                if (!app.spacewalking) return to(-1, stepOut);
+                gObjBuried = true;
+                if (app.toolMode != 0) return to(Trade::FERRITE, takeBeam, "drill");
+                std::string count = " (" + std::to_string(have) + " of " + std::to_string(MEND_FERRITE) + " ferrite)";
+                return to(Trade::FERRITE, (pad ? "Dig down to ferrite: push the right stick at bare ground. Let the beam cool when it steams"
+                                               : "Dig down to ferrite: hold the mouse button on bare ground. Let the beam cool when it steams") + count,
+                          "drill");
+            }
+            return to(WAY_POST, app.tradePost >= 0 ? "On the Equipment tab: Ship repair, Mend" : "Take the ferrite to the trader to mend your hull");
+        }
+        int have = haveItem(Trade::CALCITE, true);
+        if (have < MEND_CALCITE) {
+            if (!app.spacewalking) return to(-1, stepOut);
+            return calciteStep("Bring calcite from a cave: the white rock that hangs and stands in them (" + std::to_string(have) + " of " +
+                               std::to_string(MEND_CALCITE) + ")");
+        }
+        return to(WAY_POST, app.tradePost >= 0 ? "On the Equipment tab: Ship repair, Mend" : "Take the calcite to the trader to mend your engine");
+    }
+    // Mended: fly it, and bring it down again (the first landing of a game
+    // that began with the crash).
+    if ((app.flags & App::F_MENDED) && !(app.flags & App::F_LANDED)) {
+        if (app.spacewalking) return to(WAY_SHIP, pad ? "Your ship flies again: go back and press Board" : "Your ship flies again: go back and press E to board it");
+        if (app.state == LANDED) return to(-1, pad ? "Push the stick up to lift off" : "Hold W to lift off");
+        return "Now land again: slow, upright, on level ground";
+    }
     // (A ship that a rescue set down is down too: a first landing that went
     // wrong must not leave the line asking for one while you sit parked.)
     if (!(app.flags & App::F_LANDED) && app.state != LANDED && !app.spacewalking)
@@ -6796,11 +7186,18 @@ static std::string objective() {
     // and carbon is fuel and air. (The user, 2026-12-04, watching a first
     // game: "the first task was to sell something at the store but it should
     // probably to collect carbon.") It counts, so each plant taken is seen to
-    // be a step.
-    if (!(app.flags & App::F_FUELED)) {
+    // be a step. (After the broken start, whose mending filled the tank, it
+    // waits until the tank runs low.)
+    const bool lowTank = app.lander.fuel < 0.4f * maxFuel();
+    if (!(app.flags & App::F_FUELED) && (!(app.flags & App::F_MENDED) || lowTank)) {
         int have = haveItem(Trade::CARBON, true);
         if (have < FIRST_CARBON) {
-            if (!app.spacewalking) return to(-1, pad ? "Press Out to step out of the ship" : "Press E to step out of the ship");
+            if (!app.spacewalking)
+                return to(-1, (app.flags & App::F_MENDED) ? (pad ? "Your tank is low. Press Out and gather carbon: the ship makes fuel from it"
+                                                                 : "Your tank is low. Press E and gather carbon: the ship makes fuel from it")
+                                                           : stepOut);
+            std::string mv = moveStep();
+            if (!mv.empty()) return mv;
             if (app.toolMode != 0)
                 return to(Trade::CARBON, pad ? "Tap the beam on the bar at the bottom" : "Press 1 to take the beam", "gather");
             std::string count = " (" + std::to_string(have) + " of " + std::to_string(FIRST_CARBON) + " carbon)";
@@ -6808,8 +7205,9 @@ static std::string objective() {
                                           : "Hold the mouse button on a plant to gather it") + count, "gather");
         }
         if (app.spacewalking)
-            return to(WAY_SHIP, pad ? "Go back to the ship and press Board" : "Go back to the ship and press E to board it");
-        return to(-1, pad ? "Hold the FUEL gauge to make fuel from your carbon" : "Hold F to make fuel from your carbon", "fuel");
+            return to(WAY_SHIP, pad ? "Go back to the ship and press Board: parked, it makes fuel from your carbon"
+                                    : "Go back to the ship and press E to board it: parked, it makes fuel from your carbon");
+        return to(-1, "The ship is making fuel from your carbon: watch the FUEL gauge fill");
     }
     if (!(app.flags & App::F_POST)) return to(WAY_POST, "Walk to the trading post. It buys rocks and crystals");
     if (!(app.flags & App::F_SOLD)) return to(WAY_POST, "Sell something at the trading post");
@@ -6831,30 +7229,8 @@ static std::string objective() {
         return to(-1, pad ? "Push the right stick at the ground to dig into it. Let it cool when it steams"
                           : "Hold the mouse button on the ground to dig into it. Let it cool when it steams", "drill");
     }
-    if (!((app.everHeld >> Trade::CALCITE) & 1u)) {
-        // Into the cave: it is dark, and the blade is the light (the user,
-        // 2026-12-05: "It tells you that it's dark in there. Pull out your
-        // blade to light the way and defend against enemies."). Then, at
-        // the calcite with the blade still out, the beam is what takes it.
-        if (inNaturalCave()) {
-            if (!(app.flags & App::F_BLADED)) {
-                gObjBlade = true;
-                return to(Trade::CALCITE, pad ? "It's dark in here. Tap the blade on the bar: it lights the way and fends off enemies"
-                                              : "It's dark in here. Press 2 to pull out your blade: it lights the way and fends off enemies",
-                          "blade");
-            }
-            bool near = false;
-            if (gWay.goal == Trade::CALCITE && gWay.cave && gWay.planet >= 0 && gWay.planet < (int)app.planets.size()) {
-                Vec2 w = app.planets[gWay.planet].center + gWay.local, me = app.astronaut.pos;
-                near = dist(w.x, w.y, me.x, me.y) < 160.0f;
-            }
-            bool calm = app.worldFrames / 60.0 - gEngagedAt > 4.0;   // (nothing has come for you for a while)
-            if (app.toolMode != 0 && near && calm)
-                return to(Trade::CALCITE, pad ? "Tap the beam on the bar, and aim it at the calcite"
-                                              : "Press 1 for the beam, and hold the mouse button on the calcite", "gather");
-        }
-        return to(Trade::CALCITE, "Bring back calcite from a cave: the white rock that hangs and stands in them");
-    }
+    if (!((app.everHeld >> Trade::CALCITE) & 1u))
+        return calciteStep("Bring back calcite from a cave: the white rock that hangs and stands in them");
     if (app.upgrades[Trade::Seals] < 1) return "Get Seals I at a trader, for worlds without air";
     if (!(app.flags & App::F_MOON)) return "Fly to " + moonName + " and land on it";
     if (!((app.everHeld >> app.sys.moon) & 1u)) return "Mine " + name(app.sys.moon) + " on " + moonName;
@@ -6984,7 +7360,32 @@ static void wayResolve() {
         // caps we should turn that way point to the mouth of the cave off").
         int myCave = onWorld && inNaturalCave() ? caveOf(p, me - p.center) : -1;
         bool inThisCave = myCave >= 0 && wayNearest(f.goal, p, me, at, cave, myCave);
-        if (inThisCave) {
+        // Digging for it (the task line's ferrite, on the broken start): the
+        // nearest clump still in the ground, a shallow one before a deep one
+        // (the scanner's sweep, without showing anything).
+        bool buried = false;
+        if (!inThisCave && gObjBuried && gWayAsk < 0 && onWorld && app.dominantIdx == app.activeFieldIdx) {
+            int kind = f.goal == Trade::FERRITE ? Planet::Ore::Ferrite : f.goal == Trade::GOLD ? Planet::Ore::Gold
+                     : f.goal == 2 + p.archetype ? Planet::Ore::Crystal : -1;
+            // (scan walks the grid row by row, not outward from you: the
+            // list must hold every clump in reach, or it fills up with the
+            // far rows and the near ones are never looked at.)
+            static Deposits::ScanHit hits[600];
+            int n = kind >= 0 ? Deposits::scan(p, me, 900.0f, hits, 600) : 0;
+            float best = 1e30f;
+            for (int k = 0; k < n; k++) {
+                if ((int)hits[k].kind != kind) continue;
+                Vec2 l = hits[k].drawn - p.center;
+                float depth = std::max(0.0f, p.surfaceRadius(atan2d(l.y, l.x)) - l.length());
+                float score = dist(hits[k].drawn.x, hits[k].drawn.y, me.x, me.y) + 1.5f * depth;
+                if (score < best) { best = score; at = hits[k].drawn; buried = true; }
+            }
+        }
+        if (buried) {
+            f.planet = here;
+            f.local = at - p.center;
+            f.label = what + ": dig down";
+        } else if (inThisCave) {
             f.planet = here;
             f.local = at - p.center;
             f.cave = true;
@@ -8607,11 +9008,12 @@ static bool barHas(int slot) {
     if (slot == BAR_FLARE) return app.pack[Items::FLARE] > 0 || ((app.everHeld >> Items::FLARE) & 1u);
     if (slot == BAR_SCAN) return app.upgrades[Trade::Scanner] > 0;
     if (slot == BAR_ROOM) return app.pack[Items::ROOM] > 0 || ((app.everHeld >> Items::ROOM) & 1u);
+    if (slot == BAR_BLADE) return hasBlade();       // (a trader gives it, mending your hull)
     return true;
 }
 // A slot's key, or a press on it: take the tool in hand, or use the thing.
 static void barUse(int slot, bool pressed = false) {
-    if (!app.spacewalking || slot < 0 || slot >= BAR_SLOTS) return;
+    if (!app.spacewalking || slot < 0 || slot >= BAR_SLOTS || (slot == BAR_BLADE && !hasBlade())) return;
     if (slot < BAR_HELD) { app.toolMode = slot; app.placing = false; }
     else if (slot == BAR_FLARE) throwFlare(pressed);
     else if (slot == BAR_SCAN) scanPulse();
@@ -8663,7 +9065,9 @@ static void updateFlares(float dt, float timeScale) {
     // where the lamp or the line above has it.)
     if (app.spacewalking && app.nightShown > 0.8f && !app.nightHinted && app.inHole < 0.5f && app.inRoom < 0) {
         app.nightHinted = true;
-        if (!app.astronaut.swordOut)
+        if (!hasBlade())
+            notice("It is dark out here, and the crawlers are coming out. Your ship keeps you safe");
+        else if (!app.astronaut.swordOut)
             notice(Input::sticksUsed() ? "It is dark out here. Your blade is a light: Blade, on the bar"
                                        : "It is dark out here. Your blade is a light: 2 draws it");
     }
@@ -11411,6 +11815,12 @@ static void pollInputAstronaut(float timeScale) {
     // On the ground these run; in the air they steer (see Astronaut::move).
     if (left)  a.walkLeft(p, timeScale);
     if (right) a.walkRight(p, timeScale);
+    // (The task line's first steps: a second's walk, a jump, a moment on
+    // the jetpack. moveStep in objective.)
+    if ((left != right) && a.grounded && !(app.flags & App::F_WALKED)) {
+        app.walkedT += timeScale / 60.0f;
+        if (app.walkedT > 1.0f) app.flags |= App::F_WALKED;
+    }
 
     bool jumpKey = Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP);
     bool downKey = Input::isKeyDown(Input::KEY_S) || Input::isKeyDown(Input::KEY_DOWN);
@@ -11432,7 +11842,7 @@ static void pollInputAstronaut(float timeScale) {
     bool jumpPressed = jumpKey && !app.prevUpKey;
     app.prevUpKey = jumpKey;
     if (a.grounded || climbing || a.wet > 0.0f) app.airJumps = 0;
-    if (jumpKey && a.grounded && !climbing && !app.noJump) a.jump(p);
+    if (jumpKey && a.grounded && !climbing && !app.noJump) { a.jump(p); app.flags |= App::F_HOPPED; }
     else if (jumpPressed && !a.grounded && !climbing && a.wet <= 0.0f && app.airJumps < 1 && wears(Charm::UPDRAFT)) {
         app.airJumps++;
         Vec2 up = (a.pos - p.center).normalize(), side(-up.y, up.x);
@@ -11464,6 +11874,10 @@ static void pollInputAstronaut(float timeScale) {
     app.stickAir = stickUp ? app.stickAir + timeScale : 0.0f;
     bool stickJet = app.stickAir > (a.wet > 0.0f ? STICK_JET_WET : STICK_JET_AFTER);
     if (Input::isKeyDown(Input::KEY_SPACE) || stickJet) a.jetpack(p, timeScale);
+    if (a.jetting && !(app.flags & App::F_JETTED)) {
+        app.jettedT += timeScale / 60.0f;
+        if (app.jettedT > 0.5f) app.flags |= App::F_JETTED;
+    }
 
 }
 
@@ -13719,6 +14133,32 @@ extern "C" EMSCRIPTEN_KEEPALIVE int debugRevealOre(float range) {
     if (app.dominantIdx != app.activeFieldIdx || !p.carve.ready()) return 0;
     return Deposits::revealAll(p, app.astronaut.pos, range);
 }
+// Dev hook: the ore still in the ground within `range` of you, as the
+// scanner would find it: window.ORE_SURVEY = [[kind, along, depth], ...]
+// (kind as Planet::Ore::Kind, along = signed distance round the ground from
+// you, depth under the surface there). Returns how many.
+// Module._debugOreSurvey(range).
+extern "C" EMSCRIPTEN_KEEPALIVE int debugOreSurvey(float range) {
+    Planet& p = dominantPlanet();
+    static Deposits::ScanHit hits[2000];
+    Vec2 me = playerPos();
+    int n = Deposits::scan(p, me, range, hits, 2000);
+    Vec2 ml = me - p.center;
+    float meAng = atan2d(ml.y, ml.x);
+    std::string out = "[";
+    for (int k = 0; k < n; k++) {
+        Vec2 l = hits[k].drawn - p.center;
+        float a = atan2d(l.y, l.x);
+        float da = std::remainder(a - meAng, 360.0f);
+        float depth = p.surfaceRadius(a) - l.length();
+        char b[64];
+        snprintf(b, sizeof(b), "%s[%d,%.0f,%.0f]", k ? "," : "", (int)hits[k].kind, da * DEG2RAD * p.baseRadius, depth);
+        out += b;
+    }
+    out += "]";
+    EM_ASM({ window.ORE_SURVEY = JSON.parse(UTF8ToString($0)); }, out.c_str());
+    return n;
+}
 // Dev hook: go and stand at trading post `idx` of the dominant world — the
 // ship parked a little way off, the astronaut on foot `offset` world units
 // along the ground from the stall. Returns how many posts the world has
@@ -13795,7 +14235,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugGive(int what, int amount) {
 extern "C" EMSCRIPTEN_KEEPALIVE void barUseSlot(int slot) { barUse(slot, true); }
 // Dev hook: take a hand tool. Module._selectTool(mode): 0 the beam, 1 the blade.
 extern "C" EMSCRIPTEN_KEEPALIVE void selectTool(int mode) {
-    if (app.spacewalking && mode >= 0 && mode < BAR_HELD) { app.toolMode = mode; app.placing = false; }
+    if (app.spacewalking && mode >= 0 && mode < BAR_HELD && (mode != TOOL_SWORD || hasBlade())) { app.toolMode = mode; app.placing = false; }
 }
 // Dev hook: the beam's heat from digging (0..1; 1 overheats it). Module._debugCutHeat(h)
 extern "C" EMSCRIPTEN_KEEPALIVE void debugCutHeat(float h) {
@@ -13805,6 +14245,13 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugCutHeat(float h) {
 }
 // Dev hook: the ship's tank, clamped to its size. Module._debugSetFuel(f)
 extern "C" EMSCRIPTEN_KEEPALIVE void debugSetFuel(float f) { app.lander.fuel = std::clamp(f, 0.0f, maxFuel()); }
+// Dev hook: how broken the ship is (2 hull and engine, 1 engine, 0 mended:
+// see "The ship comes down broken"). Module._debugBroken(n)
+extern "C" EMSCRIPTEN_KEEPALIVE void debugBroken(int n) {
+    app.broken = std::clamp(n, 0, 2);
+    if (app.broken >= 2 && app.toolMode == TOOL_SWORD) app.toolMode = 0;
+    if (app.tradePost >= 0) pushTrade();
+}
 // Dev hook: every upgrade at `level` (clamped to each one's top), or the
 // whole ladder climbed with level >= 9 (the star drive included).
 // Module._debugUpgrade(level).
@@ -14095,6 +14542,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              ",\"placing\":" + std::to_string((int)app.placing) + ",\"inRoom\":" + std::to_string(app.inRoom) +
              ",\"ghostOk\":" + std::to_string((int)(app.ghostOn && app.ghostOk)) + ",\"rooms\":" + roomsDump() +
              ",\"fuel\":" + std::to_string(app.lander.fuel) + ",\"maxFuel\":" + std::to_string(maxFuel()) +
+             ",\"broken\":" + std::to_string(app.broken) + ",\"crashT\":" + std::to_string(gCrashT) + ",\"refining\":" + std::to_string((int)app.refining) +
              ",\"thrust\":" + std::to_string(app.lander.thrusting) +
              ",\"auto\":{\"body\":" + std::to_string(app.autoBody) + ",\"hold\":" + std::to_string((int)app.autoHold) +
              ",\"rest\":" + std::to_string((int)app.autoRest) + ",\"burn\":" + std::to_string((int)app.autoBurn) +
@@ -14467,7 +14915,7 @@ static void mainLoop() {
                 storePack();
                 saveGame();
             }
-        } else if (app.state == LANDED) {
+        } else if (app.state == LANDED && !crashing()) {
             const Planet& p = dominantPlanet();
             float ang   = atan2d(app.lander.pos.y - p.center.y,
                                  app.lander.pos.x - p.center.x);
@@ -14479,11 +14927,17 @@ static void mainLoop() {
         }
     }
 
-    // F held aboard makes fuel from carbon (on foot the same key breathes it).
+    // Parked, the ship makes its own fuel. (F aboard, which used to, only
+    // says so; on foot the same key makes air.)
+    updateRefinery(dt);
     {
         bool fuelKey = hands && !app.spacewalking && Input::isKeyDown(KEY_F);
-        pourFuel(fuelKey, dt);
-        if (!app.spacewalking) app.prevAirKey = fuelKey;
+        if (!app.spacewalking) {
+            if (fuelKey && !app.prevAirKey)
+                notice(app.state == LANDED ? "The ship makes fuel by itself while it is parked, from the carbon you carry"
+                                           : "The ship makes fuel from the carbon you carry once it is parked on the ground");
+            app.prevAirKey = fuelKey;
+        }
     }
 
     // Advance the solar system, then re-pick the body the ship answers to.
@@ -14623,6 +15077,8 @@ static void mainLoop() {
             app.lander.settle(body, timeScale);
             app.lander.pos = body.center + app.lander.landingOffset;
             app.lander.vel = body.orbitVel;
+            // A new game's ship, still falling (see "The ship comes down broken").
+            if (crashing()) updateCrash(body, timeScale);
             // Being brought to a post (tradeFetchShip): lowered out of the
             // sky, fast at first and slowing onto the ground, where the
             // legs take it up.
@@ -14654,8 +15110,12 @@ static void mainLoop() {
             }
             // W lights the engine; held, it burns on the pad (big flames,
             // the hull trembling) for gDebug.liftDelay before the ship lets
-            // go. Let go of W before then and the engine goes out.
-            if (!app.spacewalking && (thrustPressed || (thrustKey && app.lander.ignition > 0.0f))) {
+            // go. Let go of W before then and the engine goes out. (A
+            // broken one only coughs.)
+            if (app.broken > 0 || crashing()) {
+                app.lander.stopIgnition();
+                if (thrustPressed && !app.spacewalking && !crashing()) engineDead();
+            } else if (!app.spacewalking && (thrustPressed || (thrustKey && app.lander.ignition > 0.0f))) {
                 if (app.lander.ignite(timeScale, gDebug.liftDelay * 60.0f)) {
                     app.lander.liftOff(body);
                     app.state = PLAYING;
@@ -14713,7 +15173,7 @@ static void mainLoop() {
         // flare, 4 scans, 5 takes a module (so does a press on a slot). Q
         // swaps the beam and the blade.
         bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
-        if (toolKey && !app.prevToolKey) { app.toolMode = (app.toolMode + 1) % BAR_HELD; app.placing = false; }
+        if (toolKey && !app.prevToolKey && hasBlade()) { app.toolMode = (app.toolMode + 1) % BAR_HELD; app.placing = false; }
         app.prevToolKey = toolKey;
         for (int k = 0; k < BAR_SLOTS; k++) {
             bool down = live && Input::isKeyDown(KEY_1 + k);
@@ -14856,6 +15316,7 @@ static void mainLoop() {
     updateFlares(dt, timeScale);
     updateRooms(dt);
     updateBooms(dt);
+    updateBrokenShip(dt);
     updateRegrow(dt);
     updateExplored();
     updateLost();
@@ -14907,7 +15368,7 @@ static void mainLoop() {
         float dx = 0.0f, dy = 0.0f;
         ~Shake() { app.view.focusX -= dx; app.view.focusY -= dy; }
     } shake;
-    if (float px = boomShake(); px > 0.0f) {
+    if (float px = std::max(boomShake(), crashShake()); px > 0.0f) {
         shake.dx = (fxRand() - 0.5f) * 2.0f * px / std::max(app.view.scale, 1e-4f);
         shake.dy = (fxRand() - 0.5f) * 2.0f * px / std::max(app.view.scale, 1e-4f);
         app.view.focusX += shake.dx;
@@ -15226,6 +15687,14 @@ static void mainLoop() {
         if (obj != app.objectiveShown) {
             app.objectiveShown = obj;
             EM_ASM({ if (window.setObjective) window.setObjective(UTF8ToString($0), UTF8ToString($1)); }, obj.c_str(), gObjClip);
+        }
+        // The ship is broken (the landed line says why it will not lift
+        // off): 2 or 1 as app.broken, 3 while it is still falling.
+        static int brokenTold = -1;
+        int broke = crashing() ? 3 : app.broken;
+        if (broke != brokenTold) {
+            brokenTold = broke;
+            EM_ASM({ window.SHIP_BROKEN = $0; }, broke);
         }
     }
     wayHud();

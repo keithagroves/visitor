@@ -215,12 +215,15 @@
         @keyframes toast-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
         /* ---- Event banner (discoveries, first landings) ---- */
+        #topstack {
+            position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 62;
+            display: flex; flex-direction: column; align-items: center; gap: 8px;
+            width: max-content; max-width: min(540px, calc(100vw - 540px)); pointer-events: none;
+        }
+        @media (max-width: 900px) { #topstack { max-width: calc(100vw - 280px); } }
+        body.maps-open #hud-obj, body.regrowing #hud-obj { display: none !important; }
         #event {
-            position: fixed;
-            top: 18px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 62;
+            position: relative;
             padding: 9px 18px 10px;
             background: rgba(8, 13, 22, 0.78);
             border: 1px solid rgba(120, 255, 220, 0.30);
@@ -514,9 +517,19 @@
 
         /* ---- HUD: the objective, the suit ---- */
         #hud { width: 236px; }
-        #hud-obj { margin: -2px 0 9px; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
-        #hud-obj .label { font-size: 10px; letter-spacing: 0.16em; color: #8fffe0; }
-        #hud-obj-text { color: #fff; font-size: 12.5px; line-height: 1.35; white-space: normal; }
+        /* The task line: a card at the top middle, glowing like the waypoint's tag. */
+        #hud-obj { box-sizing: border-box; max-width: 100%; padding: 9px 20px 11px; text-align: center;
+                   background: rgba(3, 18, 16, 0.82); border: 1.5px solid rgba(143, 255, 224, 0.85); border-radius: 12px;
+                   font-family: 'SFMono-Regular', Menlo, Consolas, monospace; user-select: none;
+                   box-shadow: 0 0 18px rgba(143, 255, 224, 0.40), 0 3px 14px rgba(0, 0, 0, 0.45);
+                   transition: padding 0.4s ease, background 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease; }
+        #hud-obj.fresh { animation: task-in 0.5s ease-out, task-glow 1.6s ease-in-out 0.5s 3; }
+        @keyframes task-in { from { opacity: 0; transform: translateY(-10px) scale(0.96); } }
+        @keyframes task-glow { 50% { box-shadow: 0 0 30px 4px rgba(143, 255, 224, 0.75), 0 3px 14px rgba(0, 0, 0, 0.45); } }
+        @media (prefers-reduced-motion: reduce) { #hud-obj.fresh { animation: none; } }
+        #hud-obj .label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.2em; color: #8fffe0; margin-bottom: 3px; }
+        #hud-obj-text { color: #fff; font-size: 17px; font-weight: 600; line-height: 1.35; white-space: normal;
+                        text-shadow: 0 0 10px rgba(143, 255, 224, 0.35); transition: opacity 0.4s ease, font-size 0.4s ease; }
         /* Only what the moment needs: the ship's readouts in the ship (and its
            flight numbers only off the ground), the suit's on foot. */
         #hud[data-mode="foot"] .in-ship, #hud[data-mode="foot"] .in-flight,
@@ -537,6 +550,9 @@
         #hud .meter.can:hover { background: rgba(120, 255, 220, 0.14); }
         #hud .meter.can.down { background: rgba(120, 255, 220, 0.26); border-color: rgba(120, 255, 220, 0.8); }
         #hud .meter.urge .meter-add { animation: blink 0.8s steps(2) infinite; }
+        #hud .meter.refining { border-color: rgba(120, 255, 220, 0.32); background: rgba(120, 255, 220, 0.07); }
+        #hud .meter.refining .meter-add { display: inline-block; animation: refine-pulse 1.2s ease-in-out infinite; }
+        @keyframes refine-pulse { 50% { opacity: 0.45; } }
         body.touch #hud .meter-line .gauge { margin: 0; }
         body.touch #hud .meter-line { margin: 3px 0 6px; }
         body.touch #hud .meter-add b { display: none; }
@@ -578,7 +594,7 @@
         #hud-obj .label { max-height: 2em; overflow: hidden; transition: max-height 0.4s ease, opacity 0.4s ease; }
         #hud-obj-text { transition: opacity 0.4s ease; }
         /* A step's clip (assets/tutorial): how it is done, looping, under the words. */
-        #hud-obj-clip { display: none; width: 100%; margin-top: 8px; border-radius: 7px; aspect-ratio: 16 / 9; object-fit: cover;
+        #hud-obj-clip { display: none; width: 260px; max-width: 100%; margin: 9px auto 0; border-radius: 7px; aspect-ratio: 16 / 9; object-fit: cover;
                         background: #0b111c; border: 1px solid rgba(143, 255, 224, 0.30); }
         body.touch #hud-obj-clip { display: none !important; }
         /* The waypoint (C++ wayHud): a tag over the mark, or at the edge of the
@@ -607,9 +623,11 @@
         body.touch #way { font-size: 12px; padding: 5px 10px; }
         #way-x:hover { color: #fff; }
         body.maps-open #way, body.regrowing #way { display: none !important; }
-        #hud-obj.quiet { margin-bottom: 6px; padding-bottom: 5px; }
-        #hud-obj.quiet .label { max-height: 0; opacity: 0; }
-        #hud-obj.quiet #hud-obj-text { opacity: 0.7; font-size: 11.5px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+        /* After a while it sits back, smaller and calmer, but stays up there. */
+        #hud-obj.quiet { padding: 6px 16px 7px; background: rgba(3, 18, 16, 0.62); border-color: rgba(143, 255, 224, 0.45);
+                         box-shadow: 0 0 8px rgba(143, 255, 224, 0.18), 0 2px 10px rgba(0, 0, 0, 0.35); }
+        #hud-obj.quiet .label { max-height: 0; opacity: 0; margin: 0; }
+        #hud-obj.quiet #hud-obj-text { opacity: 0.88; font-size: 14px; }
         /* Your module, when it is off the screen: a tag at the edge it is past. */
         #home-edge { position: fixed; top: 50%; transform: translateY(-50%); z-index: 40; display: none; pointer-events: none; user-select: none;
                      padding: 3px 9px; border-radius: 10px; background: rgba(0, 0, 0, 0.45); color: #cfe3f5; white-space: nowrap;
@@ -1161,8 +1179,11 @@
         body.touch .tb-gap { margin: 8px 0; }
         body.touch:has(#inventory.open) #toolbar, body.touch:has(#trade.open) #toolbar { display: none; }
         @media (max-height: 350px) { body.touch #hud .row:has(#hud-world) { display: none !important; } }
-        body.touch #hud-obj-text { font-size: 10.5px; }
-        body.touch #hud-obj { margin-bottom: 6px; padding-bottom: 5px; }
+        body.touch #topstack { top: calc(8px + env(safe-area-inset-top)); max-width: calc(100vw - 400px); min-width: 0; }
+        body.touch #hud-obj { padding: 6px 12px 7px; }
+        body.touch #hud-obj .label { display: none; }
+        body.touch #hud-obj-text { font-size: 13px; }
+        body.touch #hud-obj.quiet #hud-obj-text { font-size: 12px; }
         /* (Between the HUD and the right thumb's buttons, under the row.) */
         body.touch #toast { top: calc(58px + env(safe-area-inset-top)); right: auto; left: calc(190px + env(safe-area-inset-left));
                             max-width: min(300px, calc(100vw - 460px)); font-size: 12px; padding: 8px 36px 8px 11px;
@@ -1212,13 +1233,12 @@
          only show in their mode; the rest always do. Rows marked peek show
          only when they change or matter (window.hudPeek). -->
     <div id="hud" data-mode="fly">
-        <div id="hud-obj" style="display:none"><div class="label">NEXT</div><div id="hud-obj-text"></div>
-            <video id="hud-obj-clip" muted loop playsinline preload="auto" aria-hidden="true"></video></div>
-        <!-- A meter that carbon can top up is a button (.can): pressing it
-             holds F, which pours fuel aboard and breathes on foot. -->
+        <!-- The air meter on foot is a button (.can) while carbon can top
+             it up: pressing it holds F. The fuel meter is not: parked, the
+             ship makes its own fuel, and the meter says so (.refining). -->
         <div class="in-ship meter" id="hud-fuel-box">
             <div class="label">FUEL <span id="hud-fuel">0/0</span></div>
-            <div class="meter-line"><div class="gauge"><div id="hud-fuel-fill" class="gauge-fill"></div></div><span class="meter-add"><b>F</b>Make fuel</span></div>
+            <div class="meter-line"><div class="gauge"><div id="hud-fuel-fill" class="gauge-fill"></div></div><span class="meter-add">Making fuel</span></div>
             <div class="row" id="hud-carbon-row"><span class="label">Carbon</span><span id="hud-carbon">none</span></div>
         </div>
         <div class="row in-flight peek" id="hud-alt-row"><span class="label">Altitude</span><span id="hud-alt">0</span></div>
@@ -1247,7 +1267,7 @@
         <div class="row in-ship peek" id="hud-charted-row"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row peek" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
         <div class="row peek" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
-        <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="in-flight"><b>P</b> autopilot</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> air</span><span class="in-ship"><b>F</b> make fuel</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
+        <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="in-flight"><b>P</b> autopilot</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> air</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
     </div>
 
     <div id="home-edge"></div>
@@ -1467,19 +1487,28 @@
             </div>
             <div class="title-note" id="title-note"></div>
             <div class="title-keys">
-                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; hold F to make fuel from carbon &middot; M map &middot; T warp (in open space) &middot; P autopilot (it comes on by itself as you come up on a world, and takes you into orbit) &middot; Enter transmit</div>
+                <div><b>Ship</b> W thrust &middot; A/D turn &middot; Space tractor beam &middot; E step out &middot; parked, the ship makes fuel from the carbon you carry &middot; M map &middot; T warp (in open space) &middot; P autopilot (it comes on by itself as you come up on a world, and takes you into orbit) &middot; Enter transmit</div>
                 <div><b>On foot</b> A/D walk &middot; W jump &middot; Space jetpack &middot; Shift slide &middot; mouse fires the tool &middot; 1 beam (takes what you point at, digs into bare ground) &middot; 2 blade (Q swaps them) &middot; 3 flare &middot; 4 scan &middot; F air from carbon &middot; E trade / board &middot; Tab inventory</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
             <div class="title-keys touch-keys">
-                <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out &middot; hold the <b>FUEL</b> gauge to make fuel from carbon &middot; coming up on a world the autopilot takes you into orbit: steer, or tap <b>Auto</b>, to take the ship back</div>
+                <div><b>Ship</b> left stick turns &middot; push it up, or hold <b>Thrust</b>, to burn &middot; <b>Beam</b> tractor beam &middot; <b>Out</b> step out &middot; parked, the ship makes fuel from the carbon you carry &middot; coming up on a world the autopilot takes you into orbit: steer, or tap <b>Auto</b>, to take the ship back</div>
                 <div><b>On foot</b> left stick walks &middot; flick it up to jump, hold it up for the jetpack, pull it down to slide &middot; right stick aims the tool, pushed right over it fires &middot; the bar at the bottom picks the tool, throws a flare, scans &middot; at a stall or the ship a button comes up by your right thumb: <b>Trade</b>, <b>Board</b> &middot; press the <b>AIR</b> bar to make air from carbon &middot; pinch to zoom</div>
                 <div>Land gently: slow, upright, on level ground. The game saves when you land and when you trade.</div>
             </div>
         </div>
     </div>
     <div id="pickups"></div>
-    <div id="event"><div class="title" id="event-title"></div><div class="sub" id="event-sub"></div><button class="event-name" id="event-name" type="button">Name it (N)</button></div>
+    <!-- Top middle: the task line (what to do next, with its clip), and
+         under it the event banner. (The task line was a row at the top of
+         the HUD until 2026-12-07: the user, "The tutorial instruction are a
+         little hidden. Maybe the should appear in the middle of the screen
+         or up top.") -->
+    <div id="topstack">
+        <div id="hud-obj" style="display:none"><div class="label">NEXT</div><div id="hud-obj-text"></div>
+            <video id="hud-obj-clip" muted loop playsinline preload="auto" aria-hidden="true"></video></div>
+        <div id="event"><div class="title" id="event-title"></div><div class="sub" id="event-sub"></div><button class="event-name" id="event-name" type="button">Name it (N)</button></div>
+    </div>
     <div id="message"></div>
     <div id="toast" role="status" aria-live="polite">
         <button id="toast-close" type="button" aria-label="Dismiss">&times;</button>
@@ -1615,7 +1644,7 @@
                 { key: 'refuelRate',       label: 'Refuel While Landed (old free fuel)', min: 0, max: 2.0, step: 0.05 },
                 { key: 'startFuel',        label: 'Fuel at the Start',    min: 0,     max: 400,  step: 5 },
                 { key: 'blowSpeed',        label: 'Ship blows up landing faster than', min: 2, max: 40, step: 0.5 },
-                { key: 'fuelPerCarbon',    label: 'Fuel per Carbon (F)',  min: 1,     max: 40,   step: 1 },
+                { key: 'fuelPerCarbon',    label: 'Fuel per Carbon',  min: 1,     max: 40,   step: 1 },
                 { key: 'beamRange',        label: 'Beam Range',           min: 50,    max: 800,  step: 10 },
                 { key: 'beamWidth',        label: 'Beam Width',           min: 5,     max: 200,  step: 1 },
                 { key: 'planetDensity',    label: 'Gravity (all bodies)', min: 0.005, max: 0.2, step: 0.005 },
@@ -1819,7 +1848,6 @@
                 cargoEl = null, scoreEl = null, statusEl = null, msgEl = null,
                 toastEl = null, toastTitle = null, toastBody = null, toastClose = null;
             var wasSpacewalking = false;
-            var spacewalkToastDismissed = false;
             var hudMode = 'fly';            // #hud's data-mode: 'fly' | 'land' | 'foot'
             // ---- The HUD keeps quiet ----------------------------------------
             // Only the suit (on foot) and the fuel (aboard) always show. The
@@ -1906,7 +1934,6 @@
                 toastClose = document.getElementById('toast-close');
                 function dismiss(e) {
                     if (e) { e.preventDefault(); e.stopPropagation(); }
-                    spacewalkToastDismissed = true;
                     hideToast();
                 }
                 toastClose.addEventListener('click', dismiss);
@@ -2084,7 +2111,7 @@
             // on you.
             var ITEMS = [
                 { name: 'Carbon', kind: 'Organic', icon: 'leaf', color: '#6fb05a',
-                  desc: 'Plant matter, gathered from grass, plants and trees with the beam. It is also air and fuel: on foot, the suit makes a quarter of a bar of air from five of it (F, or press the AIR bar); aboard, the ship makes fuel from it (hold F, or the FUEL gauge). Boarding the ship leaves it in your pack.' },
+                  desc: 'Plant matter, gathered from grass, plants and trees with the beam. It is also air and fuel: on foot, the suit makes a quarter of a bar of air from five of it (F, or press the AIR bar); parked, the ship makes fuel from it by itself: from the hold, and from your pack while you are aboard, all but 5. Boarding the ship leaves it in your pack.' },
                 { name: 'Ferrite', kind: 'Metal', icon: 'rock', color: '#b9ad9c',
                   desc: 'Common metal-bearing rock. Mined from boulders, and from rust-flecked clumps buried a little way under the ground: dig with the beam and it takes out each one it comes to. (A clump it cannot take, into a full pack, it burns away instead.)' },
                 { name: 'Lumenite', kind: 'Crystal', icon: 'crystal', color: '#8cd9eb',
@@ -2558,7 +2585,7 @@
             // both are only good for the layout they were made under: the
             // chests below are dropped when it changes, and the server starts
             // a system's log afresh (worker/src/index.js: Room).
-            window.WORLD_GEN = 3;     // 3: crystals and glowcaps only as finds, deep down (2026-12-04)
+            window.WORLD_GEN = 4;     // 4: more ferrite just under the surface (2026-12-07); 3: crystals and glowcaps only as finds, deep down (2026-12-04)
             var CAVE_GEN = window.WORLD_GEN;
             window.charmStore = {
                 read: function () {
@@ -2649,6 +2676,34 @@
                 { name: 'Scanner', icon: 'radar', color: '#9effa8', group: 'Tool',
                   fx: function (v, l) { return l === 0 ? 'not owned' : 'C: shows ore through the rock'; } }
             ];
+            // While the ship is broken (a new game: C++ "The ship comes down
+            // broken"), its mending is a tile of its own, free but for the
+            // material: the hull from ferrite, then the engine from calcite.
+            var REPAIR = 99;
+            UPGRADES[REPAIR] = { name: 'Ship repair', icon: 'ship', color: '#ffb36a', group: 'Ship',
+                fx: function (v, l) {
+                    return ['the hull split open and the engine dead: it won’t fly',
+                            'the hull mended, and a blade from the trader. The engine is still dead',
+                            'the engine mended and the tank filled: your ship flies again'][l] || '';
+                } };
+            // What the trader says of it (C++ mendTalk), in place of their
+            // usual line.
+            function mendLine(d) {
+                var lift = d.pad ? 'Board it and push the stick up to lift off.' : 'Board it and hold W to lift off.';
+                switch (d.mend) {
+                    case 1: return 'That ship that came down smoking is yours? We can mend it. But first, sell me what you have gathered.';
+                    case 2: return 'Now, your ship. Its hull is split open. Bring me ' + d.mendF + ' ferrite and my people will patch it. ' +
+                                   'Ferrite is in the ground here: hold your beam on bare ground and it digs down to it. When the beam steams, let it cool.';
+                    case 3: return 'Ferrite! Press Mend, here under Equipment, and my people will patch your hull.';
+                    case 7: return 'There, your hull is patched. Now the engine: its lining is cracked, and we make a new one from calcite, ' +
+                                   'the white rock in the caves. Bring me ' + d.mendC + '. It is dark down there and the bats bite, so take this blade. ' +
+                                   'It lights the way.';
+                    case 4: return 'The engine still wants ' + d.mendC + ' calcite, the white rock in the caves. Keep your blade out down there.';
+                    case 5: return 'Calcite! Press Mend, here under Equipment, and your engine will burn again.';
+                    case 6: return 'There: your ship will fly again, and we filled your tank. ' + lift + ' Come back when you have something to trade!';
+                }
+                return '';
+            }
             // What each piece of equipment answers (docs/gameplay.md, decision 4).
             var GROUP_FOR = { Ship: 'where you can go', Suit: 'how long you can stay', Tool: 'what you can take' };
             var LEVEL = ['', ' I', ' II', ' III'];
@@ -2658,6 +2713,7 @@
             // of the one beam: its collecting and its digging); the drive's and the
             // scanner's first level is the thing itself.
             function levelName(id, l) {
+                if (id === REPAIR) return ['', ': hull', ': engine'][l] || '';
                 if (id === 7) return l > 0 ? LEVEL[l + 1] : '';
                 if (id === 2 || id === 8) return l > 1 ? LEVEL[l] : '';
                 return LEVEL[l] || '';
@@ -2703,6 +2759,15 @@
             // it is about (the user, 2026-12-05: "When you go to the village let
             // the villagers talk to you and explain everything on your first time").
             function introPages(d) {
+                // (A new game's ship is down broken by the post: they saw it come down.)
+                if (d.broken) return [
+                    { tab: null, text: 'Welcome, sky-walker! I am ' + d.keeper + '. We saw your ship come down. It won\u2019t fly again without help, and we can help. First, let me show you how we trade here.' },
+                    { tab: 'sell', text: 'SELL: bring me what you gather, plants and rocks and crystals and what you find in the caves, and I pay you credits. \u25b2 means we want it here; what comes from other worlds fetches more.' },
+                    { tab: 'buy', text: 'BUY: a few goods of ours, for credits. More once you are on your way.' },
+                    { tab: 'gear', text: 'EQUIPMENT: bring me materials and credits and I build you better gear. But first, your ship: it is here, and it shows what mending it takes.' },
+                    { tab: 'gear', text: 'Not sure where to find something? Pick what you want built and press Show me where: I will mark the way to it for you, into the caves too.' },
+                    { tab: null, text: 'One more thing: we shut at dusk, when the crawlers come out. Your ship keeps you safe at night, even broken. Now, what have you brought me?' }
+                ];
                 return [
                     { tab: null, text: 'Welcome, sky-walker! I am ' + d.keeper + ', and this is my stall. You are new, so let me show you how we trade here.' },
                     { tab: 'sell', text: 'SELL: bring me what you gather, rocks and crystals and what you find in the caves, and I pay you credits. \u25b2 means we want it here; what comes from other worlds fetches more. Keep your carbon: it is your fuel and your air.' },
@@ -3061,8 +3126,8 @@
                 } else {
                     html += '<div class="gd-fx">' + info.fx(u.next, u.lvl + 1) + '</div>' +
                             '<div class="gd-now">Now: ' + info.fx(u.now, u.lvl) + '</div>' +
-                            '<div class="gd-h">Costs</div><div class="trade-recipe">' +
-                            '<span class="mat' + (d.credits >= u.cr ? ' ok' : '') + '">' + cr(u.cr) + '</span>';
+                            '<div class="gd-h">' + (u.id === REPAIR ? 'Takes' : 'Costs') + '</div><div class="trade-recipe">' +
+                            (u.id === REPAIR ? '' : '<span class="mat' + (d.credits >= u.cr ? ' ok' : '') + '">' + cr(u.cr) + '</span>');
                     u.mats.forEach(function (m) {
                         var it = ITEMS[m.id];
                         if (!it) return;
@@ -3103,7 +3168,7 @@
                 if (maxed) {
                     act.innerHTML = '<span class="trade-max">' + (u.max > 1 ? 'MAX' : 'OWNED') + '</span>';
                 } else {
-                    var b = tradeButton('Build ' + cr(u.cr), !!u.can, function () { M._tradeBuyUpgrade(u.id); });
+                    var b = tradeButton(u.id === REPAIR ? 'Mend' : 'Build ' + cr(u.cr), !!u.can, function () { M._tradeBuyUpgrade(u.id); });
                     b.className += ' big';
                     b.id = 'trade-build';
                     act.appendChild(b);
@@ -3138,6 +3203,7 @@
                 window.setCredits(d.credits);
                 var wantItem = ITEMS[d.want];
                 tradeLine = LINES[d.line % LINES.length] + (wantItem ? ' We are short of ' + wantItem.name.toLowerCase() + '.' : '');
+                if (d.mend) tradeLine = mendLine(d) || tradeLine;      // (your broken ship, while they mend it)
                 // The first time at a post, the trader talks you through it.
                 if (d.intro && opening) introPage = 0;
                 else if (!d.intro) introPage = -1;
@@ -3272,14 +3338,16 @@
                         pips += '</span>';
                     }
                     var status = maxed ? (u.max > 1 ? 'Fully built' : 'Built')
-                               : u.can ? 'Ready to build'
+                               : u.can ? (u.id === REPAIR ? 'Ready to mend' : 'Ready to build')
                                : 'Needs ' + shortOf(d, u).join(', ');
                     var tile = document.createElement('button');
                     tile.type = 'button';
                     tile.className = 'gear-tile' + (maxed ? ' done' : u.can ? ' ready' : '') + (u.id === gearSel ? ' sel' : '');
                     tile.dataset.up = u.id;
                     var isNew = gearSeen.indexOf(u.id) < 0 ? '<span class="gear-new">NEW</span>' : '';
-                    tile.innerHTML = iconSvg(info) + '<div><div class="nm"><span>' + info.name + levelName(u.id, u.lvl) + isNew + '</span>' + pips +
+                    // (The repair is named for the part still to mend, the rest for what you have.)
+                    var lvName = u.id === REPAIR ? levelName(u.id, u.lvl + 1) : levelName(u.id, u.lvl);
+                    tile.innerHTML = iconSvg(info) + '<div><div class="nm"><span>' + info.name + lvName + isNew + '</span>' + pips +
                                      '</div><div class="st">' + status + '</div></div>';
                     tile.addEventListener('click', function () {
                         gearSel = u.id;
@@ -3334,7 +3402,7 @@
             // ---- The objective line, the suit, the pack, the hold ------------
             // A new goal says itself in full, then sits back to one dim line
             // (and speaks up again each time you land).
-            var objQuiet = null;
+            var objQuiet = null, objGist = '';
             window.objectiveLoud = function () {
                 var el = document.getElementById('hud-obj');
                 el.classList.remove('quiet');
@@ -3345,6 +3413,11 @@
                 var el = document.getElementById('hud-obj');
                 el.style.display = text ? 'block' : 'none';
                 document.getElementById('hud-obj-text').textContent = text;
+                // A new step comes in and glows a few times, to be seen. (Not
+                // a count going up: "3 of 10 carbon" is the same step.)
+                var gist = (text || '').replace(/[0-9]+/g, '#');
+                if (text && gist !== objGist) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); }
+                objGist = gist;
                 if (text) window.objectiveLoud();
                 // The step's clip, if it has one (not on a phone: they show a mouse).
                 var v = document.getElementById('hud-obj-clip');
@@ -3450,27 +3523,24 @@
                 var suitBox = document.getElementById('hud-suit-box');
                 suitBox.classList.toggle('can', canBreathe);
                 suitBox.classList.toggle('urge', canBreathe && left >= 0 && suit < 0.25);
-                var canFuel = !onFoot && tank.state !== 2 && carbon > 0 && tank.fuel < tank.max - 0.5;
-                var fuelBox = document.getElementById('hud-fuel-box');
-                fuelBox.classList.toggle('can', canFuel);
-                fuelBox.classList.toggle('urge', canFuel && !!dry);
+                // (Parked, the ship makes its own fuel: C++ updateRefinery.)
+                document.getElementById('hud-fuel-box').classList.toggle('refining', !onFoot && !!window.SHIP_REFINING);
                 var wr = document.getElementById('hud-warp-row');
                 wr.style.display = warp > 1 ? 'flex' : 'none';
                 document.getElementById('hud-warp').textContent = '×' + warp;
                 dryTank = !!dry;
                 document.body.classList.toggle('dry', dryTank && !onFoot);
-                // Aboard: the carbon you carry is fuel in reserve (hold F, or the gauge, to make it).
+                // Aboard: the carbon you carry is fuel in reserve (the ship makes it once parked).
                 var cb = document.getElementById('hud-carbon');
                 cb.textContent = carbon > 0 ? carbon + '  \u2192 ' + Math.round(carbon * (window.DBG.fuelPerCarbon || 8)) + ' fuel' : 'none';
                 cb.style.color = carbon > 0 ? '' : '#8a96a3';
-                // (Only when you have some: then F makes fuel of it.)
+                // (Only when you have some.)
                 document.getElementById('hud-carbon-row').style.display = carbon > 0 ? '' : 'none';
             };
             var dryTank = false;
-            // A press on a meter holds F for as long as it lasts (at least
-            // long enough for the game to see it): one breath on foot, a
-            // pour of fuel aboard.
-            ['hud-suit-box', 'hud-fuel-box'].forEach(function (id) {
+            // A press on the air meter holds F for as long as it lasts (at
+            // least long enough for the game to see it): one breath on foot.
+            ['hud-suit-box'].forEach(function (id) {
                 var el = document.getElementById(id), held = false, since = 0;
                 function key(down) { if (window.Module && Module._inputKey) Module._inputKey(70, down ? 1 : 0); }
                 el.addEventListener('pointerdown', function (e) {
@@ -3896,16 +3966,11 @@
             window.updateHUD = function (fuel, maxFuel, altitude, velocity, state, cargo, maxCargo, score, spacewalking) {
                 if (!fuelEl) cache();
                 keysTick();
-                var enteredSpacewalk = !!spacewalking && !wasSpacewalking;
-                // The on-foot help: it shows each time you step out, until you
-                // close it yourself (then not again this session), and goes by
-                // itself after a while either way.
+                // (The on-foot help card that came up each time you stepped
+                // out is gone: the user, 2026-12-07, "It's way to much
+                // information". The task line's first steps teach the moves,
+                // and H shows the keys.)
                 if (!spacewalking && wasSpacewalking) hideToast();
-                if (enteredSpacewalk && !spacewalkToastDismissed && document.body.classList.contains('touch')) {
-                    showToast('On foot', 'Left stick: walk. Flick it up to jump, hold it up for the jetpack, pull it down to slide. Right stick: aim the tool, push it right over to fire. The bar at the bottom picks it: the beam, which takes plants, rocks and ore that way and digs where there is only ground, or the blade. At a stall or the ship a button comes up by your right thumb: Trade, Board. You start with five hits, and every level you gain from kills adds one: a bite takes one, a long fall more; the ship, a trader or a module heals you. With carbon on you, press the AIR bar to make air from it.', 10000);
-                } else if (enteredSpacewalk && !spacewalkToastDismissed) {
-                    showToast('On foot', 'A/D walk, W jump, Space jetpack (in water W swims up, S dives). Shift slides: down a hill it carries you, and off a run it keeps going. Hold the mouse button to use the tool in your hand at the cursor. 1 and 2 pick it (so does Q, or a click on the bar at the bottom): the beam, which takes plants, rocks, crystals and ore when you hold it on them, and digs when you hold it on bare ground (digging overheats yours after a short burst: a trader builds a better one); and the blade, which cuts toward the cursor with each click. Draw it when something comes for you: crawlers at night, bats in the caves. Your pack is small: Tab shows it, and boarding the ship (E) puts it in the hold. You start with five hits (HEALTH), and every level you gain from kills adds one (Tab shows your level): a bite takes one, a long fall more, and the ship, a trader or a module heals you. On worlds you cannot breathe on, watch the AIR bar: when it is empty you lose a hit every few seconds. F (or a click on the bar) makes air from carbon. E at a stall trades with the locals.', 20000);
-                }
                 wasSpacewalking = !!spacewalking;
                 // On foot the pointer aims the hand tool.
                 document.getElementById('canvas').style.cursor = spacewalking ? 'crosshair' : 'default';
@@ -3940,13 +4005,23 @@
                     if (spacewalking) {
                         statusEl.textContent = 'WALKING';
                         msgEl.style.display = 'none';
+                    } else if (window.SHIP_BROKEN === 3) {
+                        // (A new game's ship, still coming down: C++ beginCrash.)
+                        statusEl.textContent = 'FALLING';
+                        statusEl.style.color = '#ff7a6c';
+                        msgEl.style.display = 'none';
+                    } else if (window.SHIP_BROKEN) {
+                        statusEl.textContent = 'BROKEN';
+                        statusEl.style.color = '#ffb36a';
+                        msgEl.innerHTML = onPad ? 'SHIP DOWN<div class="sub">Out to step out &nbsp;·&nbsp; the trader at the post can mend it</div>'
+                                                : 'SHIP DOWN<div class="sub">E exit ship &nbsp;·&nbsp; it won’t fly until the trader at the post mends it</div>';
                     } else {
                         statusEl.textContent = 'LANDED';
                         msgEl.innerHTML = dryTank
-                            ? (onPad ? 'TANK EMPTY<div class="sub">Hold the FUEL gauge to turn carbon into fuel &nbsp;·&nbsp; Rescue costs your cargo</div>'
-                                     : 'TANK EMPTY<div class="sub">Hold F to turn carbon into fuel &nbsp;·&nbsp; E to go and cut plants for it &nbsp;·&nbsp; R to call a rescue (your cargo is lost)</div>')
+                            ? (onPad ? 'TANK EMPTY<div class="sub">Out to gather carbon: parked, the ship makes fuel from it &nbsp;·&nbsp; Rescue costs your cargo</div>'
+                                     : 'TANK EMPTY<div class="sub">E to go and gather carbon: parked, the ship makes fuel from it &nbsp;·&nbsp; R to call a rescue (your cargo is lost)</div>')
                             : (onPad ? 'LANDED SAFELY<div class="sub">Out to step out &nbsp;·&nbsp; push the stick up to lift off</div>'
-                                     : 'LANDED SAFELY<div class="sub">E exit ship &nbsp;·&nbsp; hold F to make fuel from carbon &nbsp;·&nbsp; hold W to lift off</div>');
+                                     : 'LANDED SAFELY<div class="sub">E exit ship &nbsp;·&nbsp; hold W to lift off</div>');
                     }
                 } else if (state === 2) {
                     statusEl.textContent = 'CRASHED';
@@ -3961,8 +4036,8 @@
                     statusEl.textContent = 'NO FUEL';
                     statusEl.style.color = '#ff7a6c';
                     msgEl.style.display = 'block';
-                    msgEl.innerHTML = onPad ? 'OUT OF FUEL<div class="sub">Hold the FUEL gauge to turn carbon into fuel &nbsp;&middot;&nbsp; Rescue costs your cargo</div>'
-                                            : 'OUT OF FUEL<div class="sub">Hold F to turn the carbon you carry into fuel &nbsp;&middot;&nbsp; R to call for a rescue (your cargo is lost)</div>';
+                    msgEl.innerHTML = onPad ? 'OUT OF FUEL<div class="sub">The ship makes fuel only when it is parked &nbsp;&middot;&nbsp; Rescue costs your cargo</div>'
+                                            : 'OUT OF FUEL<div class="sub">The ship makes fuel only when it is parked &nbsp;&middot;&nbsp; R to call for a rescue (your cargo is lost)</div>';
                 } else {
                     statusEl.textContent = 'FLYING';
                     statusEl.style.color = '#e8eef5';
@@ -5551,6 +5626,10 @@
             var key = function (code, down) { var m = M(); if (m) m._inputKey(code, down ? 1 : 0); };
             var wheel = function (d) { var m = M(); if (m) m._inputWheel(d); };
             var pad = document.getElementById('touch');
+            // Say from the start that the sticks are how this player plays,
+            // so the task line speaks of them before a thumb is on one (it
+            // used to say "Press A or D to walk" until then).
+            (function tell() { var m = M(); if (m && m._inputStick) m._inputStick(0, 0); else setTimeout(tell, 300); })();
 
             // A press shorter than a frame or two would slip between the
             // game's looks at the keys: every press is held at least this

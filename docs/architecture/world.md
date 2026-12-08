@@ -217,7 +217,13 @@ flowchart TD
   `oreRichness` (debug panel) scales it all. The default (`BASE_CHANCE`)
   was tuned with a headless run of straight tunnels: a vein every ~8–15 s
   of cutting, the first within a few seconds; shallower than ~100 a little
-  sparser. A clump stops the cutter (see core.md), so tunnelling halts
+  sparser. (Since 2026-12-07 the top is richer: a square whose middle is
+  within `SHALLOW_CELL` (90) of the surface holds a ferrite vein with
+  `SHALLOW_CHANCE` (0.8, less in a barren stretch but never below about
+  half), its middle laid 24–70 under the surface straight down from the
+  square's middle. Squares below are as they were. Within 1,500 of a new
+  game's crash, four seeds: 27–56 shallow clumps where there were 5–28, the
+  nearest 16–122 along. `WORLD_GEN` 4.) A clump stops the cutter (see core.md), so tunnelling halts
   at one and leaves it in the wall. A clump holds as many pieces as it
   yields (`pieces`: 2–3 gold nuggets, 2–4 ferrite cubes, 3–4 crystal
   shards, laid out by `layout`), and the mining laser takes them one at a

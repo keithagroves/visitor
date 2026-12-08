@@ -5,7 +5,7 @@
 // key being pressed drawn on (headless Chrome has no cursor of its own).
 //
 //   (serve a build, e.g. cd build && python3 -m http.server 8099)
-//   cd trailers && node tutorial_clips.mjs http://localhost:8099 [gather|fuel|drill|blade]
+//   cd trailers && node tutorial_clips.mjs http://localhost:8099 [walk|jump|jet|gather|fuel|drill|blade]
 //
 // Writes assets/tutorial/<name>.mp4 (build.sh copies them into the build).
 // Record them again when the look of what they show changes.
@@ -45,7 +45,7 @@ const OVERLAY_CSS = `
 const CURSOR_SVG = '<svg viewBox="0 0 24 24"><path d="M3 2 L3 20 L8 15.5 L11.5 23 L14.5 21.6 L11 14.4 L18 14.4 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>';
 
 async function setup(rig) {
-    await rig.goto(1, { clean: false, hide: ['#toast', '#message', '#event', '#hud .keys', '#chat', '#notice', '#hud-obj-clip'] });
+    await rig.goto(1, { clean: false, hide: ['#toast', '#message', '#event', '#hud .keys', '#chat', '#notice', '#hud-obj-clip', '#topstack', '#way'] });
     await rig.dbg({ weather: 0, crawlers: 0, bats: 0, sunOverride: 268, idleAfter: 999 });
     await rig.page.addStyleTag({ content: OVERLAY_CSS });
     await rig.eval((svg) => {
@@ -99,6 +99,89 @@ function finish(raw, name, crop, seconds) {
         { stdio: 'inherit' });
     if (r.status !== 0) throw new Error('ffmpeg failed for ' + name);
     console.log(name, (fs.statSync(out).size / 1024).toFixed(0) + ' KB');
+}
+
+// The first steps out of the ship (moveStep in main.cpp): walk, jump, and
+// the jetpack. Out of the ship and clear of it, on open ground.
+async function onFoot(rig) {
+    await rig.call('debugParkAt', -93);
+    await rig.wait(2500);
+    await stepOut(rig);
+    await rig.call('debugTeleportAngle', -91.6);     // clear of the ship
+    await rig.wait(1500);
+}
+// Close on the figure (it stands near the middle, a little low): the
+// jetpack's crop is taller, for the climb. The key cap sits in the crop's
+// top left.
+const MOVE_CROP = [480, 270, W / 2 - 240, H / 2 - 60];
+const JET_CROP = [560, 315, W / 2 - 280, H / 2 - 115];
+let MOVE_KEY = [MOVE_CROP[2] + 14, MOVE_CROP[3] + 12];
+// A key held for a while, its cap shown down while it is.
+async function holdKey(rig, rec, key, cap, words, seconds) {
+    await keyCap(rig, cap, words, MOVE_KEY[0], MOVE_KEY[1], true);
+    await rig.down(key);
+    await rec.play(seconds);
+    await rig.up(key);
+    await keyCap(rig, cap, words, MOVE_KEY[0], MOVE_KEY[1], false);
+}
+
+// Walk: D, a few strides right; A, back left.
+async function walk() {
+    const rig = await launch({ width: W, height: H, base });
+    await setup(rig);
+    await onFoot(rig);
+    const raw = path.join(tmpDir, 'walk-raw.mp4');
+    const rec = await rig.record(raw, { fps: FPS });
+    await keyCap(rig, 'D', 'walk right', MOVE_KEY[0], MOVE_KEY[1], false);
+    await rec.play(0.5);
+    await holdKey(rig, rec, 'd', 'D', 'walk right', 1.4);
+    await rec.play(0.4);
+    await keyCap(rig, 'A', 'walk left', MOVE_KEY[0], MOVE_KEY[1], false);
+    await rec.play(0.3);
+    await holdKey(rig, rec, 'a', 'A', 'walk left', 1.4);
+    await rec.play(0.6);
+    await rec.close();
+    const seconds = rec.n / FPS;
+    await rig.close();
+    finish(raw, 'walk', MOVE_CROP, seconds);
+}
+
+// Jump: W, twice.
+async function jump() {
+    const rig = await launch({ width: W, height: H, base });
+    await setup(rig);
+    await onFoot(rig);
+    const raw = path.join(tmpDir, 'jump-raw.mp4');
+    const rec = await rig.record(raw, { fps: FPS });
+    await keyCap(rig, 'W', 'jump', MOVE_KEY[0], MOVE_KEY[1], false);
+    await rec.play(0.5);
+    for (let n = 0; n < 2; n++) {
+        await holdKey(rig, rec, 'w', 'W', 'jump', 0.2);
+        await rec.play(1.3);
+    }
+    await rec.close();
+    const seconds = rec.n / FPS;
+    await rig.close();
+    finish(raw, 'jump', MOVE_CROP, seconds);
+}
+
+// Jetpack: hold Space, up off the ground on the jet, and let go to come down.
+async function jet() {
+    const rig = await launch({ width: W, height: H, base });
+    await setup(rig);
+    await onFoot(rig);
+    MOVE_KEY = [JET_CROP[2] + 14, JET_CROP[3] + 12];
+    const raw = path.join(tmpDir, 'jet-raw.mp4');
+    const rec = await rig.record(raw, { fps: FPS });
+    await keyCap(rig, 'Space', 'hold', MOVE_KEY[0], MOVE_KEY[1], false);
+    await rec.play(0.5);
+    await holdKey(rig, rec, 'Space', 'Space', 'hold', 1.6);
+    await rec.play(1.8);
+    await rec.close();
+    const seconds = rec.n / FPS;
+    await rig.close();
+    finish(raw, 'jet', JET_CROP, seconds);
+    MOVE_KEY = [MOVE_CROP[2] + 14, MOVE_CROP[3] + 12];
 }
 
 // Gather: take the beam (1), then hold the mouse button on a plant until it
@@ -269,6 +352,9 @@ async function blade() {
     finish(raw, 'blade', [720, 405, W / 2 - 360, H / 2 - 165], seconds);
 }
 
+if (!only || only === 'walk') await walk();
+if (!only || only === 'jump') await jump();
+if (!only || only === 'jet') await jet();
 if (!only || only === 'gather') await gather();
 if (!only || only === 'fuel') await fuel();
 if (!only || only === 'drill') await drill();
