@@ -12962,6 +12962,16 @@ static void drawLightShafts(const Mat3& viewMat, float time) {
 //     through a nearer one.
 //   - that same stencil marks "mountain here" for everything drawn behind the
 //     ranges afterwards (see beginBehindRidges).
+// How much the close-up backdrop (drawBackdrop) is showing: all of it at the
+// walking zoom, none once the camera has pulled back. The world-scale ranges
+// below give way to it as it comes in.
+static float backdropFade() {
+    const Planet& p = dominantPlanet();
+    if (p.isSun || !p.atmosphere) return 0.0f;
+    float zoomK = app.view.scale / (gDebug.cameraGroundZoom > 1e-4f ? gDebug.cameraGroundZoom : 1e-4f);
+    return smoothstepf(0.36f, 0.50f, zoomK) * surfaceDressing();
+}
+
 static void drawRidges(const Mat3& viewMat, bool starMask = false) {
     Renderer2D& r = app.renderer;
     const Planet& p = dominantPlanet();
@@ -12970,7 +12980,9 @@ static void drawRidges(const Mat3& viewMat, bool starMask = false) {
     Vec2 sunW = sunWorldPos();
     // Ridges are a surface-view dressing: fade them out on the climb to space
     // along with the face fill, so the limb doesn't grow a colored fringe.
-    float strength = surfaceDressing();
+    // Close up they give way to the backdrop's screen-sized ranges: at the
+    // walking zoom these are thousands of units across, one flat slope.
+    float strength = surfaceDressing() * (1.0f - backdropFade());
     if (strength <= 0.01f) return;
 
     // The pale haze the layers dissolve into (per world; the home's is a warm
@@ -13161,6 +13173,145 @@ static void drawCaveFront(Renderer2D& r, const Planet& p, float W, float H, floa
             }
         }
     }
+}
+
+// The close-up backdrop: mountain ranges with peaks, and on a grassed world
+// rows of pine treeline in front of them, BEHIND the ground (the body pass
+// paints the land over their feet). The user's reference picture,
+// 2026-12-08: blue ranges going pale with distance over rows of forest. The
+// world's own ranges (drawRidges) are sized for the zoomed-out view, peaks
+// thousands of units apart, so at the walking zoom they showed as one flat
+// slope filling the sky; these are sized to the screen instead.
+//
+// Screen-anchored like the near band (drawForeground) and built the same
+// way: each layer a silhouette sampled on a circle round the world (so it
+// wraps), scrolled by your travel along the surface times the layer's depth
+// factor (farther = slower), sinking a little as you climb (farther = less).
+// Each is one flat colour, its tint hazed toward the sky by distance and in
+// the hour's light (rules 4 and 4a of docs/art-style.md). Drawn opaque, after
+// the things that live behind the mountains, so it hides them as a range
+// does. Fades in at the walking zoom as the world's ranges fade out.
+static void drawBackdrop() {
+    float fade = backdropFade();
+    if (fade <= 0.01f) return;
+    const Planet& p = dominantPlanet();
+    float W = (float)app.width, H = (float)app.height;
+    Vec2 focus(app.view.focusX, app.view.focusY);
+    float theta = atan2f(focus.y - p.center.y, focus.x - p.center.x);
+    float R = p.baseRadius;
+    float sinkBase = app.camAlt * app.view.scale / H;           // how far the ground has dropped, screen heights
+    float ground = 0.5f - gDebug.cameraHorizon;                 // the ground line, screen heights up from the bottom
+
+    Vec2 up(cosf(theta), sinf(theta));
+    Vec2 toSun = (sunWorldPos() - p.center).normalize();
+    float light[3];
+    groundLight(lightParams(p), up.dot(toSun), light);
+    {
+        float keep = 1.0f - 0.92f * nightStrength() * nightAt(focus);   // dark nights: the land goes black
+        for (float& c : light) c *= keep;
+    }
+    const PlanetLook& L = p.look;
+    // Sizes below are for the walking zoom; zoomed out they shrink with the
+    // world, so the ranges don't loom over a valley that has got smaller.
+    float zk = app.view.scale / (gDebug.cameraGroundZoom > 1e-4f ? gDebug.cameraGroundZoom : 1e-4f);
+    if (zk > 1.5f) zk = 1.5f;
+    bool forest = L.underDirt > 0.0f && L.floraDensity > 0.0f;          // pine rows only on a grassed world
+
+    // depth: the share of your travel the layer scrolls by (and of your climb
+    // it sinks by); base/amp: its foot and peaks above the ground line, screen
+    // heights; feature: px between peaks at this size of window; tint: 0 the
+    // far range colour .. 1 the near; haze: how far into the sky colour.
+    struct Range { float depth, base, amp, featurePx, tint, haze; unsigned int salt; };
+    const Range ranges[3] = {
+        {0.020f, 0.06f, 0.36f, 620.0f, 0.00f, 0.42f, 71u},
+        {0.045f, 0.03f, 0.25f, 430.0f, 0.50f, 0.24f, 83u},
+        {0.080f, 0.00f, 0.15f, 300.0f, 1.00f, 0.14f, 97u},
+    };
+    Renderer2D& r = app.renderer;
+    r.begin(Mat3(), app.width, app.height);
+    r.beginScreenSpace();
+    auto shade = [&](const float* c, float haze) {
+        float out[3];
+        for (int k = 0; k < 3; k++) out[k] = (c[k] + (L.haze[k] - c[k]) * haze) * light[k];
+        return Renderer2D::Color{out[0], out[1], out[2], fade};
+    };
+    const int N = 120;
+    for (const Range& g : ranges) {
+        float tint[3];
+        for (int k = 0; k < 3; k++) tint[k] = L.ridgeFar[k] + (L.ridgeNear[k] - L.ridgeFar[k]) * g.tint;
+        Renderer2D::Color c = shade(tint, g.haze);
+        r.fill(c.r, c.g, c.b, c.a);
+        float sink = sinkBase * (0.15f + g.depth * 4.0f);
+        // Noise on a circle of the layer's own size, so it wraps round the world.
+        float Rl = R * g.depth * app.view.scale;                 // the layer's circumference / 2pi, px
+        float F = Rl / (g.featurePx * zk);
+        float ox = (float)(p.seed % 61u) + g.salt * 3.7f;
+        auto heightAt = [&](float xpx) {
+            float a = theta + xpx / Rl;
+            float n1 = app.fgNoise.noise(cosf(a) * F + ox, sinf(a) * F + 7.0f);
+            float n2 = app.fgNoise.noise(cosf(a) * F * 2.7f - ox, sinf(a) * F * 2.7f + 41.0f);
+            float ridge = 1.0f - fabsf(n1);                      // ridged: peaks, not swells
+            float v = ridge * ridge * 0.82f + (0.5f + 0.5f * n2) * 0.18f;
+            return ground + (g.base + g.amp * v) * zk - sink;
+        };
+        float hPrev = heightAt(-W * 0.5f);
+        for (int i = 0; i < N; i++) {
+            float x0 = -1.0f + 2.0f * (float)i / N, x1 = -1.0f + 2.0f * (float)(i + 1) / N;
+            float hNext = heightAt(x1 * W * 0.5f);
+            r.quad(x0, -1.0f, x1, -1.0f, x1, -1.0f + 2.0f * hNext, x0, -1.0f + 2.0f * hPrev);
+            hPrev = hNext;
+        }
+    }
+
+    if (forest) {
+        // Two rows of pines between the ranges and the ground: the far row
+        // small and blue with distance, the near one taller and greener.
+        struct Row { float depth, base, tall, spacingPx, green, haze; unsigned int salt; };
+        const Row rows[2] = {
+            {0.12f, 0.010f, 0.075f, 15.0f, 0.45f, 0.34f, 113u},
+            {0.20f, -0.004f, 0.115f, 22.0f, 0.75f, 0.14f, 131u},
+        };
+        for (const Row& w : rows) {
+            float col[3];
+            for (int k = 0; k < 3; k++) {
+                float pine = L.flora[k] * 0.62f;
+                col[k] = L.ridgeNear[k] + (pine - L.ridgeNear[k]) * w.green;
+            }
+            Renderer2D::Color c = shade(col, w.haze);
+            r.fill(c.r, c.g, c.b, c.a);
+            float sink = sinkBase * (0.15f + w.depth * 4.0f);
+            float foot = ground + w.base * zk - sink;
+            // A strip under the trees, so the row is solid down to the ground.
+            r.quad(-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f + 2.0f * (foot + 0.008f), -1.0f, -1.0f + 2.0f * (foot + 0.008f));
+            // Trees at fixed spots round the world, scrolled with the row.
+            float Rl = R * w.depth * app.view.scale;
+            float spacing = w.spacingPx * (W / 1400.0f > 0.6f ? W / 1400.0f : 0.6f) * zk;
+            int perRev = (int)(6.2831853f * Rl / spacing);
+            if (perRev < 16) perRev = 16;
+            float step = 6.2831853f * Rl / perRev;               // px between trees
+            float S = theta * Rl;                                // the row's travel, px
+            int k0 = (int)floorf((S - W * 0.5f - 60.0f) / step), k1 = (int)ceilf((S + W * 0.5f + 60.0f) / step);
+            for (int k = k0; k <= k1; k++) {
+                unsigned int idx = (unsigned int)(((k % perRev) + perRev) % perRev);
+                unsigned int h = idx * 2654435761u + w.salt * 97u + p.seed * 13u;
+                if (hash01(h) < 0.12f) continue;                 // the odd gap
+                float xpx = (float)k * step + (hash01(h + 1u) - 0.5f) * step * 0.8f - S;
+                float tall = H * w.tall * zk * (0.55f + 0.6f * hash01(h + 2u));
+                float half = tall * (0.20f + 0.06f * hash01(h + 3u));
+                float bx = xpx * 2.0f / W, by = -1.0f + 2.0f * foot;
+                float th = tall * 2.0f / H, hw = half * 2.0f / W;
+                // Three tiers, each narrower and higher.
+                for (int t = 0; t < 3; t++) {
+                    float y0 = by + th * (0.10f + 0.27f * t), y1 = by + th * (0.55f + 0.225f * t);
+                    float ww = hw * (1.0f - 0.24f * t);
+                    r.triangle(bx - ww, y0, bx, y1, bx + ww, y0);
+                }
+                r.quad(bx - hw * 0.12f, by, bx + hw * 0.12f, by, bx + hw * 0.12f, by + th * 0.12f, bx - hw * 0.12f, by + th * 0.12f);
+            }
+        }
+    }
+    r.endScreenSpace();
+    r.end();
 }
 
 // The near framing planes: two dark silhouette bands along the bottom of the
@@ -15649,6 +15800,10 @@ static void mainLoop() {
     drawFarClouds(viewMat, shaderTime);
     drawShootingStar();
     endBehindRidges();
+
+    // 1d2) Close up, the backdrop's screen-sized ranges and treelines in
+    //      front of all that (and in place of the world's ranges).
+    drawBackdrop();
 
     // 1e) Volumetric light shafts raking through the sky; the body (next) clips
     //     their lower ends so they read as landing on the ground.

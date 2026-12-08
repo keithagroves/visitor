@@ -37,8 +37,21 @@ they carry. Done so far, on the temperate home world only:
   glow, a rounder face, hearts for health. One block at the end of
   shell.html's styles ("The bright theme").
 
-Not done yet, and next if the user wants them: peaked mountain ranges and
-rows of treeline between them; puffy cumulus clouds; fuller pines, ferns and
+- **Close-up mountains and treelines** (`drawBackdrop` in main.cpp, asked
+  for 2026-12-08). The world's own ranges are sized for the view from
+  higher up: at the walking zoom their peaks were thousands of units apart,
+  so the sky showed one flat slope. Close up they now give way to three
+  screen-sized ranges with real peaks, pale and blue far off, deeper near,
+  and on a grassed world two rows of small pines in front of them, the far
+  row bluer. Screen-anchored with wrapping noise like the near band, each
+  layer scrolling and sinking by its own depth, one flat colour each in the
+  hour's light (dark at night). Zoomed out they shrink with the world and
+  hand over to the world's ranges by about a quarter of the walking zoom.
+  Every world with air gets the ranges, in its own range colours; only
+  grassed worlds get the pines. My calls, unconfirmed: the heights, the
+  peak spacing, the tree sizes, and the hand-over zoom.
+
+Not done yet, and next if the user wants them: puffy cumulus clouds; fuller pines, ferns and
 flowers; the near band as ferns over a rock ledge; brighter palettes for the
 other kinds of world; the trade panel and the bag in the new theme; and the
 tutorial clips, recorded in the old colours, recorded again. My calls,
