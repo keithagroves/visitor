@@ -63,7 +63,7 @@ flowchart TD
   ground-clutter mix — plus a `TerrainStyle` (range count/height, hill
   frequency, craters) and surface gravity. The **home world is always
   Temperate with the original tuning** (radius 32000, g 0.1, the hand-tuned
-  look, one moon at 112000), so the starting planet feels the same in every
+  look, one moon, at 112000 until 2026-12-07 and now 156k–191k: see below), so the starting planet feels the same in every
   system. **Every system is winnable** (docs/gameplay.md): the equipment
   ladder needs two "far" crystals, kinds other than the home world's and
   the moons', so where the draw leaves fewer than two non-temperate,
@@ -71,9 +71,32 @@ flowchart TD
   kinds the system lacks (checked over 500 seeds). The whole lineup starts
   400k (`STAR_CLEARANCE`) farther out than the gaps alone would put it, so
   the home world orbits at 690k–890k and the star is a small sun in its sky
-  (about 6° across); the far edge stays under ~2.1M, where floats still step
-  1/8 unit. The star's mass is derived from the home world's orbital speed
-  (54–62 units/frame → a home day of roughly twenty minutes, 19–28). Names come from a
+  (about 6° across); the far edge stays under 3.0M (`OUTER_MAX`, float
+  precision: see below). The star's mass is derived from the home world's orbital speed
+  (54–62 units/frame → a home day of roughly twenty minutes, 19–28). **Spread
+  out 2026-12-07, and more 2026-12-08** (the user: "the moon is really close
+  and the planet orbits could be spread out a bit", then "Can we make the
+  planets and moons even more farther apart?"; constants at the top of
+  `planLineup`): every moon 1.75 times as far from its planet as it was
+  (`MOON_SPREAD`), but no farther than 0.85 of its planet's Hill reach
+  (`MOON_HILL`: a ship is carried with the planet fully out to 1.0 of it, and
+  an inner planet's is small) and never nearer than before; the gaps between
+  planets 1.6 times as wide (`GAP_SPREAD`), closed up again to fit if the
+  outermost would pass 3.0M (`OUTER_MAX`); a home world with no planet inside
+  it 1.3 times as far out (`HOME_FIRST_SPREAD`), or its moon could hardly
+  move. **Why 3.0M:** positions are plain floats from the star, and from
+  2,097,152 out they step 1/4 unit (the farthest worlds were already past
+  that at 2.1M). The view transform worked through in float32 wobbles a
+  ground point about as much at 3.0M as at 2.1M (0.1 px on average, 0.6 at
+  worst, at the walking zoom) and 1.7 times that at 3.5M; standing and
+  walking on a world at 2.8M measured no different from one at 574k. The
+  draws are the same and in the same order, so every world is the one it was
+  (no `WORLD_GEN` change). Eight seeds: home moon 112k → 156k–191k; the
+  outermost planet 1.5–1.9M → 2.06–2.69M; the home world usually second
+  from the star, so its orbit is 13–18% wider and its day that much longer.
+  The autopilot battery held a moon orbit as often as with the 2026-12-07
+  numbers (head-on from four sides, seeds 1 and 7: 3 of 20 both; the
+  harness's start is the limit, not the layout). Names come from a
   syllable generator. The shaders handle 10 bodies including the star; moons
   are trimmed from the outside in if a lineup exceeds that.
   The draws that decide the lineup, orbits and star colour come first and

@@ -308,6 +308,28 @@ struct Lineup {
     float starRoll = 0.0f;       // the star's colour class (see starClass)
 };
 
+// Spread out (the user, 2026-12-07: "the moon is really close and the
+// planet orbits could be spread out a bit"; then 2026-12-08: "Can we make the
+// planets and moons even more farther apart?"): moons MOON_SPREAD times as
+// far from their planets as they were, but never past MOON_HILL of the
+// distance at which the star takes a ship away from the planet (its Hill
+// reach: a ship is carried with the planet fully out to 1.0 of it, see
+// lander.cpp), nor closer than before; the gaps between neighbouring planets
+// GAP_SPREAD times as wide (and a home world with no planet inside it
+// HOME_FIRST_SPREAD times as far from the lineup's start, or its moon could
+// hardly move), unless that takes the outermost past OUTER_MAX, when the gaps
+// close up again to fit. OUTER_MAX is float precision: positions are plain
+// floats measured from the star, and from 2,097,152 out they step 1/4 unit.
+// Worked through the view transform, a point on the ground wobbles about the
+// same on screen at 3.0M as at 2.1M (where the farthest worlds already were),
+// and 1.7 times that at 3.5M. The draws are the same, in the same order:
+// every world is the one it was, only where it goes round is new.
+static constexpr float MOON_SPREAD = 1.75f;
+static constexpr float MOON_HILL = 0.85f;
+static constexpr float HOME_FIRST_SPREAD = 1.3f;   // a home world with nothing inside it, that much farther out
+static constexpr float GAP_SPREAD = 1.6f;
+static constexpr float OUTER_MAX = 3000000.0f;
+
 Lineup planLineup(Rng& rng, std::vector<std::string>& names) {
     Lineup L;
     L.starName = makeName(rng, names);
@@ -335,7 +357,7 @@ Lineup planLineup(Rng& rng, std::vector<std::string>& names) {
             b.radius = 32000.0f; b.noise = 2000.0f; b.points = 255; b.gSurface = 0.1f;
             b.hasMoon = true;
             b.moonRadius = rng.range(5000.0f, 7000.0f);
-            b.moonOrbit = b.radius * 3.5f;
+            b.moonOrbit = b.radius * 3.5f * MOON_SPREAD;
         } else {
             // Archetype by distance from the star: scorched inside the home
             // orbit, anything goes just outside it, frozen at the edge.
@@ -371,7 +393,7 @@ Lineup planLineup(Rng& rng, std::vector<std::string>& names) {
                 b.moonRadius = rng.range(3500.0f, 7500.0f);
                 float skyTop = b.radius * 1.5f;
                 float orbit = b.radius * rng.range(3.1f, 3.7f);
-                b.moonOrbit = orbit > skyTop * 2.0f ? orbit : skyTop * 2.0f;
+                b.moonOrbit = (orbit > skyTop * 2.0f ? orbit : skyTop * 2.0f) * MOON_SPREAD;
             }
         }
         b.reach = b.hasMoon ? b.moonOrbit + b.moonRadius * 2.0f : b.radius * 1.6f;
@@ -414,7 +436,7 @@ Lineup planLineup(Rng& rng, std::vector<std::string>& names) {
                 b.noise = b.radius * rng.range(0.050f, 0.080f);
                 b.points = clampi((int)(b.radius / 125.0f), 110, 255);
                 b.gSurface = std::fmin(0.105f, 0.1f * powf(b.radius / 32000.0f, 0.6f) * rng.range(0.85f, 1.15f));
-                if (b.hasMoon) b.moonOrbit = std::fmax(b.moonOrbit, b.radius * 3.0f);
+                if (b.hasMoon) b.moonOrbit = std::fmax(b.moonOrbit, b.radius * 3.0f * MOON_SPREAD);
                 b.reach = b.hasMoon ? b.moonOrbit + b.moonRadius * 2.0f : b.radius * 1.6f;
             }
         }
@@ -442,14 +464,22 @@ Lineup planLineup(Rng& rng, std::vector<std::string>& names) {
     // The whole lineup sits STAR_CLEARANCE farther out than it first did, so
     // the star is a small sun in the home sky (about 6 degrees across, not
     // 11-17) while the gaps between neighbours, and so the trips, stay the
-    // same. Kept under ~2.1M at the far edge, where floats still step 1/8 unit.
+    // same. Kept under OUTER_MAX at the far edge (float precision, above).
     const float STAR_CLEARANCE = 400000.0f;
     orbit[0] = STAR_CLEARANCE +
-               (hasInner ? rng.range(170000.0f, 200000.0f) : rng.range(290000.0f, 330000.0f));
+               (hasInner ? rng.range(170000.0f, 200000.0f) : rng.range(290000.0f, 330000.0f) * HOME_FIRST_SPREAD);
+    std::vector<float> gaps(planetCount, 0.0f), needs(planetCount, 0.0f);
     for (int i = 1; i < planetCount; i++) {
-        float gap = rng.range(210000.0f, 290000.0f);
+        float gap = rng.range(210000.0f, 290000.0f) * GAP_SPREAD;
         float need = specs[i - 1].reach + specs[i].reach + 50000.0f;
-        orbit[i] = orbit[i - 1] + (gap > need ? gap : need);
+        gaps[i] = gap > need ? gap : need;
+        needs[i] = need;
+        orbit[i] = orbit[i - 1] + gaps[i];
+    }
+    // Too far out: the gaps close up (never below what the neighbourhoods need).
+    if (planetCount > 1 && orbit[planetCount - 1] > OUTER_MAX) {
+        float f = (OUTER_MAX - orbit[0]) / (orbit[planetCount - 1] - orbit[0]);
+        for (int i = 1; i < planetCount; i++) orbit[i] = orbit[i - 1] + std::fmax(needs[i], gaps[i] * f);
     }
 
     // Star mass from the home world's orbital speed: fast enough that the home
@@ -457,6 +487,20 @@ Lineup planLineup(Rng& rng, std::vector<std::string>& names) {
     // (2*pi*r / v at r ~700-900k), slow enough that matching velocity with a
     // neighbor is a short burn.
     L.homeSpeed = rng.range(54.0f, 62.0f);                     // world units / frame
+    // A moon no farther out than MOON_HILL of its planet's Hill reach (the
+    // star's weight is set by the home world's speed, as generateSystem has
+    // it), and no nearer than it was before the spreading.
+    {
+        float sunGM = L.homeSpeed * L.homeSpeed * orbit[homeSlot];
+        for (int i = 0; i < planetCount; i++) {
+            BodySpec& b = specs[i];
+            if (!b.hasMoon) continue;
+            float gm = b.gSurface * b.radius * b.radius;
+            float hill = orbit[i] * cbrtf(gm / (3.0f * sunGM));
+            float was = b.moonOrbit / MOON_SPREAD;
+            b.moonOrbit = std::fmin(b.moonOrbit, std::fmax(was, MOON_HILL * hill));
+        }
+    }
     // The star's colour class: the next draw, as it always was (the build
     // below used to make it right here).
     L.starRoll = rng.next01();

@@ -1449,6 +1449,16 @@ trading post until they're up to speed."
   sentence's end, 0.12 s at a comma), no sound (the game has none yet), the
   bubble at its full size from the start, and the words shown at once for
   players who ask for reduced motion.
+- **The trader stands to the left of the panel** (the user, 2026-12-08:
+  "Make the alien talking at the store a different. The menu changes sizes
+  when they talk. Maybe the alient can be on the right side or left or
+  something so there's room for the texts."). A column down the left holds
+  a big portrait, the name, and the speech bubble under it, with the tabs
+  beside it; the panel keeps one size and one place whatever is said, and
+  a long speech scrolls in the bubble. My calls, unconfirmed: the left
+  side, the panel 1090 wide (it was 840), the credits and room moved to the
+  end of the tab row, and on short screens the panel always the full
+  height so changing tabs does not resize it either.
 
 My calls, unconfirmed: which steps have a clip (gathering and fuel only),
 no clips on a phone, the trader's words, the welcome opening by itself as
@@ -1501,6 +1511,22 @@ cave to get calcite. They then use the calcite to fix your ship.")
 - **The shop** offers nothing but Ship repair while the ship is broken
   (*The shop grows with you*). Ship repair is a tile like any upgrade, in
   two steps: hull (5 ferrite) then engine (5 calcite), no credits.
+- **The blade, given** (added 2026-12-07, the user: "When it give you the
+  blade I want it to be like breath of the wild style where it's really
+  clear you get the item."). Mending the hull, the trader holds the blade
+  out: a glowing **Take the blade** under their words (shutting the panel
+  any other way does the same). Then the moment is held: the screen dims at
+  the edges and the HUD, bar and pad go; your figure lifts the lit blade
+  straight up over its head, the camera comes in close, light comes off it;
+  above, the blade drawn large rises into a slowly turning burst of rays, in
+  your own colour (the blade is); below, a box: YOU GOT / **the Blade** /
+  from (the trader) / what it does / "Press 2 to draw it, and click to
+  cut". Nothing moves you meanwhile. After 1.4 s, E, a click or a tap goes
+  on (the E does not go on to open the stall again). No sound: the game has
+  none. My calls, unconfirmed: the button to take it, the look and words,
+  the 1.4 s, the camera 1.7 times closer, and only the blade getting this
+  (`beginGift` / `updateGift` in main.cpp, `#itemget` / `window.itemGet` in
+  shell.html; `GAME_DUMP.gift`).
 - **The ferrite is near the top** (added 2026-12-07, the user asked "why
   is the ferrite so deep?", then: "maybe just make ferrite more common on
   the surface level only and then keep it pretty much the same

@@ -1,4 +1,13 @@
 # Done:
+Can we make the planets and moons even more farther apart? (said in chat. Done 2026-12-08: moons are now 1.75 times as far from their planets as at first (the home moon 156k to 191k, where it was 112k), and the planets 1.6 times as far apart (the farthest now 2.1M to 2.7M from the star, where it was 1.5M to 1.9M). The home world mostly sits second from the star, so its day is 13 to 18% longer than at first. The game's numbers get coarse far from the star; worked through, a world at 3M looks and walks the same as the farthest ones already did, so that is the new edge. Same worlds, no online reset. See docs/architecture/world.md)
+
+remove the forground stuff when you're in the caves. or change it or something to creepy cave foreground? (done 2026-12-08: down a hole the surface's hills and fronds sink out of the frame and cave rock comes up instead: broken rock and stalagmites along the bottom, a ceiling with stalactites along the top, now and then a drop falling off one. Near black, with a faint rim so it shows against the dark. Not inside a module. See docs/art-style.md)
+
+Make the alien talking at the store a different. The menu changes sizes when they talk. Maybe the alient can be on the right side or left or something so there's room for the texts. (done 2026-12-08: the trader is now a column down the left of the panel: a big portrait, the name, and the speech bubble under it, with the tabs beside. The panel keeps one size and one place whatever they say; a long speech scrolls in the bubble. Your credits and room moved to the end of the tab row. See docs/gameplay.md)
+I mean only the planets. e.g. the moon is really close and the planet orbits could be spread out a bit. (said in chat, after "I think we should make all that planets an stars a little more spread out." Done 2026-12-07: moons are 1.35 times as far from their planets (the home moon 128k to 151k where it was 112k), but never so far that the star would pull a ship away from the planet first; the planets are about 25% farther apart, closed up again only where the outermost would pass where the game's numbers get coarse. The worlds themselves are the same. The stars of the galaxy are untouched. See docs/architecture/world.md)
+
+When it give you the blade I want it to be like breath of the wild style where it's really clear you get the item. (said in chat. Done 2026-12-07: when the hull is mended the trader holds the blade out, Take the blade. Then the screen dims, your figure holds the lit blade straight up, the camera comes in, and the blade drawn large rises into a burst of light in your colour, with YOU GOT the Blade, who from, what it does and the key for it in a box below. E, a click or a tap after a moment goes on. See docs/gameplay.md, *The blade, given*)
+
 why is the ferrite so deep? ... I think B, but maybe just make ferrite more common on the surface level only and then keep it pretty much the same underneath. (said in chat. Done 2026-12-07: ferrite was as common 300 down as 50 down, so most was deep. Now the top of the ground on every world holds a ferrite vein much more often, laid 24 to 70 under the surface; everything below is as it was. Near the crash on four test worlds the nearest shallow ferrite is now 16 to 122 away (it was up to 760), and from the post the waypoint's went from 740 to 46. The world layout number is 4, so the online server starts each system's digs and modules afresh. Module._debugOreSurvey(range) lists the ore around you)
 
 can we add videos for those as well? (said in chat, of the walk, jump and jetpack steps. Done 2026-12-07: each of the three has a short looping clip under the line, recorded from the game like the others: D then A walking, W twice, Space held up off the ground and back down. Not on a phone, like the others)
@@ -98,6 +107,7 @@ I think the player should follow the mouse so you can see where they're about to
 The clouds render a little weird on mobile. I'm guessing because gpu or something. (2026-11-30: a likely fix is in: the cloud noise no longer uses sin(), the usual cause on phone GPUs. Not checked on a phone yet: stays here until it is)
 
 # High:
+
 
 # Med:
 We need music. 

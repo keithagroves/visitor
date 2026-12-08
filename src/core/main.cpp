@@ -3154,6 +3154,11 @@ static std::string repairTile(bool hold);
 static int mendTalk(bool hold);
 static int mendShip();
 static int gMendedAt = -1;
+// The blade, given (see "The blade, given"): the hull's mending leaves it
+// to be taken, and it is shown when the trade panel shuts.
+static bool gGiftPending = false;
+static float gGiftT = -1.0f;                    // seconds into the showing (-1 = not showing)
+static void beginGift();
 // What a trader has marked for you ("Show me where": see Waypoints), and
 // how many of it you were short of; -1 for nothing.
 static int gWayAsk = -1, gWayNeed = 0;
@@ -3232,7 +3237,8 @@ static void pushTrade() {
     j += ",\"way\":" + num(gWayAsk) + ",\"intro\":" + num((app.flags & App::F_TALKED) ? 0 : 1);
     // The broken ship: what the trader says of it, and the pad or the keys.
     j += ",\"mend\":" + num(mendTalk(hold)) + ",\"broken\":" + num(app.broken) + ",\"mendF\":" + num(MEND_FERRITE) +
-         ",\"mendC\":" + num(MEND_CALCITE) + ",\"pad\":" + num(Input::sticksUsed() ? 1 : 0);
+         ",\"mendC\":" + num(MEND_CALCITE) + ",\"pad\":" + num(Input::sticksUsed() ? 1 : 0) +
+         ",\"gift\":" + num(gGiftPending ? 1 : 0);
     if (flaresOffered()) {
         j += ",\"flares\":{\"n\":" + num(app.pack[Items::FLARE]) + ",\"max\":" + num(Items::def(Items::FLARE).carry) + ",\"make\":" +
              num(FLARE_MAKE) + ",\"carbon\":" + num(FLARE_CARBON) + ",\"ferrite\":" + num(FLARE_FERRITE) +
@@ -3287,6 +3293,7 @@ static void closeTrade() {
     if (app.tradePost < 0) return;
     app.tradePost = -1;
     EM_ASM({ if (window.hideTrade) window.hideTrade(); });
+    if (gGiftPending) beginGift();
 }
 
 // A deal done: a few motes in the credits' teal pass between the trader and
@@ -4521,9 +4528,9 @@ static int mendShip() {
     gMendedAt = app.tradePost;
     const bool pad = Input::sticksUsed();
     if (app.broken == 1) {
-        showEvent("A blade, from " + keeper,
-                  std::string("Your hull is mended. ") + (pad ? "Tap the blade on the bar to draw it" : "Press 2 to draw the blade") +
-                      ": it lights the dark and cuts what comes for you.");
+        // The blade is yours now (hasBlade), and the trader holds it out:
+        // taking it (or shutting the panel) shows it (beginGift).
+        gGiftPending = true;
     } else {
         app.flags |= App::F_MENDED;
         app.lander.fuel = maxFuel();
@@ -4542,6 +4549,66 @@ static int mendShip() {
     }
     dealDone(12);
     return 1;
+}
+
+// ============================================================================
+// The blade, given. (The user, 2026-12-07: "When it give you the blade I
+// want it to be like breath of the wild style where it's really clear you get
+// the item.") Taken from the trader (or the panel shut), the moment is held:
+// the figure lifts the lit blade straight up over its head, the camera comes
+// in on it, sparks of light come off it, and the page dims the rest of the
+// screen with the blade drawn large in a burst of light and its name and what
+// it does in a box below (window.itemGet). Nothing else moves you meanwhile.
+// After GIFT_MIN seconds, E, a click or a tap goes on.
+// ============================================================================
+static constexpr float GIFT_MIN = 1.4f;
+static constexpr float GIFT_ZOOM = 1.7f;        // the camera, that much closer
+static bool gGiftKey = false;                   // E, last frame (it must be let go and pressed again)
+static bool gifting() { return gGiftT >= 0.0f; }
+static void beginGift() {
+    gGiftPending = false;
+    if (!app.spacewalking) return;
+    gGiftT = 0.0f;
+    gGiftKey = true;
+    app.swordT = -1.0f;
+    const bool pad = Input::sticksUsed();
+    const Planet& p = dominantPlanet();
+    std::string from = app.nearPost >= 0 && app.nearPost < (int)p.outposts.size() ? p.outposts[app.nearPost].keeper : std::string();
+    EM_ASM({ if (window.itemGet) window.itemGet(UTF8ToString($0), UTF8ToString($1), UTF8ToString($2), UTF8ToString($3), $4); },
+           "Blade", from.c_str(),
+           "A blade of light. It lights your way in the dark, and cuts whatever comes for you: crawlers at night, bats in the caves.",
+           pad ? "Tap the blade on the bar to draw it" : "Press 2 to draw it, and click to cut", (double)app.astronaut.livery.hue);
+}
+static void endGift() {
+    if (!gifting()) return;
+    gGiftT = -1.0f;
+    app.prevExitKey = true;              // (the E that closed it does not go on to the stall)
+    app.idleFor = 0.0f;
+    EM_ASM({ if (window.itemGetDone) window.itemGetDone(); });
+}
+// The page: a click or a tap on the showing.
+extern "C" EMSCRIPTEN_KEEPALIVE void giftDone() {
+    if (gGiftT >= GIFT_MIN) endGift();
+}
+static void updateGift(float dt) {
+    if (!gifting()) return;
+    if (!app.spacewalking) { endGift(); return; }
+    gGiftT += dt;
+    bool k = Input::isKeyDown(Input::KEY_E);
+    if (k && !gGiftKey && gGiftT >= GIFT_MIN) { endGift(); return; }
+    gGiftKey = k;
+    // Light coming off the raised blade.
+    const Astronaut& a = app.astronaut;
+    const Planet& p = dominantPlanet();
+    Vec2 up = (a.pos - p.center).normalize(), side(-up.y, up.x);
+    Vec2 tip = a.pos + up * (Astronaut::BODY_UP + 34.0f);
+    static const float glow[3] = {0.80f, 1.0f, 0.95f};
+    float rate = gGiftT < 0.6f ? 40.0f : 14.0f;
+    for (float n = rate * dt + fxRand(); n >= 1.0f; n -= 1.0f) {
+        float along = (fxRand() - 0.3f) * 28.0f, out = (fxRand() - 0.5f) * 2.0f;
+        spawnParticle(tip - up * along + side * (out * 4.0f), side * (out * 0.5f) + up * (0.15f + 0.35f * fxRand()),
+                      0.6f + 0.6f * fxRand(), 1.0f + 1.2f * fxRand(), glow, 0);
+    }
 }
 
 // The light the locals lower a fetched ship in: a shaft of their colour from
@@ -4967,6 +5034,18 @@ static bool inNaturalCave();
 static void updateSword(float dt, bool live) {
     Astronaut& a = app.astronaut;
     bool click = Input::takeClick();     // (taken every frame: a click made with the laser out is not saved up)
+    if (gifting()) {
+        // The blade, given: held lit straight up over the head.
+        a.swordOut = true;
+        a.swing = -1.0f;
+        a.faceAim = false;
+        a.swordPoint = std::min(1.0f, a.swordPoint + dt / 0.25f);
+        a.swordAng = 180.0f * (float)a.facing;
+        app.swordT = -1.0f;
+        app.swordGlow = 1.0f;
+        app.swordQueued = false;
+        return;
+    }
     a.swordOut = app.spacewalking && app.toolMode == TOOL_SWORD && !app.placing;
     // (Drawn in a cave: the task line's step for it is done.)
     if (a.swordOut && !(app.flags & App::F_BLADED) && inNaturalCave()) app.flags |= App::F_BLADED;
@@ -9947,7 +10026,7 @@ static void updateLaser(float dt, float time) {
     if (app.placing || app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { letGo(); return; }
     float mx = Input::getMouseX(), my = Input::getMouseY();
     // (Not while the trade panel is up: the mouse is busy with that.)
-    if (!app.spacewalking || mx < 0.0f || app.mapMode || app.tradePost >= 0) { letGo(); return; }
+    if (!app.spacewalking || mx < 0.0f || app.mapMode || app.tradePost >= 0 || gifting()) { letGo(); return; }
 
     NearField::Frame f = nearFrame(time);
     Vec2 cursor = screenToWorld(mx, my);
@@ -12038,7 +12117,7 @@ static void updateView(float timeScale) {
     {
         const Astronaut& a = app.astronaut;
         float secs = timeScale / 60.0f;
-        bool still = app.spacewalking && !app.mapMode && !app.titleOpen && app.tradePost < 0 &&
+        bool still = app.spacewalking && !app.mapMode && !app.titleOpen && app.tradePost < 0 && !gifting() &&
                      a.vel.length() < 0.35f && !Input::isMouseDown() && app.swordT < 0.0f && !app.aimStick;
         app.idleFor = still ? app.idleFor + secs : 0.0f;
         float want = app.idleFor > gDebug.idleAfter ? std::min(1.0f, std::max(0.2f, gDebug.idleZoom)) : 1.0f;
@@ -12047,6 +12126,7 @@ static void updateView(float timeScale) {
         targetScale *= app.idleZoom;
     }
     targetScale *= v.userZoom;
+    if (gifting()) targetScale *= GIFT_ZOOM;     // (the blade, given: in close)
 
     Vec2 target = focusPos;
     if (app.mapMode) {
@@ -12939,6 +13019,115 @@ static float hash01(unsigned int n) {
     return (n & 0xffffffu) * (1.0f / 16777216.0f);
 }
 
+// The near plane down in a cave: rock instead of the surface's hills and
+// fronds. Jagged rock with stalagmites along the bottom of the frame, a
+// ceiling with stalactites along the top, and now and then a drop falling off
+// one. Near black whatever the hour (the sun does not reach it), with a faint
+// lighter rim so it reads against the dark behind. Screen-anchored like the
+// surface band and scrolled the same way; `rise` 0..1 brings it in as you go
+// down. Inside drawForeground's screen-space batch.
+static void drawCaveFront(Renderer2D& r, const Planet& p, float W, float H, float S, float grow,
+                          float rise, float time) {
+    struct Layer { float depth, base, amp, feature, tone, spacing; bool top; unsigned int salt; };
+    const Layer layers[3] = {
+        {2.0f, 0.030f, 0.085f, 700.0f, 0.80f, 150.0f, true,  43u},   // the ceiling
+        {1.6f, 0.050f, 0.120f, 900.0f, 1.00f, 210.0f, false, 53u},   // farther floor rock
+        {2.4f, 0.010f, 0.100f, 650.0f, 0.55f, 170.0f, false, 61u},   // nearest: darkest, fastest
+    };
+    // The world's own near tone, nearly put out.
+    float base[3];
+    for (int k = 0; k < 3; k++) base[k] = 0.018f + p.look.fgTint[k] * 0.10f;
+    float zoomRef = 0.2f / (gDebug.cameraGroundZoom > 1e-4f ? gDebug.cameraGroundZoom : 1e-4f);
+    for (const Layer& L : layers) {
+        float planePerPx = 1.0f / (app.view.scale * L.depth);
+        float feature = L.feature * zoomRef, spacingW = L.spacing * zoomRef;
+        float F = p.baseRadius / feature;
+        float ox = (float)(p.seed % 89u) + L.salt * 5.1f;
+        float drop = (1.0f - rise) * 0.45f;              // still coming in
+        // Height of the rock (fraction of the screen) at a screen x from the
+        // center: ridged noise, so the edge is broken rock, not rolling hills.
+        auto heightAt = [&](float xpx) {
+            float a = (S + xpx * planePerPx) / p.baseRadius;
+            float n1 = app.fgNoise.noise(cosf(a) * F + ox, sinf(a) * F);
+            float n2 = app.fgNoise.noise(cosf(a) * F * 3.1f - ox, sinf(a) * F * 3.1f + 17.0f);
+            float ridge = 1.0f - fabsf(n1);
+            float v = smoothstepf(0.25f, 1.0f, ridge) * 0.8f + (0.5f + 0.5f * n2) * 0.2f;
+            return (L.base + L.amp * v) * grow - drop;
+        };
+        // Screen y in clip space of a height (from the bottom, or the top).
+        auto clipY = [&](float h) { return L.top ? 1.0f - 2.0f * h : -1.0f + 2.0f * h; };
+        float edge = L.top ? 1.0f : -1.0f;
+        const int N = 96;
+        for (int pass = 0; pass < 2; pass++) {
+            // Pass 0 the rim (a couple of px proud of the rock), pass 1 the rock.
+            float lift = pass == 0 ? 2.0f / H : 0.0f;
+            float tone = pass == 0 ? L.tone * 2.4f : L.tone;
+            r.fill(base[0] * tone, base[1] * tone, base[2] * tone, 1.0f);
+            float hPrev = heightAt(-W * 0.5f);
+            for (int i = 0; i < N; i++) {
+                float x0 = -1.0f + 2.0f * (float)i / N, x1 = -1.0f + 2.0f * (float)(i + 1) / N;
+                float hNext = heightAt(x1 * W * 0.5f);
+                if (hPrev > 0.0f || hNext > 0.0f) {
+                    float y0 = clipY((hPrev > 0 ? hPrev : 0.0f) + lift);
+                    float y1 = clipY((hNext > 0 ? hNext : 0.0f) + lift);
+                    r.quad(x0, edge, x1, edge, x1, y1, x0, y0);
+                }
+                hPrev = hNext;
+            }
+        }
+        // Spikes: stalactites hanging off the ceiling, stalagmites standing
+        // on the floor rock. Some stalactites drip.
+        int perRev = (int)(6.2831853f * p.baseRadius / spacingW);
+        if (perRev < 8) perRev = 8;
+        float spacing = 6.2831853f * p.baseRadius / perRev;
+        float halfSpan = (W * 0.5f + 80.0f) * planePerPx;
+        int k0 = (int)floorf((S - halfSpan) / spacing), k1 = (int)ceilf((S + halfSpan) / spacing);
+        if (k1 - k0 > 90) continue;
+        for (int k = k0; k <= k1; k++) {
+            unsigned int idx = (unsigned int)(((k % perRev) + perRev) % perRev);
+            unsigned int h = idx * 6151u + L.salt * 92821u + p.seed * 37u;
+            if (hash01(h) > (L.top ? 0.62f : 0.40f)) continue;
+            float c = ((float)k + (hash01(h + 1u) - 0.5f) * 0.7f) * spacing;
+            float xpx = (c - S) / planePerPx;
+            float hf = heightAt(xpx);
+            if (hf <= 0.004f) continue;
+            float len = H * (0.035f + 0.075f * hash01(h + 2u) * hash01(h + 5u)) * grow * (L.depth / 2.4f + 0.3f) * (L.top ? 1.35f : 1.0f);
+            float half = len * (0.10f + 0.06f * hash01(h + 3u));
+            float lean = (hash01(h + 4u) - 0.5f) * 0.25f * len;
+            float bx = xpx * 2.0f / W;
+            float by = clipY(hf - 0.004f);
+            float dir = L.top ? -1.0f : 1.0f;            // clip y the spike points along
+            float tipX = (xpx + lean) * 2.0f / W, tipY = by + dir * len * 2.0f / H;
+            r.fill(base[0] * L.tone, base[1] * L.tone, base[2] * L.tone, 1.0f);
+            r.triangle(bx - half * 2.0f / W, by, tipX, tipY, bx + half * 2.0f / W, by);
+            // A shorter one leaning off its side, so they come in clumps.
+            if (hash01(h + 6u) < 0.5f) {
+                float s = 0.45f + 0.2f * hash01(h + 7u);
+                float off = (hash01(h + 8u) < 0.5f ? -1.0f : 1.0f) * half * 1.3f;
+                r.triangle((xpx + off - half * 0.7f) * 2.0f / W, by,
+                           (xpx + off + lean * 0.5f) * 2.0f / W, by + dir * len * s * 2.0f / H,
+                           (xpx + off + half * 0.7f) * 2.0f / W, by);
+            }
+            // A drop: gathers at the tip, falls a little way and goes.
+            if (L.top && hash01(h + 9u) < 0.3f && rise > 0.9f) {
+                float period = 2.6f + 3.5f * hash01(h + 10u);
+                float t = fmodf(time / 3.0f + hash01(h + 11u) * period, period);   // seconds (time runs x3)
+                float fall = t - 0.9f;                       // the first 0.9 s it gathers
+                float dropPx = fall > 0.0f ? 0.5f * 900.0f * fall * fall : 0.0f;
+                float fade = fall > 0.0f ? 1.0f - smoothstepf(0.25f, 0.55f, fall) : smoothstepf(0.0f, 0.9f, t);
+                if (fade > 0.01f) {
+                    float dx = (xpx + lean) * 2.0f / W;
+                    float dy = tipY - dropPx * 2.0f / H;
+                    float rr = (fall > 0.0f ? 1.6f : 1.0f + 0.8f * fade);
+                    r.fill(0.42f, 0.50f, 0.56f, 0.55f * fade);
+                    r.quad(dx - rr * 2.0f / W, dy, dx, dy + rr * 2.6f / H,
+                           dx + rr * 2.0f / W, dy, dx, dy - rr * 2.6f / H);
+                }
+            }
+        }
+    }
+}
+
 // The near framing planes: two dark silhouette bands along the bottom of the
 // frame, closer to the camera than the action — the plane that passes in front
 // of everything and shoves the scene behind it into depth.
@@ -12972,7 +13161,11 @@ static void drawForeground(float time) {
     Vec2 focus(app.view.focusX, app.view.focusY);  // the camera point: already smoothed
     float theta = atan2f(focus.y - p.center.y, focus.x - p.center.x);
     float S = theta * p.baseRadius;                // travel along the surface
-    float sinkBase = app.camAlt * app.view.scale / H;   // how far the ground has dropped, screen heights
+    // Down a hole the surface's hills and fronds are not in front of you:
+    // they sink out of the frame, and the cave's own near rock comes up in
+    // their place (drawCaveFront, below).
+    float caveK = app.spacewalking ? smoothstepf(0.15f, 0.85f, app.inHole) : 0.0f;
+    float sinkBase = app.camAlt * app.view.scale / H + caveK * 0.6f;   // how far the ground has dropped, screen heights
 
     Vec2 up(cosf(theta), sinf(theta));
     Vec2 toSun = (sunWorldPos() - p.center).normalize();
@@ -13073,6 +13266,8 @@ static void drawForeground(float time) {
             }
         }
     }
+    // In a module you are inside walls you built, not in the rock.
+    if (caveK > 0.01f && app.inRoom < 0) drawCaveFront(r, p, W, H, S, grow, caveK, time);
     r.endScreenSpace();
     r.end();
 }
@@ -14542,7 +14737,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              ",\"placing\":" + std::to_string((int)app.placing) + ",\"inRoom\":" + std::to_string(app.inRoom) +
              ",\"ghostOk\":" + std::to_string((int)(app.ghostOn && app.ghostOk)) + ",\"rooms\":" + roomsDump() +
              ",\"fuel\":" + std::to_string(app.lander.fuel) + ",\"maxFuel\":" + std::to_string(maxFuel()) +
-             ",\"broken\":" + std::to_string(app.broken) + ",\"crashT\":" + std::to_string(gCrashT) + ",\"refining\":" + std::to_string((int)app.refining) +
+             ",\"broken\":" + std::to_string(app.broken) + ",\"crashT\":" + std::to_string(gCrashT) + ",\"refining\":" + std::to_string((int)app.refining) + ",\"gift\":" + std::to_string(gGiftT) + ",\"giftPending\":" + std::to_string((int)gGiftPending) +
              ",\"thrust\":" + std::to_string(app.lander.thrusting) +
              ",\"auto\":{\"body\":" + std::to_string(app.autoBody) + ",\"hold\":" + std::to_string((int)app.autoHold) +
              ",\"rest\":" + std::to_string((int)app.autoRest) + ",\"burn\":" + std::to_string((int)app.autoBurn) +
@@ -14859,7 +15054,7 @@ static void mainLoop() {
 
     // Edge-triggered keys: thrust (lift off from a landing) and R (restart).
     // (Not while the ship is growing you again: a couple of seconds.)
-    const bool hands = live && !regrowing();
+    const bool hands = live && !regrowing() && !gifting();
     bool thrustKey = hands && (Input::isKeyDown(Input::KEY_W) || Input::isKeyDown(Input::KEY_UP));
     bool restartKey = live && Input::isKeyDown(KEY_R);
     bool thrustPressed = thrustKey && !app.prevThrustKey;
@@ -15153,7 +15348,8 @@ static void mainLoop() {
             carveRefocused(dominantPlanet());
         // (Held still for the instant a sword hit freezes the fight.)
         if (app.hitStop <= 0.0f) {
-            pollInputAstronaut(timeScale);
+            if (!gifting()) pollInputAstronaut(timeScale);
+            else app.astronaut.jetting = false;
             // The trapdoors between stacked rooms open for you when you are
             // going up (a jump, the jetpack), holding down, or already
             // part-way through one; otherwise they are floor to stand on.
@@ -15172,23 +15368,23 @@ static void mainLoop() {
         // The item bar: 1 and 2 take the beam and the blade, 3 throws a
         // flare, 4 scans, 5 takes a module (so does a press on a slot). Q
         // swaps the beam and the blade.
-        bool toolKey = live && Input::isKeyDown(Input::KEY_Q);
+        bool toolKey = hands && Input::isKeyDown(Input::KEY_Q);
         if (toolKey && !app.prevToolKey && hasBlade()) { app.toolMode = (app.toolMode + 1) % BAR_HELD; app.placing = false; }
         app.prevToolKey = toolKey;
         for (int k = 0; k < BAR_SLOTS; k++) {
-            bool down = live && Input::isKeyDown(KEY_1 + k);
+            bool down = hands && Input::isKeyDown(KEY_1 + k);
             if (down && !app.prevBarKey[k]) barUse(k);
             app.prevBarKey[k] = down;
         }
         // F breathes carbon into the suit (so does a press on the suit bar).
-        bool airKey = live && Input::isKeyDown(KEY_F);
+        bool airKey = hands && Input::isKeyDown(KEY_F);
         if (airKey && !app.prevAirKey) useCarbon();
         app.prevAirKey = airKey;
         // The keys these had before the bar did: C scans, G throws a flare.
-        bool scanKey = live && Input::isKeyDown(KEY_C);
+        bool scanKey = hands && Input::isKeyDown(KEY_C);
         if (scanKey && !app.prevScanKey) barUse(BAR_SCAN);
         app.prevScanKey = scanKey;
-        bool flareKey = live && Input::isKeyDown(KEY_G);
+        bool flareKey = hands && Input::isKeyDown(KEY_G);
         if (flareKey && !app.prevFlareKey) barUse(BAR_FLARE);
         app.prevFlareKey = flareKey;
     } else if ((app.state == LANDED || (app.state == PLAYING && app.lander.altitude < 1500.0f)) &&
@@ -15230,7 +15426,9 @@ static void mainLoop() {
         // something, the word for it and who with ("Trade", "Zuvi"; "Board").
         // (A shut stall has the hint and no button: E there only says so.)
         std::string prompt, verb, who;
-        if (app.tradePost < 0 && wouldTrade()) {
+        if (gifting()) {
+            // (The blade, given: E only goes on.)
+        } else if (app.tradePost < 0 && wouldTrade()) {
             const Planet::Outpost& o = dp.outposts[app.nearPost];
             if (o.closed) prompt = "Closed for the night: opens at dawn";
             else { prompt = "Trade with " + o.keeper; verb = "Trade"; who = o.keeper; }
@@ -15295,6 +15493,7 @@ static void mainLoop() {
     // crawlers and the bats, which it may have just cut.
     updateAimStick((float)(now - app.startTime) * 3.0f, live);
     updatePlacing();
+    updateGift(dt);
     updateSword(dt, live);
     updateLaser(dt, (float)(now - app.startTime) * 3.0f);
     updateEnemies(dt, timeScale, live);

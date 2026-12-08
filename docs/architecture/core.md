@@ -364,9 +364,14 @@ flowchart TD
   system's crystals is found, how full the pack and the hold are, and what
   the world's people look like, `Planet::Folk`); E again, Escape, walking
   off or boarding the ship closes it. The page lays it out
-  (`showTrade` in [shell.html](../../shell.html)): the trader up top — a
-  portrait drawn from `Folk` the way `Outposts` draws them (`folkSvg`),
-  what they say, your credits and room — then three tabs. **Sell** is
+  (`showTrade` in [shell.html](../../shell.html)): the trader in a column
+  down the left — a portrait drawn from `Folk` the way `Outposts` draws
+  them (`folkSvg`), the name, and what they say in a bubble under it — and
+  beside it three tabs with your credits and room at the end of their row.
+  The column's insides are laid over it (`.tp-side-in`, absolute), so the
+  tabs alone set the panel's size and the talking never changes it; a long
+  speech scrolls inside the bubble with its buttons kept under it. On a
+  short screen (or touch) the panel is always the full height. **Sell** is
   what you carry (two rows abreast, a "sell everything but carbon" button);
   **Buy** is what the post sells, flares and modules made to order, and
   the ship fetched. **Equipment** is a tile per upgrade in three

@@ -339,6 +339,17 @@ computed sky.**
      nothing is cut out of them. They still read as near geometry — a fixed
      profile around the planet scrolled faster than the terrain, dropping away
      quickly on lift-off, shrinking off-frame when the camera pulls back.
+   - **Down a hole the near plane is cave rock** (the user, 2026-12-08:
+     "remove the forground stuff when you're in the caves. or change it or
+     something to creepy cave foreground?"). The surface's hills and fronds
+     sink out of the frame as you go down (`App::inHole`), and
+     `drawCaveFront` brings up rock in their place: broken ridged rock with
+     stalagmites along the bottom, a ceiling with stalactites along the top,
+     now and then a drop gathering on a tip and falling. Near black at any
+     hour, from the world's own near tone, with a faint lighter rim so it
+     reads against the dark. None inside a module. My calls, unconfirmed:
+     the look, the ceiling, the drips, and no eyes or other living things
+     in it (they would read as real crawlers and bats).
    - **The horizon sits on the lower third** when grounded (the camera looks a
      little above the player), so the sky gets the frame and the rock
      cross-section below the surface gets less.
