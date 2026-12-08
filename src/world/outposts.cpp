@@ -745,7 +745,7 @@ void draw(Renderer2D& r, const Planet& p, const NearField::Frame& f, float pxPer
     // everything built of poles and planks, the people's accent for paint
     // and cloth, a pale cloth beside it, and a warm lamp.
     const Rgb accent = dye(p.folk.accent);
-    const Rgb wall = rgb(p.look.tones[3]), wallShade = rgb(p.look.tones[2]);
+    const Rgb wall = rgb(p.look.rock), wallShade = rgb(p.look.dirt);
     const Rgb timber = mixc(rgb(p.look.tones[0]), Rgb{0.36f, 0.25f, 0.18f}, 0.6f);
     const Rgb plank = mixc(timber, Rgb{0.80f, 0.66f, 0.48f}, 0.42f);
     const Rgb cloth = mixc(rgb(p.folk.accent), Rgb{1.0f, 0.97f, 0.90f}, 0.80f);
@@ -1026,9 +1026,9 @@ void drawGround(Renderer2D& r, const Planet& p, const NearField::Frame& f) {
     // Flat on the ground in the hour's light, like the ground itself (not
     // lifted at night, as what stands on it is).
     Paint paint{r, Rgb{f.light[0], f.light[1], f.light[2]}, f.strength};
-    const Rgb stone = mixc(rgb(p.look.tones[3]), Rgb{0.86f, 0.82f, 0.74f}, 0.45f);
+    const Rgb stone = mixc(rgb(p.look.rock), Rgb{0.86f, 0.82f, 0.74f}, 0.45f);
     const Rgb stoneB = mul(stone, 0.91f);                    // every so often a darker one
-    const Rgb joint = mixc(mul(stone, 0.58f), rgb(p.look.tones[1]), 0.35f);
+    const Rgb joint = mixc(mul(stone, 0.58f), rgb(p.look.rockShade), 0.35f);
     const Rgb kerb = dye(p.folk.accent);
     const Rgb kerbTop = mixc(kerb, Rgb{1.0f, 1.0f, 1.0f}, 0.22f);
 

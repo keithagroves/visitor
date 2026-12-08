@@ -135,7 +135,7 @@ bool alive(const Planet::Harvestable& h) { return h.regrowIn <= 0.0f && h.grow >
 
 const float* color(const Planet& p, Kind kind) {
     if (kind == Planet::Harvestable::Grass || kind == Planet::Harvestable::Plant) return p.look.flora;
-    if (kind == Planet::Harvestable::Rock) return p.look.tones[3];
+    if (kind == Planet::Harvestable::Rock) return p.look.rock;
     return p.look.mineral;
 }
 
@@ -229,7 +229,7 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot) {
     const Rgb haze = rgb(p.look.haze);
     const Rgb ink{0.10f, 0.11f, 0.16f};
     const Rgb flora = rgb(p.look.flora), mineral = rgb(p.look.mineral);
-    const Rgb rockLight = rgb(p.look.tones[3]), rockDark = rgb(p.look.tones[1]);
+    const Rgb rockLight = rgb(p.look.rock), rockDark = rgb(p.look.rockShade);
     const Rgb white{1.0f, 0.93f, 0.78f};
     // The world's species, each in its own tones of the flora colour.
     float speciesTones[3][Flora::TONES][3];

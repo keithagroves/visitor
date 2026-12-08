@@ -60,6 +60,17 @@ struct PlanetLook {
     // before the hour's light. Flat fields, like the ground's.
     float water[3] = {0.27f, 0.52f, 0.60f};
     float waterDeep[3] = {0.13f, 0.31f, 0.44f};
+    // The world's rock, lit and in shade (boulders, cave walls and their
+    // formations, the posts' stone), and its dirt (what digging throws up,
+    // and what a hole or cave shows where `underDirt` is 1). Most worlds'
+    // rock IS their ground, so these are copies of tones 3 and 1 and 2, made
+    // in applyArchetype; a world whose ground is grass (the temperate home
+    // world since 2026-12-08) sets them apart. `underDirt` 0 keeps the rule
+    // that a hole is a darker shade of the ground it is cut in.
+    float rock[3] = {0.690f, 0.659f, 0.604f};
+    float rockShade[3] = {0.431f, 0.412f, 0.392f};
+    float dirt[3] = {0.561f, 0.533f, 0.494f};
+    float underDirt = 0.0f;
 };
 
 // Shape knobs for the procedural silhouette (see Planet::generate).

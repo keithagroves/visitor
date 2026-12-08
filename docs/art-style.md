@@ -11,6 +11,40 @@ and **Summer Afternoon** by vlucendo (soft pastel skies, layered hazy hills).
 The core contrast of this game's look: **flat, banded land under a soft,
 computed sky.**
 
+**Brighter since 2026-12-08.** The user brought a reference picture (a sunny
+pine valley: saturated blue sky and blue ranges, a bright green meadow over a
+brown earth bank and a grey-blue rock cliff, full two-tone pines, puffy
+white clouds, navy UI panels with glowing cyan rims and hearts for health)
+and asked: "Could we improve the art style and make it more like this?" The
+rules below still hold, flat fields and all; what changes is how much colour
+they carry. Done so far, on the temperate home world only:
+- **Its palette** (`Arch::Temperate` in system_gen.cpp): meadow greens on
+  the low ground, sandy earth in the lake beds, grey-blue rock up high, snow
+  on top; a clean blue sky with a light haze; blue ranges; a deep blue-green
+  near band; greener trees; bluer water.
+- **Its ground has layers** (an exception to rule 1, for worlds whose ground
+  is grass: `PlanetLook::underDirt`): by depth below the terrain line, the
+  ground's own tone for 90 units (the meadow seen from the surface), earth
+  under that, grey-blue rock from 320 down, edges waving gently. Only under
+  grass: under rock and snow it is rock. Holes and caves cut in it show the
+  earth (or rock), not darker grass, and so does everything kicked up, broken
+  off or grown in a cave (`Planet::groundTone`). Rock things (boulders, cave
+  walls, the posts' stone) have their own colours (`PlanetLook::rock`,
+  `rockShade`, `dirt`); every other kind of world copies its tones into
+  them and looks as it did.
+- **The interface always on screen** (the suit panel, the task card, the
+  event banner, notices, the item bar): deep navy, a 2px cyan rim with a soft
+  glow, a rounder face, hearts for health. One block at the end of
+  shell.html's styles ("The bright theme").
+
+Not done yet, and next if the user wants them: peaked mountain ranges and
+rows of treeline between them; puffy cumulus clouds; fuller pines, ferns and
+flowers; the near band as ferns over a rock ledge; brighter palettes for the
+other kinds of world; the trade panel and the bag in the new theme; and the
+tutorial clips, recorded in the old colours, recorded again. My calls,
+unconfirmed: every colour value, the layer depths, the rounder font, and
+keeping clear weather as it was (rain and snow still grey a world over).
+
 ## Rules
 
 1. **Terrain is five flat tones**, picked by altitude with noise-jittered

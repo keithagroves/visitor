@@ -89,8 +89,33 @@ void applyArchetype(Planet& p, Arch a, Rng& rng, bool isMoon, TerrainStyle& styl
     switch (a) {
     case Arch::Temperate:
         p.kind = "Temperate world";
-        derive = false;   // hand-tuned defaults
+        derive = false;   // hand-tuned
         style.seaChance = 1.0f; style.seaMin = 0.17f; style.seaMax = 0.23f;   // lakes and a sea or two
+        // Bright and clear (the user, 2026-12-08, with a reference picture of
+        // a sunny pine valley: "Could we improve the art style and make it
+        // more like this?"): meadow green on the low ground, sandy earth in
+        // the lake beds, grey-blue rock up high, snow on top; a clean blue
+        // sky with only a light haze; blue ranges behind, the far ones
+        // paler; the near band a deep blue-green.
+        hex3(L.tones[0], 0x9a7a52);   // basin: earth (the lake beds, and what holes are cut in)
+        hex3(L.tones[1], 0x5fa23c);   // mid: meadow
+        hex3(L.tones[2], 0x86bf4c);   // high: sunlit grass
+        hex3(L.tones[3], 0x8a9bb0);   // crest: grey-blue rock
+        hex3(L.tones[4], 0xf2f7ff);   // cap: snow
+        set3(L.skyBeta, 0.0040f, 0.0125f, 0.0360f);
+        set3(L.mieBeta, 0.0040f, 0.0040f, 0.0040f);
+        set3(L.haze, 0.70f, 0.86f, 0.96f);
+        set3(L.cloudLit, 1.0f, 1.0f, 1.0f);
+        set3(L.cloudDark, 0.64f, 0.74f, 0.90f);
+        set3(L.ridgeFar, 0.62f, 0.78f, 0.94f);
+        set3(L.ridgeNear, 0.22f, 0.48f, 0.66f);
+        set3(L.fgTint, 0.12f, 0.24f, 0.26f);
+        set3(L.flora, 0.30f, 0.62f, 0.34f);
+        set3(L.water, 0.25f, 0.62f, 0.80f); set3(L.waterDeep, 0.12f, 0.38f, 0.62f);
+        // The grass is not the rock: grey-blue stone, brown earth, and holes
+        // and caves cut in the earth, not in darker grass.
+        hex3(L.rock, 0x8a9bb0); hex3(L.rockShade, 0x5b6a80); hex3(L.dirt, 0x8a6a44);
+        L.underDirt = 1.0f;
         break;
 
     case Arch::Desert:
@@ -230,6 +255,10 @@ void applyArchetype(Planet& p, Arch a, Rng& rng, bool isMoon, TerrainStyle& styl
     if (dHue != 0.0f || vMul != 1.0f) {
         for (int k = 0; k < 5; k++) jitter3(L.tones[k], dHue, vMul);
         jitter3(L.haze, dHue * 0.5f, 1.0f);
+    }
+    // Their rock and dirt are their ground's own tones (see PlanetLook::rock).
+    for (int c = 0; c < 3; c++) {
+        L.rock[c] = L.tones[3][c]; L.rockShade[c] = L.tones[1][c]; L.dirt[c] = L.tones[2][c];
     }
 
     // Ridge tints: the nearest range sits between the two darkest terrain

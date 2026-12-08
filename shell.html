@@ -1310,6 +1310,46 @@
             body.touch .title-tag { margin: 6px auto 14px; font-size: 13.5px; }
             body.touch .title-keys { margin-top: 12px; }
         }
+        /* ---- The bright theme (2026-12-08) ----------------------------------
+           The user, with a reference picture of a sunny pine valley under
+           glowing UI: "Could we improve the art style and make it more like
+           this?" The panels always on screen are deep navy with a bright cyan
+           rim and a soft glow, in a rounder face; health is hearts. (Kept in
+           one block, after everything it restyles, so it can be tuned or
+           taken back in one place. The trade panel and the bag are not in
+           it yet.) */
+        :root {
+            --ui-navy: rgba(13, 40, 78, 0.90);
+            --ui-navy-deep: rgba(9, 28, 58, 0.94);
+            --ui-rim: #45d3ff;
+            --ui-rim-soft: rgba(69, 211, 255, 0.45);
+            --ui-glow: 0 0 14px rgba(69, 211, 255, 0.45), 0 4px 16px rgba(0, 20, 50, 0.35);
+            --ui-font: ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        #hud { background: var(--ui-navy); border: 2px solid var(--ui-rim); border-radius: 16px; box-shadow: var(--ui-glow);
+               font-family: var(--ui-font); font-size: 14px; padding: 13px 16px; }
+        #hud .label { letter-spacing: 0.04em; }
+        #hud .gauge { height: 13px; border-radius: 7px; background: rgba(255, 255, 255, 0.14); }
+        #hud .gauge-fill { border-radius: 7px; }
+        #hud .sep { border-color: rgba(69, 211, 255, 0.25) !important; background: rgba(69, 211, 255, 0.25); }
+        #hud .keys, #hud .keys b { font-family: var(--ui-font); }
+        #hud-obj { background: var(--ui-navy); border: 2px solid var(--ui-rim); border-radius: 18px; font-family: var(--ui-font);
+                   box-shadow: var(--ui-glow); }
+        #hud-obj .label { color: var(--ui-rim); }
+        #hud-obj-text { font-weight: 700; text-shadow: 0 1px 2px rgba(0, 20, 50, 0.5); }
+        @keyframes task-glow { 50% { box-shadow: 0 0 30px 5px rgba(69, 211, 255, 0.75), 0 4px 16px rgba(0, 20, 50, 0.35); } }
+        #event { background: var(--ui-navy-deep); border: 2px solid var(--ui-rim-soft); border-radius: 14px; font-family: var(--ui-font);
+                 box-shadow: 0 4px 16px rgba(0, 20, 50, 0.35); }
+        #notice { background: var(--ui-navy-deep); border: 1.5px solid var(--ui-rim-soft); border-radius: 12px; font-family: var(--ui-font); }
+        .tb-slot { --tc: var(--ui-rim); background: var(--ui-navy-deep); border: 2px solid var(--ui-rim-soft); border-radius: 13px; font-family: var(--ui-font); color: #d8ecff; }
+        .tb-slot.on { background: var(--ui-navy); box-shadow: 0 0 14px rgba(69, 211, 255, 0.55), 0 6px 18px rgba(0, 20, 50, 0.35); }
+        .tb-name { font-size: 11px; font-weight: 600; }
+        /* Health: hearts. */
+        #hud-hits { --pip: 20px; --pip-gap: 3px; }
+        #hud-hits i { height: 18px; clip-path: none; background: #ff5f86;
+                      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.5S1 14.6 1 7.3C1 3.6 3.8 1 7.1 1c2.2 0 3.9 1.1 4.9 2.8C13 2.1 14.7 1 16.9 1 20.2 1 23 3.6 23 7.3c0 7.3-11 14.2-11 14.2z'/%3E%3C/svg%3E") center / contain no-repeat;
+                              mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 22'%3E%3Cpath d='M12 21.5S1 14.6 1 7.3C1 3.6 3.8 1 7.1 1c2.2 0 3.9 1.1 4.9 2.8C13 2.1 14.7 1 16.9 1 20.2 1 23 3.6 23 7.3c0 7.3-11 14.2-11 14.2z'/%3E%3C/svg%3E") center / contain no-repeat; }
+        #hud-hits i.gone { background: rgba(255, 255, 255, 0.22); }
     </style>
 </head>
 <body>
@@ -3666,7 +3706,7 @@
                     var pct = Math.max(0, Math.min(1, suit));
                     var fill = document.getElementById('hud-suit-fill');
                     fill.style.width = (pct * 100) + '%';
-                    fill.style.background = pct > 0.5 ? '#7fd3ff' : pct > 0.25 ? '#e6a23c' : '#e05a4a';
+                    fill.style.background = pct > 0.5 ? 'linear-gradient(90deg, #36c6f4, #8ce9ff)' : pct > 0.25 ? '#e6a23c' : '#e05a4a';
                     var t = left < 0 ? HAZARDS[hazard] : HAZARDS[hazard] + ' · ' + Math.floor(left / 60) + ':' + ('0' + Math.floor(left % 60)).slice(-2);
                     document.getElementById('hud-suit').textContent = t;
                     document.getElementById('hud-suit-label').classList.toggle('warn', left >= 0 && pct < 0.25);
@@ -5993,7 +6033,10 @@
                 // Use: only there when it would do something, and it says
                 // what. Aboard and landed it steps out; on foot it is what
                 // the game says E does here (setPrompt): Trade, Board.
-                var landed = mode === 'land' && document.getElementById('hud-status').textContent === 'LANDED';
+                // (Down broken, a new game's ship, is parked too: it says
+                // BROKEN, and Out is the only way to start. It said LANDED
+                // only here once, and a phone had no way out of the wreck.)
+                var landed = mode === 'land' && /^(LANDED|BROKEN)$/.test(document.getElementById('hud-status').textContent);
                 var verb = landed ? 'Out' : mode === 'foot' ? window.useNow.verb : '';
                 if (!verb && ebtn.classList.contains('down')) ebtn.dispatchEvent(new PointerEvent('pointercancel'));
                 ebtn.style.display = verb ? '' : 'none';

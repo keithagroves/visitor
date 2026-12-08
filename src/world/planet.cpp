@@ -447,8 +447,15 @@ int Planet::groundBand(Vec2 world) const {
 }
 
 void Planet::groundTone(Vec2 world, float out[3]) const {
+    // (What is kicked up, broken off or dug into: under grass, that is the
+    // earth, PlanetLook::underDirt. Snow stays snow.)
+    // Deeper than the shader's ROCK_AT (main.cpp, the body pass) it is rock.
     int k = groundBand(world);
-    for (int c = 0; c < 3; c++) out[c] = look.tones[k][c];
+    float u = k >= 3 ? 0.0f : look.underDirt;      // (rock and snow are what they are)
+    Vec2 d = world - center;
+    float depth = surfaceRadius(atan2d(d.y, d.x)) - d.length();
+    const float* under = depth > 320.0f ? look.rockShade : look.dirt;
+    for (int c = 0; c < 3; c++) out[c] = look.tones[k][c] + (under[c] - look.tones[k][c]) * u;
 }
 
 float Planet::rockAt(Vec2 world) const {

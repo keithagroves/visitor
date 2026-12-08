@@ -115,8 +115,8 @@ void color(const Planet& p, Kind kind, float out[3]) {
         case Prop::Crystal:  c = rgb(p.look.mineral); break;
         case Prop::Glowcap:  c = glowcapColor(p); break;
         case Prop::GoldVein: c = GOLD; break;
-        case Prop::Boulder:  c = rgb(p.look.tones[3]); break;
-        default:             c = mixc(rgb(p.look.tones[3]), Rgb{1, 1, 1}, 0.35f); break;   // calcite: pale rock
+        case Prop::Boulder:  c = rgb(p.look.rock); break;
+        default:             c = mixc(rgb(p.look.rock), Rgb{1, 1, 1}, 0.35f); break;   // calcite: pale rock
     }
     out[0] = c.r; out[1] = c.g; out[2] = c.b;
 }
@@ -209,13 +209,13 @@ void draw(Renderer2D& r, const Planet& p, const Frame& f, bool front, int hot, P
     // prop, below); any out in the open are the world's own rock, dim.
     float lum = (f.light[0] + f.light[1] + f.light[2]) * (1.0f / 3.0f);
     float amb = 0.62f + 0.38f * (lum > 1.0f ? 1.0f : lum);
-    const Rgb openLit = mul(rgb(p.look.tones[2]), 0.52f * amb);
+    const Rgb openLit = mul(rgb(p.look.dirt), 0.52f * amb);
     const Rgb openDark = mul(rgb(p.look.tones[0]), 0.70f * amb);
     // Rubble out at a mouth is in the open: the ground's light, lifted at
     // night like the plants so it can still be found.
     float lift = lum < 0.42f && lum > 1e-4f ? 0.42f / lum : 1.0f;
     const Rgb day{f.light[0] * lift, f.light[1] * lift, f.light[2] * lift};
-    const Rgb rockLit = rgb(p.look.tones[3]), rockDark = rgb(p.look.tones[1]);
+    const Rgb rockLit = rgb(p.look.rock), rockDark = rgb(p.look.rockShade);
     const Rgb white{1.0f, 0.93f, 0.78f};
 
     float inAlpha = smooth(0.15f, 0.85f, f.inside);

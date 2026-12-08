@@ -482,6 +482,8 @@ uniform float u_planetMaxR[MAX_PLANETS];   // silhouette bound (-1e9 = skip, e.g
 uniform float u_baseRadius[MAX_PLANETS];   // altitude-band reference
 uniform float u_noiseBand[MAX_PLANETS];    // terrain noise intensity (band thickness)
 uniform vec3 u_tone[MAX_PLANETS * 5];      // five flat terrain tones per planet (basin..cap)
+uniform vec4 u_dirt[MAX_PLANETS];          // the earth under the ground, and how much a hole shows it (PlanetLook::dirt, underDirt)
+uniform vec3 u_deepRock[MAX_PLANETS];      // the rock under the earth, on such a world (PlanetLook::rockShade)
 uniform int u_activeField;      // planet index using the density texture (-1 = none)
 uniform vec2 u_sunPos;
 uniform float u_nightDarkness;  // brightness floor of the deepest night side
@@ -789,6 +791,23 @@ void main() {
     col = mix(col, u_tone[i * 5 + 2], smoothstep(0.44 - bw, 0.44 + bw, ragged));
     col = mix(col, u_tone[i * 5 + 3], smoothstep(0.62 - bw, 0.62 + bw, ragged));
     col = mix(col, u_tone[i * 5 + 4], smoothstep(0.78 - bw, 0.78 + bw, ragged));
+    // A world whose ground is grass (PlanetLook::underDirt) has layers under
+    // it, by depth below the terrain line: the ground's own tone for the
+    // meadow you see from the surface (SOIL_AT deep: the front strip and a
+    // little more), then earth, then rock from ROCK_AT down. Their edges
+    // wave gently with the ground, never ruled straight, and stay flat
+    // fields like the bands above.
+    float soilK = 0.0;
+    if (u_dirt[i].a > 0.0) {
+      const float SOIL_AT = 90.0, ROCK_AT = 320.0;
+      float wob = (fbm(local * 0.004) - 0.5) * 44.0;
+      float aa = max(aaw, 1.0);
+      // (Only under the grass: under the rock and snow up high it is rock.)
+      float grassK = 1.0 - smoothstep(0.62 - bw, 0.62 + bw, ragged);
+      soilK = smoothstep(SOIL_AT + wob - aa, SOIL_AT + wob + aa, under) * u_dirt[i].a * grassK;
+      float rockK = smoothstep(ROCK_AT + wob * 2.0 - aa, ROCK_AT + wob * 2.0 + aa, under);
+      col = mix(col, mix(u_dirt[i].rgb, u_deepRock[i], rockK), soilK);
+    }
 
     // Lighting. The day/night sweep is the smooth graded light above — the
     // tones stay flat fields, the light across them changes slowly. Slopes
@@ -800,6 +819,10 @@ void main() {
     // The ground as it is here, before any burn or cave light: what a hole
     // cut here is a darker shade of.
     vec3 ground = col;
+    // What a hole or cave here is cut in: the ground itself, or (under
+    // grass) the earth, PlanetLook::underDirt. Snow stays snow.
+    float capK = smoothstep(0.78 - bw, 0.78 + bw, ragged);
+    vec3 cutIn = mix(ground, u_dirt[i].rgb * lightK, u_dirt[i].a * (1.0 - capK) * (1.0 - soilK));
 
     // Burn. Rock right beside a cut is scorched — a dark burnt rim that stays
     // — and where the cutter has just been it is still glowing: the last few
@@ -874,7 +897,7 @@ void main() {
     float inMouth = smoothstep(0.0, 0.35, mouth) * (1.0 - smoothstep(nearRim + 1.0, nearRim + 3.0, under)) *
                     (1.0 - u_playerIn);
     float depthShown = mix(sectionDepth, holeH * wallT, inMouth);
-    vec3 caveCol = ground * holeShade(depthShown);
+    vec3 caveCol = cutIn * holeShade(depthShown);
     caveCol += vec3(0.60, 0.20, 0.05) * heat * dug * 0.30;   // the hole is lit by its own hot walls
     caveCol += glow * dug * 0.55;                            // ...and by whatever glows in it
 
@@ -10430,7 +10453,7 @@ static void updateLaser(float dt, float time) {
                         bool glitters = near > 0.0f && fxRand() < 0.08f + 0.6f * near;
                         spawnParticle(hitDrawn, Vec2(cosd(ang) * sp, sind(ang) * sp),
                                       0.35f + fxRand() * 0.35f, 2.0f + fxRand() * 1.6f,
-                                      glitters ? glint : p.look.tones[2], 0);
+                                      glitters ? glint : p.look.dirt, 0);
                     }
                     if (p.waterDepth(hit - dir * 6.0f) > 0.0f) {
                         // Under water nothing burns or smokes: the cut boils,
@@ -10896,6 +10919,18 @@ static bool drawBodyPass(BodyPass pass) {
     glUniform1fv(glGetUniformLocation(pr, "u_baseRadius"), N, baseR);
     glUniform1fv(glGetUniformLocation(pr, "u_noiseBand"), N, noiseBand);
     glUniform3fv(glGetUniformLocation(pr, "u_tone"), N * 5, tones);
+    {
+        float dirt[N * 4] = {0};
+        for (int i = 0; i < N && i < (int)app.planets.size(); i++) {
+            const PlanetLook& L = app.planets[i].look;
+            dirt[i * 4] = L.dirt[0]; dirt[i * 4 + 1] = L.dirt[1]; dirt[i * 4 + 2] = L.dirt[2]; dirt[i * 4 + 3] = L.underDirt;
+        }
+        glUniform4fv(glGetUniformLocation(pr, "u_dirt"), N, dirt);
+        float deep[N * 3] = {0};
+        for (int i = 0; i < N && i < (int)app.planets.size(); i++)
+            for (int c = 0; c < 3; c++) deep[i * 3 + c] = app.planets[i].look.rockShade[c];
+        glUniform3fv(glGetUniformLocation(pr, "u_deepRock"), N, deep);
+    }
     setLightUniforms(pr);
     glUniform1i(glGetUniformLocation(pr, "u_activeField"), app.activeFieldIdx);
     glUniform1f(glGetUniformLocation(pr, "u_nightDarkness"), gDebug.nightDarkness);
