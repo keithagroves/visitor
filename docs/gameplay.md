@@ -72,9 +72,21 @@ that matters. *Not:* the current restart-from-nothing on a crash.
 
 **3. Traders build upgrades from materials plus credits. There is no crafting
 menu.** One panel does selling, buying and building (three tabs: *Sell*,
-*Buy*, and *Equipment* — a tile per upgrade under ship / suit / tool; Sell
+*Buy*, and *Upgrades* — a tile per upgrade under ship / suit / tool; Sell
 and Buy were one tab until 2026-12-05, the user: "Buy and sell should be on
-different tabs to keep it cleaner"). Every tier's key
+different tabs to keep it cleaner"; the third was called *Equipment* until
+2026-12-08). The panel does not open on the tabs: after the first visit's
+welcome, a trader first just says hello, Animal Crossing style, with what
+you can ask: *I have things to sell*, *What do you have for sale?*, *Can you
+build me an upgrade?* (*Can you mend my ship?* while it is broken) and
+*Never mind*. A choice opens the whole panel on its tab; the one that moves
+you on (selling first, then the mending, or an upgrade you can build, with
+how many are ready) is marked. The user, 2026-12-08: "maybe we should have
+animal crossing style options. So initially you don't see the overwhelming
+menu screen. It just an alien chat saying. Hey visitor, let me know if I can
+help you. Sell, Buy, Upgrade or something. Maybe those three categories
+could be refined better." My calls, unconfirmed: the wording of the choices,
+the marked one, and *Upgrades* for the tab. Every tier's key
 material comes from the next place out, so credits alone never buy past the
 first tier: you cannot farm grass at home and buy your way to the end.
 *Not:* a crafting grid, recipes with intermediate parts, a workbench.
@@ -1338,7 +1350,7 @@ step up puts the next few things on the shelf:
 
 | When | The traders add |
 |---|---|
-| while your ship is broken (a new game) | nothing but Ship repair; the line under it says "The traders build more once your ship is mended" |
+| while your ship is broken (a new game) | nothing but Ship repair (since 2026-12-08 with no line under it) |
 | to begin with | Drill beam (the beam digs longer) |
 | Drill beam I built (the caves are open) | seals, pack, jetpack cell; flares; modules |
 | Seals I built (the moon is in reach) | fuel tank, cargo bay |
@@ -1434,11 +1446,16 @@ trading post until they're up to speed."
   the blade still out and nothing after you for a few seconds, "Press 1
   for the beam, and hold the mouse button on the calcite".
 - **The trader talks to you the first time.** Coming up to an open stall
-  for the first time, its trader calls you over: the panel opens and they
-  talk you through it in their speech bubble, a page at a time, each on the
-  tab it is about (lit up): who they are; Sell, and that carbon is to keep;
-  Buy; Equipment; Show me where; and that they shut at dusk. Next, or Skip.
-  Once per game (a save that has already sold somewhere has had it).
+  for the first time, its trader calls you over in the small chat every
+  visit starts with (decision 3): who they are, that they shut at dusk, and
+  the choices. Each tab is explained the first time you open it, as the
+  trader's line beside it: Sell (and that carbon is to keep), Buy,
+  Upgrades (and Show me where). A line about your ship's mending takes its
+  place once the mending moves on. The call comes once per game, till you
+  pick a choice (a save that has already sold somewhere has had it). Until
+  2026-12-08 it was a tour of the whole panel, a page a tab; the user: "In
+  the tutorial phase it still opens the panel right away when you walk near
+  the trading post".
 - **Their words type out** (the user, 2026-12-05: "When the aliens talk
   to you in the shop their text should type out like animal crossing or
   somethign."). Every trader's line, the welcome's pages included, appears
@@ -1501,7 +1518,7 @@ cave to get calcite. They then use the calcite to fix your ship.")
   ground. Let the beam cool when it steams (n of 5 ferrite)", with the dig
   clip and a waypoint at the nearest buried ferrite ("Ferrite: dig down",
   a shallow clump before a deep one) → "Take the ferrite to the trader to
-  mend your hull" → on Equipment, **Ship repair**, Mend → the hull is
+  mend your hull" → on Upgrades, **Mend the hull**, Mend → the hull is
   patched and the trader gives you **the blade** for the dark and the bats
   → "Bring calcite from a cave ... (n of 5)", with the cave waypoint and the
   blade-in-the-dark step → "Take the calcite to the trader to mend your
@@ -1510,7 +1527,13 @@ cave to get calcite. They then use the calcite to fix your ship.")
   "Now land again". Then the moon, as before.
 - **The shop** offers nothing but Ship repair while the ship is broken
   (*The shop grows with you*). Ship repair is a tile like any upgrade, in
-  two steps: hull (5 ferrite) then engine (5 calcite), no credits.
+  two steps: hull (5 ferrite) then engine (5 calcite), no credits. Its tile
+  and details say only **Mend the hull** (or the engine), how much is still
+  wanted, the material with have/need, Show me where and Mend: the trader
+  beside it says the rest (the user, 2026-12-08: "for the ship repair.
+  There's still a lot of words. Do we need all that?"). Gone from it: what
+  mending does, what it is now, where the material is found, "Missing the
+  materials in red", and the line about the traders building more.
 - **The blade, given** (added 2026-12-07, the user: "When it give you the
   blade I want it to be like breath of the wild style where it's really
   clear you get the item."). Mending the hull, the trader holds the blade
@@ -1602,7 +1625,7 @@ close-up. Close enough, the tag goes; the mark stays.
 
 - **What the task line wants** (the first jobs): the nearest plant, your
   ship, the nearest trading post, the nearest rocks.
-- **What a trader marks for you.** On the Equipment tab, under what a
+- **What a trader marks for you.** On the Upgrades tab, under what a
   piece of equipment costs, **Show me where** has a button for each thing
   you are short of. Pressed, the trader marks the nearest of it: a patch of
   glowcaps down in a cave, calcite formations, a gold vein, a world's

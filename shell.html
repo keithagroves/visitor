@@ -410,9 +410,26 @@
         .ti-skip { border: 0; background: none; cursor: pointer; font: 600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                    color: rgba(159, 179, 200, 0.85); }
         .ti-skip:hover { color: #fff; }
-        #trade.touring .tp-body, #trade.touring .tp-foot { opacity: 0.45; }
-        .tp-tab.tour { color: #ffd66e; border-bottom-color: #ffd66e; animation: tp-tour 1.1s ease-in-out infinite alternate; }
-        @keyframes tp-tour { from { text-shadow: none; } to { text-shadow: 0 0 10px rgba(255, 214, 110, 0.8); } }
+        /* Opening: only the trader, a hello and what you can ask, like a chat
+           in Animal Crossing (the user, 2026-12-08: "initially you don't see
+           the overwhelming menu screen"). A choice opens the whole panel on
+           its tab. */
+        #trade.greet { width: min(430px, calc(100vw - 32px)); }
+        #trade.greet .tp-main { display: none; }
+        #trade.greet .tp-side { width: 100%; border-right: 0; }
+        #trade.greet .tp-side-in { position: static; padding: 22px 20px 18px; }
+        #trade.greet .tp-say { font-size: 14px; }
+        .tp-choices { flex: none; display: flex; flex-direction: column; gap: 7px; margin-top: 14px; }
+        .tp-choice { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 14px; border-radius: 11px; cursor: pointer;
+                     text-align: left; font-family: inherit; font-size: 14.5px; font-weight: 650; color: #eef4fa;
+                     background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.13); }
+        .tp-choice::before { content: '\25b8'; flex: none; width: 10px; color: transparent; }
+        .tp-choice:hover, .tp-choice:focus-visible { outline: none; border-color: var(--ui-rim, #45d3ff); background: rgba(69, 211, 255, 0.14); }
+        .tp-choice:hover::before, .tp-choice:focus-visible::before { color: var(--ui-rim, #45d3ff); }
+        .tp-choice.hint { border-color: rgba(255, 214, 110, 0.6); background: rgba(255, 214, 110, 0.09); }
+        .tp-choice.hint::before { color: #ffd66e; }
+        .tp-choice .tp-badge { margin-left: auto; }
+        .tp-choice.bye { font-weight: 500; color: rgba(200, 214, 228, 0.85); background: none; border-color: transparent; }
         /* "Show me where": the trader marks the way to what you are short of. */
         .gd-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; }
         .gd-ways > span { font-size: 11px; color: rgba(159, 179, 200, 0.85); margin-right: 2px; }
@@ -512,6 +529,39 @@
             .tp-say.intro { font-size: 12.5px; }
             .tp-caps .off { display: none; }
         }
+        /* A phone held sideways (the user's screenshot, 2026-12-08: "on mobile
+           this ui is kind of messed up", a 670-wide screen): the trader's
+           column narrower, the tab row tighter with only the credits and the
+           pack at its end, the upgrade's details in two columns, not three. */
+        @media (max-width: 800px) {
+            .tp-side { width: 158px; }
+            .tp-side-in { padding: 10px 9px 9px; }
+            .tp-face { width: 64px; height: 64px; border-radius: 11px; }
+            .tp-name b { font-size: 15px; }
+            .tp-name span { font-size: 9px; letter-spacing: 0.1em; white-space: normal; }
+            .tp-say { font-size: 11.5px; line-height: 1.4; padding: 7px 9px; margin-top: 12px; }
+            .tp-tabs { padding: 0 10px; }
+            #trade .tp-tabs { padding-top: 4px; }
+            .tp-tab { padding: 8px 9px 9px; font-size: 11px; letter-spacing: 0.08em; }
+            .tp-purse { gap: 8px; padding-left: 6px; }
+            .tp-purse .cr { font-size: 15px; }
+            .tp-caps { font-size: 10.5px; }
+            .tp-caps .off { display: none; }
+            #trade .tp-tabs .inv-hint { display: none; }
+            .tp-body { padding: 10px 12px 4px; }
+            .trade-h span + span { display: none; }
+            .trade-row { padding: 5px 7px; gap: 7px; }
+            .gear-cols { grid-template-columns: 1fr 1fr; }
+            .gear-cols .gear-h { margin-top: 8px; }
+            .gear-tile .nm > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+            .gear-detail { grid-template-columns: 1fr auto; gap: 10px; padding: 10px 12px; margin-top: 10px; }
+            .gear-detail > svg { display: none; }
+            .gd-title { font-size: 14px; }
+            .gd-fx { font-size: 12px; }
+            .gd-act { min-width: 0; }
+            .gd-why { max-width: 110px; }
+            .tp-foot { padding: 6px 12px 8px; font-size: 10.5px; line-height: 1.35; }
+        }
         @media (max-height: 520px) {
             /* (Short screens fill the height whatever the tab, so the panel
                does not jump between them either.) */
@@ -520,6 +570,18 @@
             .tp-side-in { padding-top: 10px; }
             .tp-name { margin-top: 6px; }
             .tp-say { margin-top: 12px; }
+            /* The hello: the trader beside the bubble, not over it, so the
+               choices fit under it on a phone held sideways. */
+            #trade.greet { height: auto; width: min(620px, calc(100vw - 32px)); }
+            #trade.greet .tp-side-in { display: grid; grid-template-columns: 104px 1fr; grid-template-rows: auto 1fr;
+                                       column-gap: 14px; padding: 14px 16px; max-height: calc(100vh - 32px); }
+            #trade.greet .tp-face { grid-column: 1; grid-row: 1; width: 84px; height: 84px; }
+            #trade.greet .tp-name { grid-column: 1; grid-row: 2; align-self: start; }
+            #trade.greet .tp-name span { white-space: normal; }
+            #trade.greet .tp-say { grid-column: 2; grid-row: 1 / 3; margin-top: 0; font-size: 13px; }
+            #trade.greet .tp-say::before { display: none; }
+            .tp-choices { gap: 5px; margin-top: 10px; }
+            .tp-choice { padding: 7px 12px; font-size: 13.5px; }
         }
         .trade-row { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 9px;
                      padding: 6px 8px; border-radius: 8px;
@@ -1490,7 +1552,7 @@
         <div class="tp-tabs" role="tablist">
             <button class="tp-tab" type="button" role="tab" data-tab="sell">Sell</button>
             <button class="tp-tab" type="button" role="tab" data-tab="buy">Buy</button>
-            <button class="tp-tab" type="button" role="tab" data-tab="gear">Equipment<span class="tp-badge" id="trade-ready"></span></button>
+            <button class="tp-tab" type="button" role="tab" data-tab="gear">Upgrades<span class="tp-badge" id="trade-ready"></span></button>
             <div class="tp-purse">
                 <span class="cr" id="trade-credits"></span>
                 <div class="tp-caps" id="trade-caps"></div>
@@ -2837,6 +2899,10 @@
             // broken"), its mending is a tile of its own, free but for the
             // material: the hull from ferrite, then the engine from calcite.
             var REPAIR = 99;
+            // Its tile and its details say only what it is and what it takes:
+            // the trader beside it says the rest (the user, 2026-12-08, of the
+            // ship repair: "There's still a lot of words. Do we need all that?").
+            function repairName(u) { return u.lvl === 0 ? 'Mend the hull' : 'Mend the engine'; }
             UPGRADES[REPAIR] = { name: 'Ship repair', icon: 'ship', color: '#ffb36a', group: 'Ship',
                 fx: function (v, l) {
                     return ['the hull split open and the engine dead: it won’t fly',
@@ -2851,12 +2917,12 @@
                     case 1: return 'That ship that came down smoking is yours? We can mend it. But first, sell me what you have gathered.';
                     case 2: return 'Now, your ship. Its hull is split open. Bring me ' + d.mendF + ' ferrite and my people will patch it. ' +
                                    'Ferrite is in the ground here: hold your beam on bare ground and it digs down to it. When the beam steams, let it cool.';
-                    case 3: return 'Ferrite! Press Mend, here under Equipment, and my people will patch your hull.';
+                    case 3: return 'Ferrite! Press Mend, here under Upgrades, and my people will patch your hull.';
                     case 7: return 'There, your hull is patched. Now the engine: its lining is cracked, and we make a new one from calcite, ' +
                                    'the white rock in the caves. Bring me ' + d.mendC + '. It is dark down there and the bats bite, so take this blade. ' +
                                    'It lights the way.';
                     case 4: return 'The engine still wants ' + d.mendC + ' calcite, the white rock in the caves. Keep your blade out down there.';
-                    case 5: return 'Calcite! Press Mend, here under Equipment, and your engine will burn again.';
+                    case 5: return 'Calcite! Press Mend, here under Upgrades, and your engine will burn again.';
                     case 6: return 'There: your ship will fly again, and we filled your tank. ' + lift + ' Come back when you have something to trade!';
                 }
                 return '';
@@ -2907,39 +2973,43 @@
             var gearShown = [];
             window.shopForget = function () {
                 gearSeen = null;
-                try { localStorage.removeItem('visitor:shopSeen'); } catch (e) {}
+                explained = [];
+                try { localStorage.removeItem('visitor:shopSeen'); localStorage.removeItem('visitor:explained'); } catch (e) {}
             };
             var lastTrade = null;          // what the panel is showing (showTrade's d)
             var tradeLine = '';            // what the trader says, after the bit in their tongue
-            var introPage = -1;            // the welcome's page, or -1 (C++ F_TALKED: once, at your first post)
-            // The welcome: how trading goes, a page at a time, each on the tab
-            // it is about (the user, 2026-12-05: "When you go to the village let
-            // the villagers talk to you and explain everything on your first time").
-            function introPages(d) {
-                // (A new game's ship is down broken by the post: they saw it come down.)
-                if (d.broken) return [
-                    { tab: null, text: 'Welcome, sky-walker! I am ' + d.keeper + '. We saw your ship come down. It won\u2019t fly again without help, and we can help. First, let me show you how we trade here.' },
-                    { tab: 'sell', text: 'SELL: bring me what you gather, plants and rocks and crystals and what you find in the caves, and I pay you credits. \u25b2 means we want it here; what comes from other worlds fetches more.' },
-                    { tab: 'buy', text: 'BUY: a few goods of ours, for credits. More once you are on your way.' },
-                    { tab: 'gear', text: 'EQUIPMENT: bring me materials and credits and I build you better gear. But first, your ship: it is here, and it shows what mending it takes.' },
-                    { tab: 'gear', text: 'Not sure where to find something? Pick what you want built and press Show me where: I will mark the way to it for you, into the caves too.' },
-                    { tab: null, text: 'One more thing: we shut at dusk, when the crawlers come out. Your ship keeps you safe at night, even broken. Now, what have you brought me?' }
-                ];
-                return [
-                    { tab: null, text: 'Welcome, sky-walker! I am ' + d.keeper + ', and this is my stall. You are new, so let me show you how we trade here.' },
-                    { tab: 'sell', text: 'SELL: bring me what you gather, rocks and crystals and what you find in the caves, and I pay you credits. \u25b2 means we want it here; what comes from other worlds fetches more. Keep your carbon: it is your fuel and your air.' },
-                    { tab: 'buy', text: 'BUY: a few goods, flares for the dark under the ground, and when your ship is parked far off, we can have it brought here.' },
-                    { tab: 'gear', text: 'EQUIPMENT: bring me materials and credits and I build you better gear. A beam that digs longer, seals for worlds without air, a bigger tank. Pick one to see what it takes.' },
-                    { tab: 'gear', text: 'Not sure where to find something? Pick what you want built and press Show me where: I will mark the way to it for you, into the caves too.' },
-                    { tab: null, text: 'One more thing: we shut at dusk, when the crawlers come out. Your ship keeps you safe at night. Now, what have you brought me?' }
-                ];
+            var greeting = false;          // just opened: the hello and the choices, not the panel yet (#trade.greet)
+            // The first time at a post the trader greets you in the same small
+            // chat as every visit after (renderGreeting): who they are, and
+            // that the post shuts at dusk. Each tab is explained the first
+            // time you open it, as the trader's line beside it (tabTalk).
+            // (Until 2026-12-08 it was a tour of the whole panel, a page a tab,
+            // that opened by itself as you came up: the user, "In the tutorial
+            // phase it still opens the panel right away when you walk near the
+            // trading post".)
+            function welcomeText(d) {
+                if (d.broken) return 'Welcome, visitor! I am ' + d.keeper + '. We saw your ship come down. It won\u2019t fly again without help, ' +
+                                     'and we can help. First, sell me what you have gathered. And mind: we shut at dusk, when the crawlers ' +
+                                     'come out. Your ship keeps you safe at night, even broken.';
+                return 'Welcome, visitor! I am ' + d.keeper + ', and this is my stall. We shut at dusk, when the crawlers come out; ' +
+                       'your ship keeps you safe at night. What can I do for you?';
             }
-            function endIntro() {
-                introPage = -1;
-                renderSay();
-                showTab('sell');
-                if (window.Module && Module._tradeIntroDone) Module._tradeIntroDone();
+            function tabTalk(d, tab) {
+                if (tab === 'sell') return 'Bring me what you gather, plants and rocks and crystals and what you find in the caves, and I pay you credits. ' +
+                                           '\u25b2 means we want it here; what comes from other worlds fetches more.' +
+                                           (d.broken ? '' : ' Keep your carbon: it is your fuel and your air.');
+                if (tab === 'buy') return d.broken ? 'A few goods of ours, for credits. More once you are on your way.'
+                                                   : 'A few goods, flares for the dark under the ground, and when your ship is parked far off, we can have it brought here.';
+                if (tab === 'gear') return d.broken ? 'Here I build gear, and mend ships. Can\u2019t find what yours needs? Press Show me where.'
+                                                    : 'Bring me materials and credits and I build you better gear. Pick one to see what it takes; Show me where marks the way.';
+                return '';
             }
+            // The tabs explained so far (a new game forgets: shopForget).
+            var explained = [];
+            try { explained = JSON.parse(localStorage.getItem('visitor:explained') || '[]'); } catch (e) {}
+            if (!Array.isArray(explained)) explained = [];
+            var explaining = null;         // the tab whose explanation is up (till the panel shuts, or your ship's mending moves on)
+            var explainMend = 0;
             // The trader's words type out a letter at a time, the mouth moving
             // while they do, with a stop at the end of a sentence (the user,
             // 2026-12-05: "their text should type out like animal crossing").
@@ -3013,62 +3083,71 @@
             // The speech bubble: the welcome while it lasts, else the trader's line.
             function renderSay() {
                 var say = document.querySelector('#trade .tp-say'), d = lastTrade;
-                var tabs = document.querySelectorAll('#trade .tp-tab');
-                document.getElementById('trade').classList.toggle('touring', introPage >= 0);
-                if (introPage < 0 || !d) {
-                    say.classList.remove('intro');
-                    say.innerHTML = '';
-                    var w = document.createElement('span');
-                    say.appendChild(w);
-                    typeSay(w, d ? [['alien', '\u201c' + d.say + '\u201d'], ['', tradeLine]] : []);
-                    for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('tour');
-                    // The hull mended, the trader holds out the blade: take it
-                    // (the panel shuts and it is shown: C++ beginGift).
-                    if (d && d.gift) {
-                        say.classList.add('intro');
-                        var gf = document.createElement('div');
-                        gf.className = 'ti-foot';
-                        var take = tradeButton('Take the blade \u25b8', true, function () {
-                            if (sayTyping()) { sayFinish(); return; }
-                            if (window.Module && Module._tradeClose) Module._tradeClose();
-                        });
-                        take.className += ' big gift-take';
-                        take.id = 'gift-take';
-                        gf.appendChild(take);
-                        say.appendChild(gf);
-                    }
-                    return;
-                }
-                var pages = introPages(d), pg = pages[Math.min(introPage, pages.length - 1)], last = introPage >= pages.length - 1;
-                say.classList.add('intro');
+                document.getElementById('trade').classList.toggle('greet', greeting && !!d);
+                if (greeting && d) { renderGreeting(say, d); return; }
+                say.classList.remove('intro');
                 say.innerHTML = '';
-                var t = document.createElement('div');
-                say.appendChild(t);
-                typeSay(t, (introPage === 0 ? [['alien', '\u201c' + d.say + '\u201d']] : []).concat([['', pg.text]]));
-                var foot = document.createElement('div');
-                foot.className = 'ti-foot';
-                var dots = '<span class="ti-dots">';
-                for (var k = 0; k < pages.length; k++) dots += '<i' + (k === introPage ? ' class="on"' : '') + '></i>';
-                foot.innerHTML = dots + '</span>';
-                if (!last) {
-                    var skip = document.createElement('button');
-                    skip.type = 'button'; skip.className = 'ti-skip'; skip.textContent = 'Skip';
-                    skip.addEventListener('click', function () { endIntro(); });
-                    foot.appendChild(skip);
+                var w = document.createElement('span');
+                say.appendChild(w);
+                var line = d && explaining && explaining === tradeTab ? tabTalk(d, tradeTab) : tradeLine;
+                typeSay(w, d ? [['alien', '\u201c' + d.say + '\u201d'], ['', line]] : []);
+                // The hull mended, the trader holds out the blade: take it
+                // (the panel shuts and it is shown: C++ beginGift).
+                if (d && d.gift) {
+                    say.classList.add('intro');
+                    var gf = document.createElement('div');
+                    gf.className = 'ti-foot';
+                    var take = tradeButton('Take the blade \u25b8', true, function () {
+                        if (sayTyping()) { sayFinish(); return; }
+                        if (window.Module && Module._tradeClose) Module._tradeClose();
+                    });
+                    take.className += ' big gift-take';
+                    take.id = 'gift-take';
+                    gf.appendChild(take);
+                    say.appendChild(gf);
                 }
-                var next = tradeButton(last ? 'Let\u2019s trade' : 'Next \u25b8', true, function () {
-                    if (sayTyping()) { sayFinish(); return; }       // (the first press shows the rest)
-                    if (last) { endIntro(); return; }
-                    introPage++;
-                    var np = introPages(lastTrade)[introPage];
-                    if (np.tab) showTab(np.tab);
+            }
+            // The hello, and what you can ask: each choice opens the panel on
+            // its tab. The one that moves you on (your ship's mending, an
+            // upgrade you can build) is marked.
+            function renderGreeting(say, d) {
+                say.classList.remove('intro');
+                say.innerHTML = '';
+                var w = document.createElement('span');
+                say.appendChild(w);
+                var hello = d.intro ? welcomeText(d)
+                          : d.mend && d.mend !== 6 ? 'Hey, visitor! ' + mendLine(d) : 'Hey, visitor! Let me know if I can help you.';
+                typeSay(w, [['alien', '\u201c' + d.say + '\u201d'], ['', hello]]);
+                var ready = d.up.filter(function (u) { return u.can; }).length;
+                var ship = !!(d.broken || (d.mend && d.mend !== 6));
+                var list = document.createElement('div');
+                list.className = 'tp-choices';
+                function choice(text, cls, fn) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'tp-choice' + (cls ? ' ' + cls : '');
+                    b.innerHTML = text;
+                    b.addEventListener('click', function () { fn(); });
+                    list.appendChild(b);
+                    return b;
+                }
+                function heard() {
+                    if (d.intro && window.Module && Module._tradeIntroDone) Module._tradeIntroDone();
+                }
+                function open(tab) {
+                    greeting = false;
+                    sayFinish();
+                    showTab(tab);
                     renderSay();
-                });
-                next.className += ' big';
-                next.id = 'ti-next';
-                foot.appendChild(next);
-                say.appendChild(foot);
-                for (var j = 0; j < tabs.length; j++) tabs[j].classList.toggle('tour', !!pg.tab && tabs[j].dataset.tab === pg.tab);
+                    heard();
+                }
+                choice('I have things to sell', d.mend === 1 ? 'hint' : '', function () { open('sell'); });
+                choice('What do you have for sale?', '', function () { open('buy'); });
+                choice((ship ? 'Can you mend my ship?' : 'Can you build me an upgrade?') +
+                       (ready ? '<span class="tp-badge">' + ready + ' ready</span>' : ''),
+                       ready || d.mend === 3 || d.mend === 5 ? 'hint' : '', function () { open('gear'); });
+                choice('Never mind', 'bye', function () { heard(); if (window.Module && Module._tradeClose) Module._tradeClose(); });
+                say.appendChild(list);
             }
             var faceOf = '';               // whose portrait is up
             function tradeButton(html, enabled, fn) {
@@ -3242,6 +3321,12 @@
             }
             function showTab(tab) {
                 tradeTab = tab;
+                if (!greeting && tradeOpen && explained.indexOf(tab) < 0) {
+                    explained.push(tab);
+                    try { localStorage.setItem('visitor:explained', JSON.stringify(explained)); } catch (e) {}
+                    explaining = tab;
+                    explainMend = lastTrade ? lastTrade.mend || 0 : 0;
+                }
                 var tabs = document.querySelectorAll('#trade .tp-tab');
                 for (var i = 0; i < tabs.length; i++) {
                     var on = tabs[i].dataset.tab === tab;
@@ -3255,7 +3340,7 @@
             (function () {
                 var tabs = document.querySelectorAll('#trade .tp-tab');
                 for (var i = 0; i < tabs.length; i++) (function (t) {
-                    t.addEventListener('click', function () { showTab(t.dataset.tab); t.blur(); });
+                    t.addEventListener('click', function () { showTab(t.dataset.tab); renderSay(); t.blur(); });
                 })(tabs[i]);
             })();
             // What an upgrade still wants: the materials you are short of, by
@@ -3291,8 +3376,18 @@
                     pips += '</span>';
                 }
                 // Named for what you would be building.
-                var html = iconSvg(info) + '<div><div class="gd-title">' + info.name + levelName(u.id, maxed ? u.lvl : u.lvl + 1) + pips + '</div>';
-                if (maxed) {
+                var fix = u.id === REPAIR;
+                var html = iconSvg(info) + '<div><div class="gd-title">' +
+                           (fix ? repairName(u) : info.name + levelName(u.id, maxed ? u.lvl : u.lvl + 1) + pips) + '</div>';
+                if (fix) {
+                    html += '<div class="trade-recipe">';
+                    u.mats.forEach(function (m) {
+                        var it = ITEMS[m.id];
+                        if (it) html += '<span class="mat' + (m.have >= m.need ? ' ok' : '') + '">' + iconSvg(it) + it.name + ' <b>' +
+                                        Math.min(m.have, m.need) + '/' + m.need + '</b></span>';
+                    });
+                    html += '</div><div class="gd-ways"></div>';
+                } else if (maxed) {
                     html += '<div class="gd-fx">' + info.fx(u.now, u.lvl) + '</div>' +
                             '<div class="gd-now">' + (u.max > 1 ? 'Nothing more to build here.' : 'Yours.') + '</div>';
                 } else {
@@ -3344,7 +3439,7 @@
                     b.className += ' big';
                     b.id = 'trade-build';
                     act.appendChild(b);
-                    if (!u.can) {
+                    if (!u.can && !fix) {
                         var why = document.createElement('div');
                         why.className = 'gd-why';
                         var lacking = u.mats.filter(function (m) { return m.have < m.need; }).length;
@@ -3377,8 +3472,12 @@
                 tradeLine = LINES[d.line % LINES.length] + (wantItem ? ' We are short of ' + wantItem.name.toLowerCase() + '.' : '');
                 if (d.mend) tradeLine = mendLine(d) || tradeLine;      // (your broken ship, while they mend it)
                 // The first time at a post, the trader talks you through it.
-                if (d.intro && opening) introPage = 0;
-                else if (!d.intro) introPage = -1;
+                // Opening (but for the blade held out): the hello and the
+                // choices first. The mending moving on puts its line back up
+                // in place of a tab's explanation.
+                if (opening) greeting = !d.gift;
+                if (d.gift) greeting = false;
+                if (explaining && (d.mend || 0) !== explainMend) explaining = null;
                 // Your room: the pack, and the hold when the ship is in reach.
                 var caps = '<div' + (d.pack && d.pack[0] >= d.pack[1] ? ' class="full"' : '') + '>Pack <b>' +
                            (d.pack ? d.pack[0] + '/' + d.pack[1] : '') + '</b></div>';
@@ -3487,7 +3586,7 @@
                 badge.textContent = ready.length ? ready.length + ' ready' : '';
                 var ups = document.getElementById('trade-upgrades');
                 ups.innerHTML = '';
-                document.getElementById('trade-more').textContent = d.more || '';
+                document.getElementById('trade-more').textContent = d.broken ? '' : d.more || '';
                 // (The first time, whatever is there is simply what there is.)
                 gearShown = d.up.map(function (u) { return u.id; });
                 if (!gearSeen) gearSeen = gearShown.slice();
@@ -3511,6 +3610,8 @@
                     }
                     var status = maxed ? (u.max > 1 ? 'Fully built' : 'Built')
                                : u.can ? (u.id === REPAIR ? 'Ready to mend' : 'Ready to build')
+                               : u.id === REPAIR ? 'Needs ' + u.mats.map(function (m) {
+                                     return Math.max(0, m.need - m.have) + ' ' + (ITEMS[m.id] ? ITEMS[m.id].name.toLowerCase() : ''); }).join(', ')
                                : 'Needs ' + shortOf(d, u).join(', ');
                     var tile = document.createElement('button');
                     tile.type = 'button';
@@ -3518,8 +3619,9 @@
                     tile.dataset.up = u.id;
                     var isNew = gearSeen.indexOf(u.id) < 0 ? '<span class="gear-new">NEW</span>' : '';
                     // (The repair is named for the part still to mend, the rest for what you have.)
-                    var lvName = u.id === REPAIR ? levelName(u.id, u.lvl + 1) : levelName(u.id, u.lvl);
-                    tile.innerHTML = iconSvg(info) + '<div><div class="nm"><span>' + info.name + lvName + isNew + '</span>' + pips +
+                    var tileName = u.id === REPAIR ? repairName(u) : info.name + levelName(u.id, u.lvl);
+                    if (u.id === REPAIR) pips = '';
+                    tile.innerHTML = iconSvg(info) + '<div><div class="nm"><span>' + tileName + isNew + '</span>' + pips +
                                      '</div><div class="st">' + status + '</div></div>';
                     tile.addEventListener('click', function () {
                         gearSel = u.id;
@@ -3534,7 +3636,7 @@
 
                 // Opening: straight to the equipment when something can be
                 // built, else to the selling. After that the tab is yours.
-                if (opening) showTab(ready.length && introPage < 0 ? 'gear' : 'sell');
+                if (opening) showTab(ready.length ? 'gear' : 'sell');
                 renderSay();
                 tradeOpen = true;
                 document.getElementById('trade').classList.add('open');
@@ -3546,10 +3648,11 @@
                     try { localStorage.setItem('visitor:shopSeen', JSON.stringify(gearSeen)); } catch (e) {}
                 }
                 tradeOpen = false;
-                introPage = -1;
+                greeting = false;
+                explaining = null;
                 sayFinish();
                 typer.key = '';                // (next time they say it again)
-                document.getElementById('trade').classList.remove('open', 'touring');
+                document.getElementById('trade').classList.remove('open', 'greet');
             };
             window.notifyUpgrade = function (id, level, value) {
                 var info = UPGRADES[id];

@@ -3176,7 +3176,7 @@ static bool shipToFetch(int post) {
 // the post whose trader has just mended it (they say so till the panel shuts).
 static constexpr int MEND_FERRITE = 5;          // what the hull takes
 static constexpr int MEND_CALCITE = 5;          // ...and the engine
-static constexpr int REPAIR_TILE = 99;          // the mending, as a tile on the Equipment tab (the page: UPGRADES[99])
+static constexpr int REPAIR_TILE = 99;          // the mending, as a tile on the Upgrades tab (the page: UPGRADES[99])
 static std::string repairTile(bool hold);
 static int mendTalk(bool hold);
 static int mendShip();
@@ -7270,7 +7270,7 @@ static std::string objective() {
                                                : "Dig down to ferrite: hold the mouse button on bare ground. Let the beam cool when it steams") + count,
                           "drill");
             }
-            return to(WAY_POST, app.tradePost >= 0 ? "On the Equipment tab: Ship repair, Mend" : "Take the ferrite to the trader to mend your hull");
+            return to(WAY_POST, app.tradePost >= 0 ? "On the Upgrades tab: Ship repair, Mend" : "Take the ferrite to the trader to mend your hull");
         }
         int have = haveItem(Trade::CALCITE, true);
         if (have < MEND_CALCITE) {
@@ -7278,7 +7278,7 @@ static std::string objective() {
             return calciteStep("Bring calcite from a cave: the white rock that hangs and stands in them (" + std::to_string(have) + " of " +
                                std::to_string(MEND_CALCITE) + ")");
         }
-        return to(WAY_POST, app.tradePost >= 0 ? "On the Equipment tab: Ship repair, Mend" : "Take the calcite to the trader to mend your engine");
+        return to(WAY_POST, app.tradePost >= 0 ? "On the Upgrades tab: Ship repair, Mend" : "Take the calcite to the trader to mend your engine");
     }
     // Mended: fly it, and bring it down again (the first landing of a game
     // that began with the crash).
@@ -15640,10 +15640,12 @@ static void mainLoop() {
         }
         if (app.nearPost >= 0) app.flags |= App::F_POST;
         // The first time you come up to a stall that is open, its trader
-        // talks to you: the panel opens and they explain how it all works
-        // (the user, 2026-12-05: "When you go to the village let the
-        // villagers talk to you and explain everything on your first time").
-        // Once each time you come into reach, until they have had their say.
+        // talks to you (the user, 2026-12-05: "When you go to the village let
+        // the villagers talk to you and explain everything on your first
+        // time"): the panel opens as the small chat it always starts as, a
+        // welcome and the choices, and each tab is explained the first time
+        // you open it (shell.html renderGreeting, tabTalk). Once each time you
+        // come into reach, until they have had their say (a choice picked).
         static int calledFrom = -1;
         if (app.nearPost < 0) calledFrom = -1;
         else if (calledFrom != app.nearPost && !(app.flags & App::F_TALKED) && app.tradePost < 0 && wouldTrade() &&

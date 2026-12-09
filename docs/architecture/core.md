@@ -243,8 +243,10 @@ flowchart TD
   `Module._debugWay()` fills `window.WAY_NOW` for tests), the trader's
   **welcome** the first time you come up to an open stall (`F_TALKED`, 512:
   it was briefly 128 too, the bit `F_ROOMED` already had;
-  the panel opens by itself, shell.html's `introPages` / `renderSay` talk
-  you through the tabs, `tradeIntroDone` sets the flag; a save that has
+  the panel opens by itself as the small chat, shell.html's `welcomeText`
+  in `renderGreeting`, and each tab is explained the first time it is
+  opened (`tabTalk`, remembered in localStorage `visitor:explained`);
+  picking a choice calls `tradeIntroDone`, which sets the flag; a save that has
   sold anywhere is given it on load), and the
   **herd** grows back one cow at a time out of sight (`updateHerd`).
   The mining laser's walls are in `updateLaser` (`canTake`): it takes
@@ -368,6 +370,10 @@ flowchart TD
   down the left — a portrait drawn from `Folk` the way `Outposts` draws
   them (`folkSvg`), the name, and what they say in a bubble under it — and
   beside it three tabs with your credits and room at the end of their row.
+  Opening, it is first only the trader's column with a hello and four
+  choices (`#trade.greet`, `renderGreeting`; not on the first visit's
+  welcome, nor with the blade held out): a choice drops the class and shows
+  its tab.
   The column's insides are laid over it (`.tp-side-in`, absolute), so the
   tabs alone set the panel's size and the talking never changes it; a long
   speech scrolls inside the bubble with its buttons kept under it. On a
