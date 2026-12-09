@@ -32,8 +32,8 @@ public:
     // One circular bite, planet-local. `wet`: water has got into it (see
     // Water, below) — remembered with the bite, so a flooded tunnel is still
     // flooded when the window is rebuilt somewhere its link to the sea is out
-    // of sight.
-    struct Op { Vec2 local; float radius; bool wet = false; };
+    // of sight. `fill`: not a bite but a ball of dirt put back (see Fill).
+    struct Op { Vec2 local; float radius; bool wet = false; bool fill = false; };
     struct Rect { int i0 = 0, j0 = 0, i1 = -1, j1 = -1; bool empty() const { return i1 < i0 || j1 < j0; } };
     // The terrain's density (> 0 rock) at a planet-local point: where the sky
     // is, so open space over a hole's mouth counts as open.
@@ -44,6 +44,8 @@ public:
         d_.clear(); d_.shrink_to_fit();
         raw_.clear(); raw_.shrink_to_fit();
         terrain_.clear(); terrain_.shrink_to_fit();
+        fill_.clear(); fill_.shrink_to_fit();
+        anyFill_ = false;
         flooded_.clear(); flooded_.shrink_to_fit();
         wet_.clear(); wet_.shrink_to_fit();
         wetDirty_ = Rect{};
@@ -62,6 +64,21 @@ public:
     // Signed distance to dug space at a planet-local point (bilinear). OPEN
     // outside the window.
     float sample(Vec2 local) const;
+
+    // --- Fill ----------------------------------------------------------------
+    // Dirt put down by players (the user, 2026-12-08: "Could we make
+    // structures with dirt just like how we're cutting through the
+    // terrain?"). A second layer beside the dug one, positive inside built
+    // dirt (its depth in it) and negative outside, -OPEN where nothing has
+    // been built near. The rock that is there is
+    //     max(min(terrain, carve), fill)
+    // and the ops play in order: a ball of dirt raises the fill layer only,
+    // a bite lowers both (it cuts through built dirt as through rock). Since
+    // max(min(a, d), min(b, d)) = min(max(a, b), d), a bite is the same cut
+    // of the whole, and replaying the list gives the same ground every time.
+    float fillSample(Vec2 local) const;
+    const std::vector<float>& fillData() const { return fill_; }
+    bool anyFill() const { return anyFill_; }
 
     // --- Water ----------------------------------------------------------------
     // A world's water stands at one level (a radius from its center; set it
@@ -118,6 +135,8 @@ private:
     // d_: what is published (sample() and the texture): raw_ in rock, and in
     // open space near a hole (dug, or sky) minus the distance to the nearest
     // REAL rock — not dug, not sky.
+    std::vector<float> fill_;                // N*N: depth inside built dirt (see Fill), -OPEN far from any
+    bool anyFill_ = false;                   // has any dirt been built in the window
     std::vector<float> raw_;                 // N*N, row-major
     std::vector<float> d_;                   // N*N, row-major
     std::vector<float> terrain_;             // N*N terrain density, NaN until first needed

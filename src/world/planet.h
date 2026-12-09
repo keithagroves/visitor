@@ -165,6 +165,14 @@ public:
     // clump's pocket) and passes them on to other players.
     static void (*digHook)(const Planet& p, Vec2 local, float radius);
     static bool digQuiet;
+    // Put a ball of dirt down (CarveMap: Fill): the other side of dig(), and
+    // remembered with the bites, so a bite later cuts it again. fillHook
+    // hears of each (unless digQuiet), for the other players.
+    CarveMap::Rect fill(Vec2 world, float radius);
+    static void (*fillHook)(const Planet& p, Vec2 local, float radius);
+    // How deep inside built dirt a world point is (> 0 inside; very negative
+    // where none has been built near).
+    float builtAt(Vec2 world) const;
     // Keep the fine carve window around a world point: (re)builds it when the
     // point is outside or near its edge. Returns true when the window was
     // rebuilt and its whole texture needs re-uploading.
@@ -451,6 +459,32 @@ public:
     };
     Folk folk;
     std::vector<Outpost> outposts;
+
+    // ---- The infestation (src/world/infestation.h) -----------------------------------
+    // A nest of the growth that has taken this world: rooted on the ground
+    // at an angle, a heart the blade cuts at. Placed by Infestation::take from
+    // the world's seed; fought in main.cpp ("Infested worlds").
+    struct Nest {
+        float angle = 0;         // where it is rooted, degrees
+        unsigned int seed = 1;   // its roots' shapes
+        float size = 1;
+        int   hp = 0;            // cuts of the blade left in it (0 = dead)
+        float flash = 0;         // seconds of the hit flash left
+        float tell = -1;         // 0..1 through its warning before a burst (-1 = not)
+        float burstIn = 0;       // seconds before it can burst again
+        float spawnIn = 0;       // ...and before its next brood comes up
+        float flyIn = 0;         // ...and before its next flier rises
+        float dead = -1;         // seconds since it died (-1 = alive)
+        bool  roused = false;    // it has been cut: it keeps more brood out
+        bool  logged = false;    // the server's log has its death (online)
+        int   swingHit = -1;     // the last swing of the blade that cut it (one cut a swing)
+    };
+    std::vector<Nest> nests;
+    bool  infested = false;      // the infestation took this world (it has, or had, nests)
+    float sick = 0;            // 0..1: how sick its sky is now (eased; `look` follows it)
+    PlanetLook lookClean;        // its look without the infestation
+    bool  thanked = false;       // freed, and its people have thanked this player for it
+    float cheer = 0;             // seconds its people go on waving after it is freed
 
     // ---- Rooms (src/world/rooms.h) ----------------------------------------
     // A room a player has built: a box of wall, W wide and H high, standing

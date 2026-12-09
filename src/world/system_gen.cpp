@@ -1,4 +1,6 @@
 #include "system_gen.h"
+#include "infestation.h"
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -560,6 +562,7 @@ SystemPreview previewSystem(unsigned int seed) {
         v.kinds[i] = (int)L.specs[i].arch;
         v.moons += L.specs[i].hasMoon ? 1 : 0;
     }
+    v.infested = Infestation::slots(seed, v.kinds, std::min(L.planetCount, 6), L.homeSlot);
     return v;
 }
 
@@ -603,6 +606,7 @@ StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
     }
     sys.sunIdx = 0;
 
+    int slotIdx[6] = {0};        // where each planet (star outward) is in `planets`
     for (int i = 0; i < planetCount; i++) {
         const BodySpec& b = specs[i];
         Planet p;
@@ -627,6 +631,7 @@ StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
         }
         p.setOrbit(sys.sunIdx, orbit[i], 0.0f, angle);
         int planetIdx = (int)planets.size();
+        if (i < 6) slotIdx[i] = planetIdx;
         if (i == homeSlot) {
             sys.homeIdx = planetIdx;
             p.discovered = true;
@@ -650,6 +655,18 @@ StarSystem generateSystem(unsigned int seed, std::vector<Planet>& planets) {
     updateKeplerSpeeds(planets);
     // Settle every body onto its starting orbit position (parents first).
     for (Planet& p : planets) p.updateOrbit(planets, 0.0f);
+
+    // The infestation: which of these worlds it has follows from the seed alone,
+    // after every draw above, so each world is what it always was.
+    {
+        int kinds[6] = {0};
+        int n = std::min(planetCount, 6);
+        for (int i = 0; i < n; i++) kinds[i] = (int)specs[i].arch;
+        unsigned int mask = Infestation::slots(seed, kinds, n, homeSlot);
+        for (Planet& p : planets) p.lookClean = p.look;
+        for (int i = 0; i < n; i++)
+            if ((mask >> i) & 1u) Infestation::take(planets[slotIdx[i]]);
+    }
     return sys;
 }
 

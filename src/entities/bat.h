@@ -16,12 +16,23 @@
 // (Planet::rockAt). Planet-local, like the crawler. It never leaves the
 // ground: it turns back short of the surface. Spawning, the bite and the
 // sword are the caller's (main.cpp, "Night crawlers, cave bats and the light sword").
+//
+// A nest's flier (docs/gameplay.md, *Infested worlds*) is the same creature
+// with another life: `rise` sends one up out of a nest on an infested world,
+// into the open air. It circles over the nest, comes for anyone on foot who
+// is near it, and never roosts. It is one whose roost number is NEST_ROOST
+// or more (`brood()`): that number goes to the other players with it, so
+// nothing more is sent.
 class Bat {
 public:
     enum class State { Roosting, Waking, Flying, Windup, Diving, Retreating, Staggered, Dying, Leaving, Gone };
 
     static constexpr float RADIUS = 7.0f;       // its body, for the rock, hits and bites
     static constexpr int   HP     = 1;          // sword hits to kill one
+    static constexpr int   NEST_ROOST = 100000; // roost numbers from here up: a nest's fliers, 8 numbers a nest
+
+    bool brood() const { return roostId >= NEST_ROOST; }
+    int  nest() const { return (roostId - NEST_ROOST) / 8; }
 
     struct Senses {
         Vec2 player;             // the player's chest (physical, planet-local)
@@ -31,6 +42,10 @@ public:
 
     // Hanging at `roost` (planet-local, its body's center) under the ceiling.
     void spawn(Vec2 roost, unsigned int seed, int roostId);
+    // A nest's flier: up out of the nest at `from`, to circle `post` (a
+    // point over it) until someone comes near. `roostId`: NEST_ROOST + 8 *
+    // the nest + which of its fliers.
+    void rise(Vec2 from, Vec2 post, unsigned int seed, int roostId);
 
     // One step. Returns true while it is diving and has not bitten yet (the
     // caller tests the bite and then calls `bit()`).
@@ -49,9 +64,10 @@ public:
 
     // Drawn on the walking line (NearField::WALK_DROP below where it is),
     // `fade` times its own alpha (the caller hides the caves' life from the
-    // surface).
+    // surface). `eyesOnly`: only what is lit of a nest's flier (its eyes and
+    // its sac), to go over night's dark.
     void draw(Renderer2D& r, const Planet& p, const float body[3], const float shade[3], float time,
-              float fade) const;
+              float fade, bool eyesOnly = false) const;
 
     Vec2  local, vel;
     Vec2  roost;

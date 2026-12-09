@@ -1456,6 +1456,7 @@
         <div class="row in-ship peek" id="hud-system-row"><span class="label">System</span><span id="hud-system">&mdash;</span></div>
         <div class="row in-ship peek" id="hud-charted-row"><span class="label">Charted</span><span id="hud-charted">0/0</span></div>
         <div class="row peek" id="hud-trader-row" style="display:none"><span class="label">Trader</span><span id="hud-trader"></span></div>
+        <div class="row" id="hud-nest-row" style="display:none"><span class="label">Nests</span><span id="hud-nest" style="color:#b9f27c"></span></div>
         <div class="row peek" id="hud-online-row" style="display:none"><span class="label">Online</span><span id="hud-online"></span></div>
         <div class="keys peek" id="hud-keys"><span><b>M</b> map</span><span><b>J</b> galaxy</span><span class="in-flight"><b>T</b> warp</span><span class="in-flight"><b>P</b> autopilot</span><span class="on-foot"><b>Shift</b> slide</span><span class="on-foot"><b>1 2</b> tool</span><span class="on-foot" id="key-quick" style="display:none"></span><span class="on-foot"><b>F</b> air</span><span><b>Tab</b> inventory</span><span><b>Wheel</b> zoom</span><span id="chat-key"><b>Enter</b> transmit</span><span class="keys-help">Press <b>H</b> to toggle this key menu</span></div>
     </div>
@@ -1850,7 +1851,7 @@
                 nightDarkness: 0.16, nightSoftness: 0.30,
                 cameraGroundZoom: 1.8, cameraFraming: 0.4, cameraHorizon: 0.14, cameraSpeedLook: 2.2,
                 walkSpeed: 2.4, jumpSpeed: 3.0, jetpackThrust: 0.115, slideGrip: 0.99,
-                crawlers: 1.0, bats: 1.0, biteHits: 1, hits: 5, airHurt: 3, fallSafe: 5.0, fallHurt: 1.0, plume: 1.0, flameBlue: 0, caveDark: 1.0, nightDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
+                crawlers: 1.0, bats: 1.0, biteHits: 1, hits: 5, airHurt: 3, fallSafe: 5.0, fallHurt: 1.0, plume: 1.0, flameBlue: 0, caveDark: 1.0, nightDark: 1.0, caveLamp: 115, caveLampBright: 0.05, caveSwordBright: 0.9, caveSwordReach: 100, caveSwordAim: 0.4, swordReady: 3, batBack: 8, serpents: 1, idleAfter: 4, idleZoom: 0.6, weather: 1, weatherNow: -1, weatherKind: -1, fish: 1, infest: 1, caveJetLight: 130, liftDelay: 1.0, liftSpool: 1.5,
                 horizonHaze: 0.7, foreground: 1.0, vignette: 0.35, motes: 0, frontVeil: 0.45,
                 holeFloor: 0.34, holeDepth: 150, oreRichness: 1.0, oreBurn: 3.0,
                 waterLevel: 0, waterTint: 0.42,
@@ -1910,6 +1911,7 @@
                 { key: 'idleAfter',        label: 'Camera: seconds stood still before it eases back', min: 0.5, max: 20.0, step: 0.5 },
                 { key: 'idleZoom',         label: 'Camera: how far it eases back (1 = not at all)', min: 0.3, max: 1.0, step: 0.05 },
                 { key: 'fish',             label: 'Fish: how many schools (0 = none)', min: 0.0, max: 1.6, step: 0.1 },
+                { key: 'infest',           label: 'Infested worlds (0 = none: no nests, every sky its own)', min: 0.0, max: 1.0, step: 1.0 },
                 { key: 'weather',          label: 'Rain and snow: how much of a world is under it (0 = never)', min: 0.0, max: 3.0, step: 0.1 },
                 { key: 'weatherNow',       label: 'Rain and snow: pin it here (-1 = the fronts decide)', min: -1.0, max: 1.0, step: 0.05 },
                 { key: 'weatherKind',      label: 'Rain and snow: what falls (-1 = by the ground, 0 rain, 1 snow)', min: -1, max: 1, step: 1 },
@@ -2220,7 +2222,9 @@
                 { name: 'Scanner', short: 'Scan', icon: 'radar', color: '#7fe9d2',
                   tip: 'Sends out a pulse that shows the ore in the rock round you for a few seconds, then takes ten to recharge.' },
                 { name: 'Module', short: 'Module', icon: 'room', color: '#ffd27a', build: true,
-                  tip: 'Takes a module in hand: the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out, or against another module of yours. Press again to put it away.' }
+                  tip: 'Takes a module in hand: the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out, or against another module of yours. Press again to put it away.' },
+                { name: 'Cement', short: 'Cement', icon: 'dirt', color: '#b4b4ac', build: true,
+                  tip: 'Cement, made from the dirt the beam has dug. Take it in hand, then hold the mouse to spray it where the pointer is: against the ground or cement already there, a load a ball. Walls, steps, bridges, towers. Shut yourself in all round and your air holds; sprayed over a module, it keeps what comes out at night off it. The beam digs it away again. Press again to put it away.' }
             ];
             var barSlots = null, barWas = [], barLaid = '';
             function buildBar() {
@@ -2356,7 +2360,7 @@
                 { name: 'Flares', kind: 'Kit', icon: 'flare', color: '#ff5a46', kit: true,
                   desc: 'Light for the dark under the ground, and for the night. On the item bar: 3 (or a press on its slot) throws one toward your aim, whatever is in your hand. It burns for half a minute. Traders make them from carbon and ferrite; you carry up to twelve, and they take no room in the pack.' },
                 { name: 'Module', kind: 'Kit', icon: 'room', color: '#ffd27a', kit: true,
-                  desc: 'A place of your own, packed flat. On the item bar: 5 takes it in hand, the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out under it, or against another module of yours (it does not dig for itself). Inside one, anyone is safe and their suit refills; only you can open its store (E) or pack it up again. One module on another has a ladder and a trapdoor between them: W climbs up, S climbs down. On the surface, crawlers tear at it by night while you shelter there; under the ground they cannot reach it.' }
+                  desc: 'A place of your own, packed flat. On the item bar: 5 takes it in hand, the pointer shows where it would go, and a click puts it up: on the ground, in space you have dug out under it, or against another module of yours (it does not dig for itself). Inside one, anyone is safe and their suit refills; only you can open its store (E) or pack it up again. One module on another has a ladder and a trapdoor between them: W climbs up, S climbs down. On the surface, crawlers tear at it by night while you shelter there; under the ground, or under cement, they cannot reach it.' }
             ];
             function shade(hex, k) {
                 var n = parseInt(hex.slice(1), 16);
@@ -2424,6 +2428,12 @@
                     body = '<path d="M7 31 L26 12 L30 16 L11 35 Z" fill="' + d + '"/>' +
                            '<circle cx="29" cy="11" r="8" fill="' + c + '" opacity="0.45"/>' +
                            '<circle cx="29" cy="11" r="4.5" fill="' + c + '"/><circle cx="29" cy="11" r="2" fill="#fff4e8"/>';
+                } else if (item.icon === 'dirt') {
+                    // A heap of packed earth, a few clods on top.
+                    body = '<path d="M4 34 Q8 20 20 17 Q32 20 36 34 Z" fill="' + d + '"/>' +
+                           '<path d="M9 33 Q12 23 20 21 Q28 23 31 33 Z" fill="' + c + '"/>' +
+                           '<circle cx="15" cy="15" r="3.4" fill="' + c + '"/><circle cx="24" cy="12" r="2.6" fill="' + d + '"/>' +
+                           '<circle cx="27" cy="18" r="2.2" fill="' + c + '"/>';
                 } else if (item.icon === 'room') {
                     body = '<path d="M4 34 L4 12 L36 12 L36 34 Z" fill="' + d + '"/>' +
                            '<path d="M8 30 L8 16 L32 16 L32 30 Z" fill="#141a28"/>' +
@@ -3107,6 +3117,14 @@
                     say.appendChild(gf);
                 }
             }
+            // "Where are the nests?": where the nearest is, and what guards it.
+            var nestsAsked = false;        // asked at this visit (till the panel next opens)
+            function nestsLine(inf) {
+                var d = inf.near, far = d < 1000 ? String(Math.max(10, Math.round(d / 10) * 10)) : (d / 1000).toFixed(1) + 'k';
+                return 'The nearest one is ' + far + ' along the ground, to the ' + (inf.side < 0 ? 'left' : 'right') + ' of here. ' +
+                       'I have marked it: follow the tag at the edge of your screen. ' +
+                       'Mind what guards it, on the ground and in the air.';
+            }
             // The hello, and what you can ask: each choice opens the panel on
             // its tab. The one that moves you on (your ship's mending, an
             // upgrade you can build) is marked.
@@ -3115,8 +3133,18 @@
                 say.innerHTML = '';
                 var w = document.createElement('span');
                 say.appendChild(w);
+                // (On an infested world, d.inf: they ask for help while it has
+                // nests, and thank you the first time you come by once it is free.)
+                var inf = d.inf;
                 var hello = d.intro ? welcomeText(d)
-                          : d.mend && d.mend !== 6 ? 'Hey, visitor! ' + mendLine(d) : 'Hey, visitor! Let me know if I can help you.';
+                          : inf && inf.thanks ? 'You did it, visitor! The nests are gone and our sky is our own again. Everyone here thanks you. ' +
+                                                'Take these ' + inf.cr + ' credits: it is the least we can do.'
+                          : d.mend && d.mend !== 6 ? 'Hey, visitor! ' + mendLine(d)
+                          : inf && inf.left && nestsAsked ? nestsLine(inf)
+                          : inf && inf.left ? 'Help us, visitor! Our world is infested: look at the sky. ' +
+                                              (inf.left === 1 ? 'One nest is' : inf.left + ' nests are') +
+                                              ' still rooted out there. Cut ' + (inf.left === 1 ? 'it' : 'them') + ' out with your blade and the sky will clear.'
+                          : 'Hey, visitor! Let me know if I can help you.';
                 typeSay(w, [['alien', '\u201c' + d.say + '\u201d'], ['', hello]]);
                 var ready = d.up.filter(function (u) { return u.can; }).length;
                 var ship = !!(d.broken || (d.mend && d.mend !== 6));
@@ -3146,6 +3174,15 @@
                 choice((ship ? 'Can you mend my ship?' : 'Can you build me an upgrade?') +
                        (ready ? '<span class="tp-badge">' + ready + ' ready</span>' : ''),
                        ready || d.mend === 3 || d.mend === 5 ? 'hint' : '', function () { open('gear'); });
+                if (inf && inf.left) {
+                    // (The answer is the trader's: the panel stays, and the
+                    // hello becomes where the nearest one is: nestsLine.)
+                    choice('Where are the nests?' + (inf.marked ? '<span class="tp-badge">marked</span>' : ''), '', function () {
+                        heard();
+                        nestsAsked = true;
+                        if (window.Module && Module._tradeShowNests) Module._tradeShowNests();
+                    });
+                }
                 choice('Never mind', 'bye', function () { heard(); if (window.Module && Module._tradeClose) Module._tradeClose(); });
                 say.appendChild(list);
             }
@@ -3475,6 +3512,7 @@
                 // Opening (but for the blade held out): the hello and the
                 // choices first. The mending moving on puts its line back up
                 // in place of a tab's explanation.
+                if (opening) nestsAsked = false;
                 if (opening) greeting = !d.gift;
                 if (d.gift) greeting = false;
                 if (explaining && (d.mend || 0) !== explainMend) explaining = null;
@@ -3811,6 +3849,8 @@
                     fill.style.width = (pct * 100) + '%';
                     fill.style.background = pct > 0.5 ? 'linear-gradient(90deg, #36c6f4, #8ce9ff)' : pct > 0.25 ? '#e6a23c' : '#e05a4a';
                     var t = left < 0 ? HAZARDS[hazard] : HAZARDS[hazard] + ' · ' + Math.floor(left / 60) + ':' + ('0' + Math.floor(left % 60)).slice(-2);
+                    // Shut in all round by rock or cement (C++ updateSeal): the bar holds.
+                    if (window.SEALED) t = hazard ? 'Sealed in · air holds' : 'Sealed in';
                     document.getElementById('hud-suit').textContent = t;
                     document.getElementById('hud-suit-label').classList.toggle('warn', left >= 0 && pct < 0.25);
                     document.getElementById('hud-pack').textContent = packN + '/' + packMax;
@@ -3949,6 +3989,17 @@
                 var el = document.getElementById('hud-trader');
                 el.textContent = (dist < 85 ? 'here' : (along < 0 ? '\u25c2 ' + txt : txt + ' \u25b8')) + (closed ? ' \u00b7 shut' : '');
                 el.style.opacity = closed ? 0.55 : 1;
+            };
+
+            // HUD, on an infested world: how many nests are left on it and the
+            // nearest of them, along the ground. Up all the while you are there.
+            window.setNestHint = function (along, show, left, total) {
+                document.getElementById('hud-nest-row').style.display = show ? 'flex' : 'none';
+                if (!show) return;
+                var dist = Math.abs(along);
+                var txt = dist < 1000 ? String(Math.round(dist / 10) * 10) : (dist / 1000).toFixed(1) + 'k';
+                document.getElementById('hud-nest').textContent =
+                    left + ' of ' + total + ' left \u00b7 ' + (dist < 60 ? 'here' : (along < 0 ? '\u25c2 ' + txt : txt + ' \u25b8'));
             };
 
             // The nearest room of yours on this world, the same way: a tag at

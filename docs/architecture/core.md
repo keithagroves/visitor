@@ -431,7 +431,12 @@ flowchart TD
   the table's line and the ground covers it — a sky that stopped on the line
   left black slivers, with stars in them, between sky and ground; the body pass also samples the
   carve texture (what has been dug) and takes the minimum, and a bite
-  re-uploads just its dirty rect (`uploadCarveRegion`). Dug space is drawn
+  re-uploads just its dirty rect (`uploadCarveRegion`), along with the
+  built-dirt texture (`fillTex`, drawn by a run of its own,
+  `BodyPass::Built`, after the plants behind the walking line; just before
+  it `drawSealWall` draws the back wall of a space the player is sealed in:
+  `pocketAt` walks the open space out from them on a 4-unit grid, widest way
+  first, and `updateSeal` keeps the answer, which `suitRate` reads). Dug space is drawn
   `NearField::WALK_DROP` below where it physically is, so holes open at the
   walking line and their floors meet the boots drawn on them; the mouth is
   shaped into an ellipse (`MOUTH`, `MOUTH_RISE`, `MOUTH_ROUND`) from how far

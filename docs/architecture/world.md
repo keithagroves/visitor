@@ -129,7 +129,11 @@ flowchart TD
   "is there rock at this exact point?" — the terrain minus everything dug, and
   `normalAt` its surface normal; the astronaut collides with that, and the
   cutter aims with it. `dig()` records a bite and cuts it into the carve
-  window; `focusCarve()` keeps that window around the player. A starter planet
+  window; `fill()` records a ball of built dirt (an op with `fill` set) in
+  the same list, and the carve window keeps it in a second grid beside the
+  dug one, so the rock is `max(min(terrain, dug), built)` and a later bite
+  cuts both (`fillSample`, `builtAt`; replaying the ops in order always gives
+  the same ground); `focusCarve()` keeps that window around the player. A starter planet
   is ~32000 units across.
   **Mesas and natural caves.** Every rocky body gets flat-topped raised areas
   (about one per 9000 units of ground, 110–230 tall, 1000–2000 across; never
@@ -368,6 +372,14 @@ flowchart TD
   grid, revealing, the cutter's rule, picking, mining, drawing.
 - [src/world/harvest_gen.cpp](../../src/world/harvest_gen.cpp) —
   `growHarvest`: where the plants and minerals grow.
+- [src/world/infestation.h](../../src/world/infestation.h) ·
+  [infestation.cpp](../../src/world/infestation.cpp) — the infested worlds:
+  which planets of a system the growth has (`slots`, from the system's seed
+  alone, after the generator's own draws), where its nests stand
+  (`Planet::nests`, placed by `take`), how they are drawn, and the sick sky
+  (`Planet::look` is pulled from `Planet::lookClean` toward green by
+  `Planet::sick`, eased in `update`). The fight is in main.cpp ("Infested
+  worlds"); see docs/gameplay.md, *Infested worlds*.
 - [src/world/outposts.h](../../src/world/outposts.h) ·
   [outposts.cpp](../../src/world/outposts.cpp) — the locals and their
   trading posts: the per-world kind, placement, their daily life, drawing,

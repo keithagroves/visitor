@@ -183,6 +183,9 @@ struct Debug {
     // Fish (entities/fish.h): how many of a world's stretches of water have a
     // school (1 = as tuned, 0 = no fish).
     float fish = 1.0f;
+    // Infested worlds (world/infestation.h): 1 = as made, 0 = none (no nests,
+    // every sky its own).
+    float infest = 1.0f;
     // Rain and snow (main.cpp: fallAt, drawWeather). `weather` scales how much
     // of each world is under it at a time (1 = as tuned, 0 = never).
     // `weatherNow` pins how hard it is coming down where you are, on any

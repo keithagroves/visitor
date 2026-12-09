@@ -22,6 +22,7 @@ set(SOURCES
     src/world/cavefield.cpp
     src/world/deposits.cpp
     src/world/outposts.cpp
+    src/world/infestation.cpp
     src/world/rooms.cpp
     src/entities/lander.cpp
     src/entities/cow.cpp

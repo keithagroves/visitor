@@ -80,6 +80,12 @@ public:
     int   swingHit = -1;        // the last sword swing that hit it (one hit per swing)
     unsigned int seed = 1;
     int   netId = 0;            // which of its owner's it is, online (main.cpp, Net: foes)
+    // One of an infested world's brood (main.cpp, "Infested worlds"): it
+    // comes out of the ground by a nest, by day as well as by night (the
+    // sun does not send it back down), and has the nest's light in its eyes
+    // and on its back. `nest` is the nest it came from (Planet::nests).
+    bool  brood = false;
+    int   nest = -1;
 
 private:
     void physics(const Planet& p, float timeScale, bool friction);

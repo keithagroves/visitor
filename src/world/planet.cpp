@@ -464,6 +464,9 @@ float Planet::rockAt(Vec2 world) const {
     if (carve.ready()) {
         float c = carve.sample(local);
         if (c < d) d = c;
+        // Dirt built here is as solid as the rock.
+        float f = carve.fillSample(local);
+        if (f > d) d = f;
     }
     // The walls of the rooms built here are as solid as the rock (the ones
     // near the play: roomsNear).
@@ -576,6 +579,8 @@ float Planet::waterDepth(Vec2 world) const {
     Vec2 local(world.x - center.x, world.y - center.y);
     float depth = seaRadius() - local.length();
     if (depth <= 0.0f) return 0.0f;
+    // (Not inside dirt built into the water: a dam keeps it out.)
+    if (carve.ready() && carve.fillSample(local) > 0.0f) return 0.0f;
     // Open above the ground and under the level: the sea itself.
     if (terrainAt(world) <= 0.0f) return depth;
     // In what was rock: only where it has been dug and the water has got in.
@@ -584,12 +589,26 @@ float Planet::waterDepth(Vec2 world) const {
 }
 
 void (*Planet::digHook)(const Planet&, Vec2, float) = nullptr;
+void (*Planet::fillHook)(const Planet&, Vec2, float) = nullptr;
 bool Planet::digQuiet = false;
+
+CarveMap::Rect Planet::fill(Vec2 world, float radius) {
+    CarveMap::Op op{Vec2(world.x - center.x, world.y - center.y), radius};
+    op.fill = true;
+    digOps_.push_back(op);
+    if (fillHook && !digQuiet) fillHook(*this, op.local, radius);
+    return carve.apply(op, terrainLocal());
+}
+
+float Planet::builtAt(Vec2 world) const {
+    if (!carve.ready()) return -CarveMap::OPEN;
+    return carve.fillSample(Vec2(world.x - center.x, world.y - center.y));
+}
 
 CarveMap::Rect Planet::dig(Vec2 world, float radius) {
     CarveMap::Op op{Vec2(world.x - center.x, world.y - center.y), radius};
     // Holding the cutter on one spot adds nothing after the first bite.
-    if (!digOps_.empty()) {
+    if (!digOps_.empty() && !digOps_.back().fill) {
         const CarveMap::Op& last = digOps_.back();
         if (radius <= last.radius && dist(last.local.x, last.local.y, op.local.x, op.local.y) < 1.0f)
             return CarveMap::Rect{};

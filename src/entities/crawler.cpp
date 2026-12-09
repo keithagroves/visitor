@@ -58,6 +58,8 @@ void Crawler::spawn(Vec2 at, unsigned int s, float sc) {
     stuck = 0.0f;
     jumpGrace = 0.0f;
     facing = 1;
+    brood = false;
+    nest = -1;
 }
 
 Vec2 Crawler::bodyCenter() const { return local + upOf(local) * (BODY_UP * scale); }
@@ -200,7 +202,7 @@ bool Crawler::update(const Planet& p, const Senses& s, float dt, float timeScale
     }
 
     // ---- Prowling ---------------------------------------------------------
-    if (sun > 0.02f) { retreat(); return false; }          // the light has reached it
+    if (sun > 0.02f && !brood) { retreat(); return false; }     // the light has reached it
     if (!s.hunting || fabsf(along) > GIVE_UP) {
         idle += dt;
         if (idle > LOSE_INTEREST) { retreat(); return false; }
@@ -378,8 +380,20 @@ void Crawler::draw(Renderer2D& r, const Planet& p, const float body[3], const fl
 
     // Eyes: the one accent, emitted light — a small hot core and one smooth
     // halo, so in the dark that is what you see first.
-    static const float EYE[3] = {1.0f, 0.42f, 0.18f};
+    // (One of an infested world's brood has its nest's green in them, and
+    // two lit sacs along its back.)
+    static const float EMBER[3] = {1.0f, 0.42f, 0.18f}, SICK[3] = {0.55f, 0.85f, 0.28f};
+    const float* EYE = brood ? SICK : EMBER;
+    if (brood) {
+        r.fill(SICK[0] + 0.1f, SICK[1] + 0.15f, SICK[2] + 0.1f, 0.9f * alpha);
+        r.circle(-5.0f, -13.6f, 2.3f, 10);
+        r.circle(2.0f, -13.0f, 1.8f, 10);
+    }
     r.setBlend(Renderer2D::Blend::Additive);
+    if (brood) {
+        r.fill(SICK[0], SICK[1], SICK[2], 0.14f * alpha);
+        r.ellipse(-2.0f, -13.4f, 9.0f, 5.0f, 16);
+    }
     r.fill(EYE[0], EYE[1], EYE[2], 0.16f * eyes * alpha);
     r.ellipse(13.2f, -10.1f, 3.6f, 2.6f, 16);
     r.fill(EYE[0], EYE[1] + 0.15f, EYE[2] + 0.1f, 0.95f * eyes * alpha);

@@ -676,6 +676,11 @@ void update(Planet& p, float dt, Vec2 visitor, bool present, Vec2 toSun) {
         float k = rate * dt;
         v += (target - v) * (k > 1.0f ? 1.0f : k);
     };
+    // A world freed of its infestation (world/infestation.h): for a while
+    // its people wave at whoever is about (p.cheer, in bursts), and after
+    // that they all wave when you come up, not the trader alone.
+    bool freed = p.infested;
+    for (const Planet::Nest& n : p.nests) freed = freed && n.hp <= 0;
     for (Planet::Outpost& o : p.outposts) {
         // Where the visitor is from here: along the ground, and above it.
         float vx = wrapDeg(va - o.angle) * perDeg;
@@ -694,7 +699,8 @@ void update(Planet& p, float dt, Vec2 visitor, bool present, Vec2 toSun) {
                 bool notice = here && std::fabs(rel) < 280.0f;
                 if (notice && std::fabs(rel) > 6.0f) a.facing = rel > 0.0f ? 1 : -1;
                 ease(a.noticed, notice ? 1.0f : 0.0f, 6.0f);
-                ease(a.wave, o.hail > 0.0f ? 1.0f : 0.0f, 9.0f);
+                bool cheering = here && p.cheer > 0.0f && std::fmod(p.cheer + a.phase, 3.0f) < 1.9f;
+                ease(a.wave, o.hail > 0.0f || cheering ? 1.0f : 0.0f, 9.0f);
                 continue;
             }
             // A wanderer: walk to somewhere on its stretch, stand a while,
@@ -721,9 +727,10 @@ void update(Planet& p, float dt, Vec2 visitor, bool present, Vec2 toSun) {
                     walking = true;
                 }
             }
+            bool cheering = here && p.cheer > 0.0f && std::fmod(p.cheer + a.phase, 3.0f) < 1.9f;
             ease(a.moving, walking ? 1.0f : 0.0f, 9.0f);
             ease(a.noticed, notice ? 1.0f : 0.0f, 6.0f);
-            ease(a.wave, 0.0f, 9.0f);
+            ease(a.wave, cheering || (freed && o.hail > 0.0f) ? 1.0f : 0.0f, 9.0f);
         }
     }
 }

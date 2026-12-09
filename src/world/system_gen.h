@@ -28,6 +28,7 @@ struct SystemPreview {
     int moons = 0;
     int homeSlot = 0;        // which planet (from the star out) is the home world
     int kinds[6] = {0};      // each planet's archetype (Planet::archetype), star outward
+    unsigned int infested = 0; // the planets the infestation has, a bit each, star outward (Infestation::slots)
 };
 SystemPreview previewSystem(unsigned int seed);
 

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include <queue>
 #include <array>
 
 #include "../math/vecmath.h"
@@ -19,6 +20,7 @@
 #include "../world/cavefield.h"
 #include "../world/deposits.h"
 #include "../world/outposts.h"
+#include "../world/infestation.h"
 #include "../world/rooms.h"
 #include "trade.h"
 #include "items.h"
@@ -491,6 +493,8 @@ uniform float u_softness;       // terminator half-width in sunDot units
 uniform sampler2D u_terrainTex; // terrain radius per angle (one row per planet)
 uniform sampler2D u_fieldTex;   // R16F corner density grid (LINEAR-filtered)
 uniform sampler2D u_carveTex;   // R16F: signed distance to dug space, in a window round the player
+uniform sampler2D u_fillTex;    // R16F: depth inside dirt built by players, the same window (CarveMap: Fill)
+uniform int u_anyFill;          // any built at all (else it is not read)
 uniform vec2 u_carveOrigin;     // world position of its sample (0,0)
 uniform float u_carveCell;      // world units between samples
 uniform float u_carveSize;      // samples per side; 0 = nothing dug here
@@ -498,7 +502,7 @@ uniform float u_walkDrop;       // dug space is drawn this far below where it ph
 uniform float u_mouthRise;      // how far the far rim of a hole's mouth arches up at its middle
 uniform float u_mouthRound;     // how far in from a hole's wall its rims take to round off
 // Front-ground veil (second run of this pass, after the player is drawn).
-uniform int u_veilPass;         // 1 = draw only the veil; 2 = cave mask (see drawCaveMask)
+uniform int u_veilPass;         // 1 = draw only the veil; 2 = cave mask (see drawCaveMask); 3 = only built dirt
 uniform float u_veilTop;        // the front strip of ground, as world units below
 uniform float u_veilBottom;     //   the terrain line: where it starts (at the middle
                                 //   of a hole's near rim) and where it ends
@@ -577,6 +581,13 @@ float carveDist(vec2 world) {
   if (g.x < 0.0 || g.y < 0.0 || g.x > u_carveSize - 1.0 || g.y > u_carveSize - 1.0) return 1.0e4;
   return texture(u_carveTex, (g + 0.5) / u_carveSize).r;
 }
+// How deep inside built dirt (> 0) a world point is.
+float fillDist(vec2 world) {
+  if (u_carveSize < 1.0 || u_anyFill == 0) return -1.0e4;
+  vec2 g = (world - u_carveOrigin) / u_carveCell;
+  if (g.x < 0.0 || g.y < 0.0 || g.x > u_carveSize - 1.0 || g.y > u_carveSize - 1.0) return -1.0e4;
+  return texture(u_fillTex, (g + 0.5) / u_carveSize).r;
+}
 
 // How much of the ground's light is left at a depth into a hole: 0.88 for a
 // scratch (still a step darker than the ground, so it reads as a hole), easing
@@ -615,8 +626,44 @@ void main() {
     if (i >= u_planetCount) break;
     vec2 d = world - u_planetPos[i];
     float dist = length(d);
-    if (dist > u_planetMaxR[i] + u_fieldCell * 2.0) continue;
+    // (Built dirt can stand over the highest peak: room for a tower.)
+    float topR = u_planetMaxR[i] + u_fieldCell * 2.0 + (i == u_activeField && u_anyFill == 1 ? 400.0 : 0.0);
+    if (dist > topR) continue;
     vec2 outward = d / max(dist, 0.0001);
+    if (u_veilPass == 3) {
+      // Dirt built by players (CarveMap: Fill), a run of its own after what
+      // stands behind the walking line, so a wall hides the trees and huts
+      // behind it. Drawn as a hole is, at the point it stands for
+      // (u_walkDrop lower: a mound stands on the walking line, where boots
+      // are), and only where it adds ground that is not there already: dirt
+      // pressed into the rock is just rock. Set like cement (the user,
+      // 2026-12-08: "maybe we should make it like cement color. I looks kind
+      // of gross if we leave it brown"): one pale grey on every world, so
+      // what was built never passes for ground, mottled a little (soft
+      // blotches, no specks: the art is flat) (fixed to the world, so it does not swim), in the hour's light, the
+      // top edge catching the sky and the rest of the edge a shade darker.
+      if (i != u_activeField) continue;
+      vec2 Pf = world + outward * u_walkDrop;
+      float builtIn = fillDist(Pf);
+      if (builtIn <= -2.0 * aaw) continue;
+      float there = min(planetDensity(i, Pf), carveDist(Pf));
+      float built = clamp(builtIn / aaw + 0.5, 0.0, 1.0) * (1.0 - clamp(there / aaw + 0.5, 0.0, 1.0));
+      if (built <= 0.0) continue;
+      float sd = dot(outward, normalize(u_sunPos - u_planetPos[i]));
+      // (The edge of the heap, not of each ball in it: open space this close.)
+      vec2 side = vec2(-outward.y, outward.x) * 4.0, upw = outward * 4.0;
+      float over = fillDist(Pf + upw);
+      float edge = min(min(fillDist(Pf + side), fillDist(Pf - side)), min(over, fillDist(Pf - upw)));
+      float rim = 1.0 - smoothstep(-4.0, 0.0, edge);
+      float top = 1.0 - smoothstep(-4.0, 0.0, over);      // the top of it catches the sky
+      vec2 lp = Pf - u_planetPos[i];
+      float mottle = 0.93 + 0.07 * vnoise(lp / 9.0) + 0.03 * vnoise(lp / 2.5);
+      vec3 cement = vec3(0.70, 0.70, 0.67) * mottle;
+      vec3 dirtCol = cement * groundLight(i, sd) * (1.0 - 0.22 * rim + 0.22 * top);
+      accumCol += dirtCol * built * (1.0 - accumA);
+      accumA += built * (1.0 - accumA);
+      continue;
+    }
     float surfaceR = terrainRadius(outward, i);
     // The terrain as generated: anti-aliased rock coverage across its 0 line.
     float terrain = planetDensity(i, world);
@@ -1482,6 +1529,38 @@ struct App {
     // beam: the code's "laser" is its collecting, its "cutter" its digging,
     // and the traders' Collector and Drill beam upgrades are those two.)
     int toolMode = 0;               // 0 = the beam, 1 = the blade
+    bool building = false;          // Dirt in hand (the item bar's last slot): the fire button builds (updateBuild)
+    int dirt = 0;                   // loads of dirt the beam has dug, to build with (DIRT_MAX)
+    bool dirtEver = false;          // ever had any: the Dirt slot is on the bar from then on
+    float buildTimer = 0.0f;        // seconds since the last ball was put down, while held
+    bool buildShow = false;         // the build ring: showing, where (a world point, as drawn), and whether it would go
+    Vec2 buildAt;
+    bool buildOk = false;
+    float buildNoticeIn = 0.0f;     // (a "why not" said now and then, not every frame)
+    // Shut in (updateSeal): the open space you stand in is closed all round
+    // by rock or cement. Then nothing of the world outside reaches the suit.
+    bool sealed = false;
+    int sealVotes = 0;              // (two looks running have to agree before it changes)
+    float sealIn = 0.0f;            // (looked at five times a second)
+    bool leak = false;              // all but shut: one small gap, here (planet-local), this wide
+    Vec2 leakAt;
+    float leakGap = 0.0f;
+    bool sealTold = false;          // what being sealed in does has been said (this session)
+    bool leakTold = false;          // ...and what the gap mark is
+    float sealSaidIn = 0.0f;        // (the short "Sealed in" / "open" lines, now and then)
+    bool cementHeldTold = false;    // "they can't get through the cement" has been said (this session)
+    // The sealed space's back wall (drawSealWall): the part of it that stands
+    // above the ground, as rows of grid cells, and how far it has faded in.
+    struct SealRun { Vec2 local; int n; };
+    struct SealQuad { Vec2 v[4]; };              // (a cell the ground line crosses, cut to it)
+    std::vector<SealRun> sealWall;
+    std::vector<SealQuad> sealEdge;
+    float sealShown = 0.0f;
+    const char* buildWhy = "";      // (why not, for the debug dump)
+    // Cement in flight (updateBuild): fired from the nozzle, a ball of it
+    // set wherever one lands. Planet-local, true (not drawn) positions.
+    struct Glob { int planet; Vec2 local, dir, target; float left; float age; };
+    std::vector<Glob> globs;
     // (Everyone's beam digs: the starter, upgrades[Trade::Cutter] == 0,
     // overheats after a short burst; the better ones after longer ones —
     // Trade::cutterBurst / cutterCool.)
@@ -1771,6 +1850,7 @@ struct App {
     int terrainN = 2048;            // its width (entries around the planet)
     GLuint fieldTex = 0;            // R16F mirror of the TerrainField corner grid
     GLuint carveTex = 0;            // R16F mirror of the active planet's CarveMap window
+    GLuint fillTex = 0;             // R16F: its built dirt (CarveMap: Fill), the same window
     GLuint waterProgram = 0;        // water: behind the crust, and in front of the walker
     GLuint wetTex = 0;              // R8 mirror of that window's flooded samples
 
@@ -1983,6 +2063,7 @@ std::vector<Peer> peers;
 // size, a bat's roost, a serpent's turn), flash, hits left, seed.
 constexpr int FOE = 12;
 constexpr int MAX_FOES = 24;              // most sent at once
+constexpr float BROOD_MARK = 8.0f;        // added to the size of a crawler that is an infested world's brood
 enum FoeKind { CRAWLER = 0, BAT = 1, SERPENT = 2 };
 struct Foe {
     int owner = -1, key = 0, kind = 0, planet = -1;
@@ -2032,7 +2113,32 @@ static void notice(const std::string& text) {
 // What a body is called on screen: the name a player gave it, if any (with
 // the generated one kept underneath, in kindLine), else the generated one.
 static const std::string& displayName(const Planet& p) { return p.given.empty() ? p.name : p.given; }
-static std::string kindLine(const Planet& p) { return p.given.empty() ? p.kind : p.name + "  \xc2\xb7  " + p.kind; }
+// An infested world (world/infestation.h) with nests still on it: its kind says so.
+static bool infestOn() { return gDebug.infest > 0.0f; }
+static bool infestedNow(const Planet& p) { return infestOn() && p.infested && Infestation::alive(p) > 0; }
+static std::string kindOf(const Planet& p) { return infestedNow(p) ? p.kind + ", infested" : p.kind; }
+static std::string kindLine(const Planet& p) { return p.given.empty() ? kindOf(p) : p.name + "  \xc2\xb7  " + kindOf(p); }
+// What is kept of an infested world, with what you have found of it (the
+// save's "worlds", and the memory of systems: one number a world, its low
+// two bits found and been to): whether its people have thanked you (4), and
+// which of its nests you know to be gone, a bit each from 8 up.
+static int infestBits(const Planet& p) {
+    int nests = 0;
+    for (int k = 0; k < (int)p.nests.size() && k < 16; k++) nests |= p.nests[k].hp <= 0 ? 1 << k : 0;
+    return (p.thanked ? 4 : 0) | (nests << 3);
+}
+static void infestRecall(Planet& p, int bits) {
+    if (!p.infested) return;
+    p.thanked = p.thanked || (bits & 4);
+    for (int k = 0; k < (int)p.nests.size() && k < 16; k++)
+        if ((bits >> (3 + k)) & 1) p.nests[k].hp = 0;
+    Infestation::settle(p, infestOn());
+}
+static bool cutNest(int idx, Vec2 push, bool mine = true);   // a cut of the blade on a nest (defined with the infested worlds)
+static void tellNests();                        // ...and the nests I know to be gone, to a shared system's log
+static std::string infestTalk();                // ...what a trader there has to say of it (pushTrade)
+static void infestThanks(int post);             // ...and their thanks, once it is freed (openTrade)
+static int gThanksPost = -1;                    // the post whose trader is thanking you, this visit
 
 // Barycentric point-in-triangle test (ported from lander.js).
 static bool pointInTriangle(Vec2 p, Vec2 a, Vec2 b, Vec2 c) {
@@ -2297,6 +2403,9 @@ static void newGame() {
     app.flags = 0;
     app.everHeld = 0;
     app.xp = 0;
+    app.dirt = 0;
+    app.dirtEver = false;
+    app.building = false;
     app.lastPostPlanet = app.lastPostIdx = -1;
     app.jumps = 0;
     app.thrown.clear();
@@ -2431,6 +2540,18 @@ static void initShaderPasses() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+    // ...the dirt built in that window (CarveMap: Fill), the same size...
+    glGenTextures(1, &app.fillTex);
+    glBindTexture(GL_TEXTURE_2D, app.fillTex);
+    {
+        std::vector<float> none((size_t)CarveMap::N * CarveMap::N, -CarveMap::OPEN);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, CarveMap::N, CarveMap::N, 0, GL_RED, GL_FLOAT, none.data());
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
     // ...and which of its dug samples the water has got into (CarveMap::wet).
     glGenTextures(1, &app.wetTex);
     glBindTexture(GL_TEXTURE_2D, app.wetTex);
@@ -2479,7 +2600,10 @@ static void uploadCarveTexture() {
     if (!c.ready()) return;
     glBindTexture(GL_TEXTURE_2D, app.carveTex);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, CarveMap::N, CarveMap::N, GL_RED, GL_FLOAT, c.data().data());
-    // The flooded samples go with it.
+    // The built dirt goes with it...
+    glBindTexture(GL_TEXTURE_2D, app.fillTex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, CarveMap::N, CarveMap::N, GL_RED, GL_FLOAT, c.fillData().data());
+    // ...and the flooded samples.
     c.takeWetDirty();
     glBindTexture(GL_TEXTURE_2D, app.wetTex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -2522,6 +2646,12 @@ static void uploadCarveRegion(CarveMap::Rect rc) {
     glPixelStorei(GL_UNPACK_SKIP_ROWS, rc.j0);
     glTexSubImage2D(GL_TEXTURE_2D, 0, rc.i0, rc.j0, rc.i1 - rc.i0 + 1, rc.j1 - rc.j0 + 1,
                     GL_RED, GL_FLOAT, c.data().data());
+    // (A bite cuts built dirt too, and a ball of dirt is only built dirt.)
+    if (c.anyFill()) {
+        glBindTexture(GL_TEXTURE_2D, app.fillTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, rc.i0, rc.j0, rc.i1 - rc.i0 + 1, rc.j1 - rc.j0 + 1,
+                        GL_RED, GL_FLOAT, c.fillData().data());
+    }
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
     glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
@@ -2635,7 +2765,7 @@ static void setPassViewUniforms(GLuint pr) {
 // rock occludes the stars and the sky shows through everywhere else.
 // Main: the bodies. Veil: the front ground laid back over holes. CaveMask:
 // no color, only the cave's open space marked in the stencil (drawCaveMask).
-enum class BodyPass { Main, Veil, CaveMask };
+enum class BodyPass { Main, Veil, CaveMask, Built };
 static bool drawBodyPass(BodyPass pass = BodyPass::Main);   // defined after sunWorldPos (uses it)
 
 // World position of the sun — the actual star body. It kinematically orbits the
@@ -3296,6 +3426,7 @@ static void pushTrade() {
              "],\"accent\":[" + c255(k.accent[0]) + "," + c255(k.accent[1]) + "," + c255(k.accent[2]) + "]," +
              shape + "}";
     }
+    j += infestTalk();
     j += "}";
     EM_ASM({ if (window.showTrade) window.showTrade(UTF8ToString($0)); }, j.c_str());
 }
@@ -3305,6 +3436,7 @@ static void openTrade(int post) {
     if (post < 0 || post >= (int)p.outposts.size()) return;
     app.tradePost = post;
     p.outposts[post].met = true;
+    infestThanks(post);
     pushTrade();
 }
 
@@ -3317,6 +3449,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void tradeIntroDone() {
 }
 static void closeTrade() {
     gMendedAt = -1;
+    gThanksPost = -1;
     if (app.tradePost < 0) return;
     app.tradePost = -1;
     EM_ASM({ if (window.hideTrade) window.hideTrade(); });
@@ -3575,6 +3708,8 @@ static std::string saveText(unsigned int seed, bool arriving) {
     put("everHeld", app.everHeld);
     put("cows", app.cargo);
     put("xp", app.xp);
+    put("dirt", app.dirt);
+    put("dirtEver", app.dirtEver ? 1 : 0);
     put("broken", app.broken);
     int park = -1;
     float angle = 0.0f;
@@ -3611,7 +3746,7 @@ static std::string saveText(unsigned int seed, bool arriving) {
         j += "[";
         for (size_t w = 0; w < app.planets.size(); w++) {
             const Planet& p = app.planets[w];
-            v.assign(1, (p.discovered ? 1 : 0) | (p.visited ? 2 : 0));
+            v.assign(1, (p.discovered ? 1 : 0) | (p.visited ? 2 : 0) | infestBits(p));
             for (const Planet::Outpost& o : p.outposts) {
                 v.push_back(o.stock[0]);
                 v.push_back(o.stock[1]);
@@ -3714,7 +3849,10 @@ static void applySave() {
     app.jumps = (int)num("jumps");
     app.credits = (int)num("credits");
     app.flags = (unsigned int)num("flags");
-    app.xp = std::max(0, (int)num("xp"));        // (before parkShip: the health you are put down with depends on the level)
+    app.xp = std::max(0, (int)num("xp"));
+    app.dirt = std::max(0, (int)num("dirt"));
+    app.dirtEver = num("dirtEver") != 0 || app.dirt > 0;
+    app.building = false;        // (before parkShip: the health you are put down with depends on the level)
     app.everHeld = (unsigned int)num("everHeld");
     app.broken = std::clamp((int)num("broken"), 0, 2);   // (none in a save from before the broken start: it flies)
     if (app.broken >= 2) app.toolMode = 0;                // (no blade yet)
@@ -3736,6 +3874,7 @@ static void applySave() {
             int bits = (int)svNum("worlds", 0, w, 0);
             p.discovered = p.isSun || (bits & 1);
             p.visited = (bits & 2) != 0;
+            infestRecall(p, bits);
             int posts = std::max(0, svLen("worlds", w) - 1) / 3;
             for (int k = 0; k < posts && k < (int)p.outposts.size(); k++) {
                 p.outposts[k].stock[0] = (int)svNum("worlds", 0, w, 1 + 3 * k);
@@ -3791,6 +3930,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void gameStart(int carryOn) {
     // to), and the page brings in its names (yours, and the Atlas's online).
     rememberSystem();
     EM_ASM({ if (window.galaxy) window.galaxy.started($0 >>> 0); }, app.system.seed);
+    // (Online: the nests my saved game knows to be gone, if the log does not.)
+    tellNests();
 }
 
 // ============================================================================
@@ -4729,6 +4870,197 @@ static void hurt(int n, int cause) {
 }
 
 // ============================================================================
+// Sealed in (the user, 2026-12-08, on building with cement: "Does it work to
+// create a shelter on a toxic planet?", then "Yeah, let's do it"). A space
+// closed all round by rock or cement is shut off from the world outside:
+// while you stand in one the air bar holds (suitRate), whatever the trouble
+// out there is. It only holds: nothing fills it but what always did.
+//
+// The test walks the open space out from the player's chest on a grid fixed
+// to the world (so the answer does not flicker as they move), widest way
+// first: it finds the way out whose narrowest point is widest, which is the
+// gap that has to be shut. No way out within SEAL_REACH: sealed. A way out
+// whose narrowest point is small (LEAK_GAP): a leak, and where it is, which
+// the game marks while cement is in hand (drawLaserFx). A crack a couple of
+// units wide holds (SEAL_GAP): the balls are lumpy, and a seal nobody can
+// find the hole in is no fun.
+// ============================================================================
+static constexpr float SEAL_STEP = 4.0f;        // the grid
+static constexpr float SEAL_REACH = 200.0f;     // open this far from you, it is no pocket
+static constexpr float SEAL_GAP = 1.0f;         // nearer than this to a wall counts as wall
+static constexpr float SEAL_FREE = 14.0f;       // this near you nothing counts as narrow (you stand on a floor)
+static constexpr float LEAK_GAP = 10.0f;        // a way out narrower than this either side is a gap to mark
+
+struct Pocket {
+    // Sealed: the space itself, a cell out past its edge, where it stands
+    // above the ground (in the ground a dug space has its own back: the
+    // cave mask), as rows of cells SEAL_STEP square, `local` the first's middle.
+    std::vector<App::SealRun> wall;
+    std::vector<App::SealQuad> edge;             // ...and the cells the ground line crosses, their corners brought up to it
+    bool sealed = false;
+    bool leak = false;       // not sealed, by one small gap:
+    Vec2 leakAt;             // where (planet-local),
+    float gap = 0.0f;        // and how far its walls are from the middle of it
+    int cells = 0;           // how much was walked (a test reads it)
+};
+static Pocket pocketAt(const Planet& p, Vec2 world) {
+    const int N = (int)(SEAL_REACH / SEAL_STEP) + 2, W = 2 * N + 1;
+    static std::vector<float> clearOf, key;
+    static std::vector<int> neck;
+    static std::vector<char> done;
+    clearOf.assign((size_t)W * W, NAN);
+    key.assign((size_t)W * W, -1.0f);
+    neck.assign((size_t)W * W, -1);
+    done.assign((size_t)W * W, 0);
+    Vec2 local = world - p.center;
+    Vec2 base(roundf(local.x / SEAL_STEP) * SEAL_STEP, roundf(local.y / SEAL_STEP) * SEAL_STEP);
+    auto at = [&](int c) { return base + Vec2((float)(c % W - N), (float)(c / W - N)) * SEAL_STEP; };
+    auto clearAt = [&](int c) {
+        if (std::isnan(clearOf[c])) clearOf[c] = -p.rockAt(p.center + at(c));
+        return clearOf[c];
+    };
+    Pocket out;
+    int start = N * W + N;
+    if (clearAt(start) <= 0.0f) return out;
+    const float BIG = 1e9f;
+    std::priority_queue<std::pair<float, int>> open;
+    key[start] = BIG;
+    open.push({BIG, start});
+    static const int DX[4] = {1, -1, 0, 0}, DY[4] = {0, 0, 1, -1};
+    while (!open.empty()) {
+        float k = open.top().first;
+        int c = open.top().second;
+        open.pop();
+        if (done[c]) continue;
+        done[c] = 1;
+        out.cells++;
+        int cx = c % W - N, cy = c / W - N;
+        if ((float)(cx * cx + cy * cy) * SEAL_STEP * SEAL_STEP > SEAL_REACH * SEAL_REACH) {
+            // Out: not a pocket. By a small gap?
+            if (neck[c] >= 0 && k < LEAK_GAP) {
+                out.leak = true;
+                out.leakAt = at(neck[c]);
+                out.gap = k;
+            }
+            return out;
+        }
+        for (int d = 0; d < 4; d++) {
+            int nx = cx + DX[d], ny = cy + DY[d];
+            if (nx < -N || nx > N || ny < -N || ny > N) continue;
+            int n = (ny + N) * W + nx + N;
+            if (done[n]) continue;
+            float cl = clearAt(n);
+            if (cl <= SEAL_GAP) continue;
+            bool free = (float)(nx * nx + ny * ny) * SEAL_STEP * SEAL_STEP < SEAL_FREE * SEAL_FREE;
+            float nk = free ? k : std::min(k, cl);
+            if (nk <= key[n]) continue;
+            key[n] = nk;
+            neck[n] = (free || cl >= k) ? neck[c] : n;
+            open.push({nk, n});
+        }
+    }
+    out.sealed = true;
+    // Its back wall. How deep in the ground each cell corner is (asked once).
+    static std::vector<float> deep;
+    deep.assign((size_t)(W + 1) * (W + 1), NAN);
+    const float h = SEAL_STEP * 0.5f;
+    auto corner = [&](int x, int y) { return base + Vec2((float)(x - N), (float)(y - N)) * SEAL_STEP - Vec2(h, h); };
+    auto deepAt = [&](int x, int y) {
+        float& d = deep[(size_t)y * (W + 1) + x];
+        if (std::isnan(d)) d = p.terrainAt(p.center + corner(x, y));
+        return d;
+    };
+    // Bubbles shut in the cement beside it are part of the picture too (or
+    // a sealed roof shows sky through them, as if it had a hole): what is
+    // open near the space and not reached from outside. `done` takes them.
+    static std::vector<char> outside;
+    {
+        int x0 = W, x1 = -1, y0 = W, y1 = -1;
+        for (int c = 0; c < W * W; c++) {
+            if (!done[c]) continue;
+            x0 = std::min(x0, c % W); x1 = std::max(x1, c % W);
+            y0 = std::min(y0, c / W); y1 = std::max(y1, c / W);
+        }
+        const int M = 8;
+        x0 = std::max(1, x0 - M); x1 = std::min(W - 2, x1 + M);
+        y0 = std::max(1, y0 - M); y1 = std::min(W - 2, y1 + M);
+        static std::vector<int> todo;
+        outside.assign((size_t)W * W, 0);
+        todo.clear();
+        auto seed = [&](int x, int y) {
+            int c = y * W + x;
+            if (outside[c] || done[c] || clearAt(c) <= SEAL_GAP) return;
+            outside[c] = 1;
+            todo.push_back(c);
+        };
+        for (int x = x0; x <= x1; x++) { seed(x, y0); seed(x, y1); }
+        for (int y = y0; y <= y1; y++) { seed(x0, y); seed(x1, y); }
+        while (!todo.empty()) {
+            int c = todo.back(), x = c % W, y = c / W;
+            todo.pop_back();
+            if (x > x0) seed(x - 1, y);
+            if (x < x1) seed(x + 1, y);
+            if (y > y0) seed(x, y - 1);
+            if (y < y1) seed(x, y + 1);
+        }
+        // (The outside comes right up to the wall: the cells too near it
+        // to have been walked, one step on from those that were.)
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) {
+                int c = y * W + x;
+                if (outside[c] || done[c] || clearAt(c) <= 0.0f) continue;
+                bool by = false;
+                for (int j = -1; j <= 1 && !by; j++)
+                    for (int i = -1; i <= 1 && !by; i++) by = outside[(y + j) * W + x + i] == 1;
+                if (by) outside[c] = 2;
+            }
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) {
+                int c = y * W + x;
+                if (!done[c] && !outside[c] && clearAt(c) > 0.0f) done[c] = 1;
+            }
+    }
+    for (int y = 1; y < W - 1; y++) {
+        int run = 0;
+        for (int x = 1; x < W; x++) {
+            // A cell out past its edge all round, and another where that
+            // is still open or just into the wall (the cracks between the
+            // balls, too narrow to have been walked). Never the open air
+            // outside: past a thin wall it would stand out of it.
+            bool in = false;
+            if (x < W - 1 && !outside[y * W + x]) {
+                for (int j = -1; j <= 1 && !in; j++)
+                    for (int i = -1; i <= 1 && !in; i++) in = done[(y + j) * W + x + i] != 0;
+                if (!in && x > 1 && x < W - 2 && y > 1 && y < W - 2 && clearAt(y * W + x) > -2.0f) {
+                    for (int j = -2; j <= 2 && !in; j++)
+                        for (int i = -2; i <= 2 && !in; i++) in = done[(y + j) * W + x + i] != 0;
+                }
+            }
+            if (in) {
+                static const int CX[4] = {0, 1, 1, 0}, CY[4] = {0, 0, 1, 1};
+                float d[4];
+                int under = 0;
+                for (int k = 0; k < 4; k++) { d[k] = deepAt(x + CX[k], y + CY[k]); under += d[k] > 0.0f; }
+                if (under == 0) { run++; continue; }
+                if (under < 4) {
+                    // The ground line runs through it: the corners in the
+                    // ground come up to the line, and it is drawn by itself.
+                    App::SealQuad q;
+                    for (int k = 0; k < 4; k++) {
+                        Vec2 c = corner(x + CX[k], y + CY[k]);
+                        q.v[k] = d[k] > 0.0f ? c + c.normalize() * d[k] : c;
+                    }
+                    out.edge.push_back(q);
+                }
+            }
+            if (run > 0) out.wall.push_back({at(y * W + x - run), run});
+            run = 0;
+        }
+    }
+    return out;
+}
+
+// ============================================================================
 // The suit meter (decision 5). One bar; it drains on worlds that are hard
 // to be outside on, at a rate set by the kind of world, the sun and shelter.
 // ============================================================================
@@ -4758,6 +5090,7 @@ static float hazardRate(const Planet& p, Vec2 at, bool sheltered, int* hazard) {
 static float suitRate(int* hazard) {
     if (!app.spacewalking) { if (hazard) *hazard = H_NONE; return 0.0f; }
     float r = hazardRate(dominantPlanet(), app.astronaut.pos, app.inHole > 0.5f, hazard);
+    if (app.sealed) return 0.0f;                 // shut in: the bar holds (the trouble outside is still named)
     return r / Trade::suitScale(app.upgrades[Trade::Seals]);
 }
 
@@ -4874,6 +5207,67 @@ static void updateSuit(float dt) {
     }
 }
 
+// Is the player shut in (pocketAt)? Looked at five times a second on foot;
+// two looks running have to agree before it changes. Says so when it does:
+// what it means the first time, a word after that, and that it has come open
+// where that matters (a world whose air bar drains).
+static void updateSeal(float dt) {
+    app.sealSaidIn -= dt;
+    {
+        float want = app.sealed && app.spacewalking ? 1.0f : 0.0f, step = dt / 0.35f;
+        app.sealShown = fabsf(want - app.sealShown) <= step ? want : app.sealShown + (want > app.sealShown ? step : -step);
+    }
+    auto set = [](bool sealed) {
+        if (sealed == app.sealed) return;
+        app.sealed = sealed;
+        EM_ASM({ window.SEALED = $0; }, sealed ? 1 : 0);
+    };
+    if (!app.spacewalking) {
+        set(false);
+        app.leak = false;
+        app.sealVotes = 0;
+        return;
+    }
+    app.sealIn -= dt;
+    if (app.sealIn > 0.0f) return;
+    app.sealIn = 0.2f;
+    const Planet& p = dominantPlanet();
+    Vec2 up = (app.astronaut.pos - p.center).normalize();
+    Pocket k = pocketAt(p, app.astronaut.pos + up * Astronaut::BODY_UP);
+    app.leak = k.leak;
+    app.leakAt = k.leakAt;
+    app.leakGap = k.gap;
+    if (k.leak && app.building && !app.leakTold) {
+        app.leakTold = true;
+        notice("The blue ring marks a gap: spray it shut to seal this space");
+    }
+    if (k.sealed) {                               // (kept while it fades out)
+        app.sealWall.swap(k.wall);
+        app.sealEdge.swap(k.edge);
+    }
+    if (k.sealed == app.sealed) { app.sealVotes = 0; return; }
+    if (++app.sealVotes < 2) return;
+    app.sealVotes = 0;
+    set(k.sealed);
+    if (app.inRoom >= 0) return;                 // (a module says what it does for you itself)
+    int hazard = H_NONE;
+    hazardRate(p, app.astronaut.pos, false, &hazard);
+    if (k.sealed) {
+        if (!app.sealTold) {
+            app.sealTold = true;
+            showEvent("Sealed in", hazard != H_NONE
+                ? "This space is shut all round, so your air holds for as long as it stays shut. It does not fill: that takes carbon (F), the ship, a trader or a module."
+                : "This space is shut all round. On a world that drains your air, a space like this holds it for as long as it stays shut.");
+        } else if (app.sealSaidIn <= 0.0f) {
+            notice("Sealed in: your air holds");
+        }
+        app.sealSaidIn = 6.0f;
+    } else if (hazard != H_NONE && app.sealSaidIn <= 0.0f) {
+        notice("The seal is open: your air is draining again");
+        app.sealSaidIn = 6.0f;
+    }
+}
+
 // ============================================================================
 // Night crawlers, cave bats and the blade. After dark, on any world with
 // life on it (not the airless moons), crawlers come up out of the ground some
@@ -4982,6 +5376,34 @@ static void crawlerDirt(const Planet& p, Vec2 local, int n) {
     for (int i = 0; i < n; i++) {
         Vec2 v = up * (0.8f + 1.4f * fxRand()) + side * ((fxRand() - 0.5f) * 2.4f);
         spawnParticle(at + side * ((fxRand() - 0.5f) * 16.0f), v, 0.5f + 0.4f * fxRand(), 1.2f + 1.3f * fxRand(), dirt, 7);
+    }
+}
+
+// Is there cement between a point by a module (planet-local) and the module's
+// hull: CEMENT_SKIN of it or more on the straight way to the nearest of its
+// plating? What comes out at night cannot tear through that (the crawler
+// loop): cement sprayed over a module on the surface keeps it, as burying it
+// does. It has to cover the place they land on; a bare roof is still torn.
+static constexpr float CEMENT_SKIN = 4.0f;
+static bool cementCovers(const Planet& p, const Planet::Room& room, Vec2 from) {
+    Vec2 f = room.frame(from);
+    Vec2 on(std::clamp(f.x, -Planet::Room::W * 0.5f, Planet::Room::W * 0.5f),
+            std::clamp(f.y, -Planet::Room::H * 0.5f, Planet::Room::H * 0.5f));
+    Vec2 to = room.unframe(on), d = to - from;
+    float len = d.length(), thick = 0.0f;
+    const float step = 1.0f;
+    for (float t = 0.0f; t <= len; t += step)
+        if (p.builtAt(p.center + from + d * (len > 1e-3f ? t / len : 0.0f)) > 0.0f) thick += step;
+    return thick >= CEMENT_SKIN;
+}
+// A scatter of cement grit (a claw at it, planet-local).
+static void cementGrit(const Planet& p, Vec2 local, int n) {
+    Vec2 up = local.normalize(), side(-up.y, up.x);
+    const float grey[3] = {0.74f, 0.74f, 0.71f};
+    Vec2 at = p.center + local - up * NearField::WALK_DROP;
+    for (int i = 0; i < n; i++) {
+        Vec2 v = up * (0.6f + 1.2f * fxRand()) + side * ((fxRand() - 0.5f) * 2.6f);
+        spawnParticle(at, v, 0.35f + 0.3f * fxRand(), 1.0f + 1.2f * fxRand(), grey, 7);
     }
 }
 
@@ -5230,6 +5652,16 @@ static void updateSword(float dt, bool live) {
         bool killed = q.hit(push);
         if (killed) app.serpentBackAt = app.worldFrames / 60.0 + SERPENT_BACK;
         struck(q.joint[where], push, killed, SERPENT_CARBON, 1.6f, XP_SERPENT);
+        landed = true;
+    }
+    // The nests of an infested world: the blade is what cuts them out.
+    for (int i = 0; i < (int)p.nests.size(); i++) {
+        const Planet::Nest& n = p.nests[i];
+        Vec2 push;
+        if (n.hp <= 0 || n.swingHit == app.swingId || !infestOn() ||
+            !reaches(Infestation::heart(p, n) - p.center, Infestation::radius(n), push))
+            continue;
+        cutNest(i, push);
         landed = true;
     }
     // The others' (online): cut here as if they were mine — the hit shows
@@ -5495,6 +5927,344 @@ static void roostBats(const Planet& p, Vec2 me) {
     }
 }
 
+// ============================================================================
+// Infested worlds (world/infestation.h; docs/gameplay.md, *Infested worlds*).
+// (The user, 2026-12-08: "We should create some enemy in the galaxy. Some
+// zerg like growth, or robots that take over or both. Maybe when you go to
+// planets with green atmospheres that's the enemy and when you detroy the
+// last one. The planet returns to blue skys and the villagers thank you."
+// Then: "we can call them infested planets." The rest is mine.)
+//
+// Some worlds with air, never a system's home world, have been taken by a
+// growth: a few nests rooted on the ground, and a sky gone green. A nest is
+// cut out with the blade, Infestation::HP cuts. It fights back two ways: its
+// brood, crawlers that come up out of the ground beside it by day as well as
+// by night while someone on foot is near; and its burst, when you stand at
+// its heart: it swells and lights up (the tell), then bursts, a hit for
+// anyone still close. With each nest gone the sky is a little less green;
+// with the last it clears, the world is free, and the first trader you see
+// there thanks you with credits. Until then a trader will mark the nearest
+// nest for you.
+//
+// The nests are part of the world, shared like its tunnels: every cut goes
+// to the others (Net::NEST) and into the log, and what you know to be gone
+// is kept with the system's memory (systemStateText), so a world you freed
+// stays free.
+// ============================================================================
+static constexpr int OP_NEST = 9;                   // Net::NEST (declared further down)
+static constexpr int WAY_NEST = 1002;               // a mark's goal: the nearest nest (beside WAY_SHIP and WAY_POST)
+static constexpr int XP_NEST = 25, XP_FREED = 100;  // a nest cut out; a world freed
+static constexpr int NEST_CARBON = 6;               // what a nest leaves
+static constexpr int FREED_CREDITS = 300;           // what a freed world's people give you
+static constexpr float NEST_WAKE = 520.0f;          // on foot this near a nest, its brood comes up
+static constexpr int NEST_BROOD = 2;                // of its brood out at once (one more once it has been cut)
+static constexpr float NEST_BROOD_EVERY = 8.0f;     // seconds between them
+static constexpr int NEST_FLIERS = 2;               // of its fliers in the air at once
+static constexpr float NEST_FLIER_EVERY = 6.0f;     // seconds before one that was cut down is replaced
+static constexpr float NEST_FLIER_UP = 100.0f;      // they circle this far over its heart...
+static constexpr float NEST_GUARD = 340.0f;         // ...and come for anyone on foot this near that point
+static constexpr float NEST_FLIER_TURN = 2.2f;      // they dive in turn: this long after the other's dive before the next one's tell
+static constexpr float NEST_BURST_NEAR = 80.0f;     // this near its heart and it starts to swell...
+static constexpr float NEST_TELL = 0.9f;            // ...for this long (the tell)...
+static constexpr float NEST_BURST_REACH = 105.0f;   // ...then bursts: a hit for anyone this near
+static constexpr float NEST_BURST_EVERY = 3.0f;     // seconds before it can again
+static constexpr float CHEER_TIME = 120.0f;         // seconds a freed world's people go on waving
+static const float NEST_GLOW[3] = {0.66f, 1.0f, 0.38f};
+static unsigned int gInfestTold = 0;    // worlds of this system whose infestation has been announced, a bit each
+static unsigned int gInfestToldSeed = 0;
+static int gNestHudKey = -2;            // change detector for the HUD's nests readout
+static bool gBroodMet = false, gBurstMet = false;   // said once a session
+
+// The brood's tones: the nests' dark plum, on every world.
+static void broodTones(float body[3], float shade[3]) {
+    static const float FLESH[3] = {0.25f, 0.16f, 0.29f};
+    for (int i = 0; i < 3; i++) {
+        body[i] = FLESH[i];
+        shade[i] = FLESH[i] * 0.6f;
+    }
+}
+
+// Where a nest's heart is drawn (it stands a little behind the walking line).
+static Vec2 nestDrawn(const Planet& p, const Planet::Nest& n) {
+    Vec2 h = Infestation::heart(p, n);
+    return h - (h - p.center).normalize() * 4.0f;
+}
+
+// One of a nest's brood comes up beside it. False if there was nowhere to.
+static bool spawnBrood(const Planet& p, int idx) {
+    const Planet::Nest& n = p.nests[idx];
+    float perDeg = std::max(1.0f, p.baseRadius) * DEG2RAD;
+    for (int tries = 0; tries < 5; tries++) {
+        float a = n.angle + (fxRand() < 0.5f ? -1.0f : 1.0f) * (70.0f + 120.0f * fxRand()) / perDeg;
+        if (p.overWater(a)) continue;
+        Vec2 up(cosd(a), sind(a));
+        float r = p.surfaceRadius(a) + 30.0f;
+        int k = 0;
+        while (k < 120 && p.rockAt(p.center + up * r) < -Crawler::FOOT_R) { r -= 2.0f; k++; }
+        if (k >= 120) continue;
+        Crawler c;
+        c.spawn(up * r, (unsigned int)(fxRand() * 1e6f) + 1u, 1.0f + 0.25f * fxRand());
+        c.brood = true;
+        c.nest = idx;
+        app.crawlers.push_back(c);
+        crawlerDirt(p, c.local, 8);
+        return true;
+    }
+    return false;
+}
+
+// A nest is dead (`mine`: by my cut): it comes apart, its brood dies with
+// it, and if it was the world's last, the world is free.
+static void nestDied(Planet& p, int idx, bool mine) {
+    Planet::Nest& n = p.nests[idx];
+    n.tell = -1.0f;
+    if (mine && app.online) n.logged = true;
+    Vec2 at = nestDrawn(p, n), up = (at - p.center).normalize(), side(-up.y, up.x);
+    float flesh[3], shade[3];
+    broodTones(flesh, shade);
+    for (int i = 0; i < 24; i++)
+        spawnParticle(at + side * ((fxRand() - 0.5f) * 40.0f) + up * ((fxRand() - 0.5f) * 40.0f),
+                      Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 1.8f, 1.0f + 0.7f * fxRand(), 7.0f + 6.0f * fxRand(), flesh, 3);
+    for (int i = 0; i < 30; i++) {
+        float ang = fxRand() * 360.0f;
+        spawnParticle(at, Vec2(cosd(ang), sind(ang)) * (1.2f + 3.4f * fxRand()) + up * 1.2f, 0.7f + 0.7f * fxRand(),
+                      1.6f + 1.2f * fxRand(), NEST_GLOW, i % 3 ? 2 : 0);
+    }
+    for (Crawler& c : app.crawlers) {
+        if (!c.brood || c.nest != idx) continue;
+        for (int k = 0; k < Crawler::HP && c.hittable(); k++) c.hit(up);
+        if (c.alive()) c.retreat();
+    }
+    for (Bat& b : app.bats)
+        if (b.brood() && b.nest() == idx && b.hittable()) b.hit(up);
+    app.navHudKey = -1;
+    gNestHudKey = -2;
+    if (mine) {
+        int got = addItem(Trade::CARBON, NEST_CARBON);
+        for (int i = 0; i < got * 2; i++)
+            spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 3.0f, 2.0f, 2.2f, p.look.flora, 1);
+        gainXp(XP_NEST);
+    }
+    int left = Infestation::alive(p);
+    if (left > 0) {
+        notice(std::string(mine ? "Nest cut out: " : "A nest has been cut out: ") + std::to_string(left) +
+               (left == 1 ? " nest left on this world" : " nests left on this world"));
+    } else {
+        showEvent(displayName(p) + " is free",
+                  "The last nest is gone and the sky is clearing. The people here will want to thank you: go and see a trader.");
+        p.cheer = CHEER_TIME;
+        if (mine) gainXp(XP_FREED);
+    }
+    saveGame();
+}
+
+// A cut on a nest of the world I am at (`mine`: of my blade, pushing along
+// `push`; else one that came from another player). True if it killed it.
+static bool cutNest(int idx, Vec2 push, bool mine) {
+    Planet& p = dominantPlanet();
+    if (idx < 0 || idx >= (int)p.nests.size()) return false;
+    Planet::Nest& n = p.nests[idx];
+    if (n.hp <= 0) return false;
+    n.hp--;
+    n.flash = 0.18f;
+    if (mine) n.swingHit = app.swingId;
+    if (!n.roused) { n.roused = true; n.spawnIn = 0.0f; }       // (cut: its brood comes at once)
+    // Sparks off the blade, and the light out of the sac it cut.
+    Vec2 at = nestDrawn(p, n), up = (at - p.center).normalize();
+    if (push.length() < 0.5f) push = up;
+    for (int i = 0; i < 8; i++) {
+        Vec2 v = push * (1.0f + 2.0f * fxRand()) + Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 2.5f;
+        spawnParticle(at, v, 0.25f + 0.2f * fxRand(), 1.6f, mine ? app.astronaut.livery.glow : NEST_GLOW, 0);
+    }
+    for (int i = 0; i < 6; i++)
+        spawnParticle(at, Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 2.6f + up * 1.2f, 0.6f + 0.4f * fxRand(), 2.0f, NEST_GLOW, 2);
+    if (mine) Net::op(OP_NEST, app.dominantIdx, idx, n.hp);
+    if (n.hp > 0) return false;
+    nestDied(p, idx, mine);
+    return true;
+}
+
+// Joined a shared system: the nests I know to be gone that its log does not.
+static void tellNests() {
+    if (!app.online) return;
+    for (int w = 0; w < (int)app.planets.size(); w++) {
+        for (int i = 0; i < (int)app.planets[w].nests.size(); i++) {
+            Planet::Nest& n = app.planets[w].nests[i];
+            if (n.hp > 0 || n.logged) continue;
+            Net::op(OP_NEST, w, i, 0);
+            n.logged = true;
+        }
+    }
+}
+
+// What a trader on an infested world has to say of it (for the page): how
+// many nests are left, whether they are thanking you this visit and with
+// what, and whether the nearest nest is marked.
+static std::string infestTalk() {
+    const Planet& p = dominantPlanet();
+    if (!p.infested || !infestOn()) return "";
+    // (...and how far the nearest is along the ground, and which way: -1 the
+    // way the HUD's arrow points left.)
+    float along = 0.0f;
+    Infestation::nearest(p, playerPos(), &along);
+    return ",\"inf\":{\"left\":" + std::to_string(Infestation::alive(p)) + ",\"total\":" + std::to_string(p.nests.size()) +
+           ",\"thanks\":" + (gThanksPost >= 0 && gThanksPost == app.tradePost ? "1" : "0") + ",\"cr\":" +
+           std::to_string(FREED_CREDITS) + ",\"marked\":" + (gWayAsk == WAY_NEST ? "1" : "0") + ",\"near\":" +
+           std::to_string((int)std::fabs(along)) + ",\"side\":" + (along < 0.0f ? "-1" : "1") + "}";
+}
+// The first trader you see on a world once it is free thanks you for it.
+static void infestThanks(int post) {
+    Planet& p = dominantPlanet();
+    if (!p.infested || !infestOn() || p.thanked || Infestation::alive(p) > 0) return;
+    p.thanked = true;
+    gThanksPost = post;
+    addCredits(FREED_CREDITS);
+    saveGame();
+}
+// The page: "Where are the nests?" The trader marks the nearest one, and
+// says where it is (the page, from infestTalk). The panel stays up: shut
+// at once, all there was to see was a small tag at the edge of the screen
+// (the user, 2026-12-09: "it flashes the screen and disapears").
+extern "C" EMSCRIPTEN_KEEPALIVE void tradeShowNests() {
+    if (!infestedNow(dominantPlanet())) return;
+    gWayAsk = WAY_NEST;
+    gWayNeed = 0;
+    if (app.tradePost >= 0) pushTrade();
+    else notice("Marked: the nearest nest");
+}
+
+// HUD: the nests left on the world you are at and the nearest of them,
+// along the ground (like the trader's row).
+static void updateNestHud() {
+    const Planet& p = dominantPlanet();
+    int left = infestOn() && p.infested ? Infestation::alive(p) : 0;
+    bool show = left > 0 && !app.mapMode && !app.titleOpen &&
+                (app.spacewalking || app.state != PLAYING || app.lander.altitude < 6000.0f);
+    float along = 0.0f;
+    int key = -1;
+    if (show) {
+        int i = Infestation::nearest(p, playerPos(), &along);
+        float d = fabsf(along);
+        int bucket = d < 1000.0f ? (int)(d / 10.0f) : 100 + (int)(d / 100.0f);
+        key = (((app.dominantIdx * 16 + i) * 16 + left) * 4096 + bucket) * 2 + (along > 0.0f ? 1 : 0);
+    }
+    if (key == gNestHudKey) return;
+    gNestHudKey = key;
+    EM_ASM({ if (window.setNestHint) window.setNestHint($0, $1, $2, $3); }, along, show ? 1 : 0, left, (int)p.nests.size());
+}
+
+static void updateInfested(float dt, bool live) {
+    bool on = infestOn();
+    for (Planet& w : app.planets) {
+        Infestation::update(w, dt, on);
+        w.cheer = std::max(0.0f, w.cheer - dt);
+    }
+    if (app.system.seed != gInfestToldSeed) {
+        gInfestToldSeed = app.system.seed;
+        gInfestTold = 0;
+    }
+    Planet& p = dominantPlanet();
+    if (!live || !on || !p.infested || Infestation::alive(p) <= 0) return;
+    // Coming down into its air the first time: say what this is.
+    if (!((gInfestTold >> app.dominantIdx) & 1u)) {
+        Vec2 at = playerPos();
+        if (dist(at.x, at.y, p.center.x, p.center.y) < p.atmosphereOuterRadius()) {
+            gInfestTold |= 1u << app.dominantIdx;
+            int left = Infestation::alive(p);
+            showEvent(displayName(p) + " is infested",
+                      "Its sky has gone green. " + std::to_string(left) + (left == 1 ? " nest is" : " nests are") +
+                      " rooted on it: cut them out with the blade and the sky will clear.");
+        }
+    }
+    if (app.hitStop > 0.0f) return;
+    Vec2 me = app.astronaut.pos - p.center;
+    Vec2 chest = me + me.normalize() * Astronaut::BODY_UP;
+    bool sheltered = app.inRoom >= 0;
+    for (int i = 0; i < (int)p.nests.size(); i++) {
+        Planet::Nest& n = p.nests[i];
+        if (n.hp <= 0) continue;
+        Vec2 h = Infestation::heart(p, n) - p.center;
+        float d = (chest - h).length();
+        // Its brood: out while someone on foot is near.
+        if (app.spacewalking && d < NEST_WAKE && crawlersLive(p) && app.crawlerPlanet == app.dominantIdx) {
+            n.spawnIn -= dt;
+            int out = 0;
+            for (const Crawler& c : app.crawlers) out += c.brood && c.nest == i && c.alive() ? 1 : 0;
+            eachFoeHere([&](Net::Foe& f) {
+                if (f.kind == Net::CRAWLER && f.c.brood && f.c.alive() && (f.c.local - h).length() < 600.0f) out++;
+            });
+            if (n.spawnIn <= 0.0f && out < NEST_BROOD + (n.roused ? 1 : 0)) {
+                if (spawnBrood(p, i) && !gBroodMet) {
+                    gBroodMet = true;
+                    showEvent("The nest wakes",
+                              "Its brood guards it, on the ground and in the air, by day as well. Cut the nest itself: "
+                              "when it swells and lights up, get back before it bursts.");
+                }
+                n.spawnIn = NEST_BROOD_EVERY * (0.8f + 0.4f * fxRand()) / std::max(0.2f, gDebug.crawlers);
+            }
+        } else {
+            n.spawnIn = std::max(n.spawnIn, 1.5f);
+        }
+        // Its fliers: up out of it into the air over it, while someone on
+        // foot is near (the user, 2026-12-09: "there should be flying enemies
+        // around the nest because it's too easy to bounce on it until you
+        // destroy it by slashing down"). Online a nest has one set: the
+        // others' count, and each has its own number.
+        if (app.spacewalking && d < NEST_WAKE && gDebug.bats > 0.0f && app.crawlerPlanet == app.dominantIdx) {
+            n.flyIn -= dt;
+            int out = 0;
+            unsigned int used = 0;
+            auto count = [&](const Bat& b) {
+                if (!b.brood() || b.nest() != i || !b.alive()) return;
+                out++;
+                used |= 1u << ((b.roostId - Bat::NEST_ROOST) & 7);
+            };
+            for (const Bat& b : app.bats) count(b);
+            eachFoeHere([&](Net::Foe& f) { if (f.kind == Net::BAT) count(f.b); });
+            if (n.flyIn <= 0.0f && out < NEST_FLIERS) {
+                int slot = 0;
+                while (slot < 7 && ((used >> slot) & 1u)) slot++;
+                Vec2 up = h.normalize();
+                Bat b;
+                b.rise(h + up * (0.5f * Infestation::radius(n)), h + up * (NEST_FLIER_UP * n.size),
+                       (unsigned int)(fxRand() * 1e6f) + 1u, Bat::NEST_ROOST + i * 8 + slot);
+                app.bats.push_back(b);
+                Vec2 at = nestDrawn(p, n);
+                for (int k = 0; k < 8; k++)
+                    spawnParticle(at + up * 18.0f, up * (1.2f + 1.4f * fxRand()) + Vec2(fxRand() - 0.5f, fxRand() - 0.5f) * 1.6f,
+                                  0.4f + 0.3f * fxRand(), 1.8f, NEST_GLOW, 0);
+                n.flyIn = out + 1 < NEST_FLIERS ? 1.5f : NEST_FLIER_EVERY * (0.8f + 0.4f * fxRand()) / std::max(0.2f, gDebug.bats);
+            }
+        } else {
+            n.flyIn = std::max(n.flyIn, 1.0f);
+        }
+        // Its burst: it swells while you stand at its heart, then goes.
+        n.burstIn = std::max(0.0f, n.burstIn - dt);
+        if (n.tell >= 0.0f) {
+            n.tell += dt / NEST_TELL;
+            if (n.tell >= 1.0f) {
+                n.tell = -1.0f;
+                n.burstIn = NEST_BURST_EVERY;
+                Vec2 at = nestDrawn(p, n);
+                for (int k = 0; k < 30; k++) {
+                    float ang = 12.0f * k + 12.0f * fxRand();
+                    spawnParticle(at, Vec2(cosd(ang), sind(ang)) * (2.6f + 1.6f * fxRand()), 0.45f + 0.25f * fxRand(), 2.3f,
+                                  NEST_GLOW, 0);
+                }
+                if (app.spacewalking && d < NEST_BURST_REACH * n.size && app.biteCooldown <= 0.0f && !sheltered) {
+                    takeBite(h, biteHits(0));
+                    if (!gBurstMet) {
+                        gBurstMet = true;
+                        notice("The nest burst: when it swells and lights up, get back");
+                    }
+                }
+            }
+        } else if (app.spacewalking && d < NEST_BURST_NEAR * n.size && n.burstIn <= 0.0f) {
+            n.tell = 0.0f;
+        }
+    }
+}
+
 // Bring them out — crawlers after dark, bats in the caves — move them, and
 // let them bite.
 // When something last came for you (seconds of world time): the task line
@@ -5620,6 +6390,20 @@ static void updateEnemies(float dt, float timeScale, bool live) {
             continue;
         }
         if (sheltered) {
+            // Cement over the module where it lands holds: its claws only
+            // reach plating. (Thick, it lands too far off to tear anyway;
+            // either way it scrabbles at the cement and gives up.)
+            bool held = p.rooms[app.inRoom].holds(c.bodyCenter(), c.radius() + 5.0f + 40.0f) &&      // (a few balls of cement off)
+                        (pouncing || !app.cementHeldTold) && cementCovers(p, p.rooms[app.inRoom], c.bodyCenter());
+            if (held && !app.cementHeldTold && c.grounded) {
+                app.cementHeldTold = true;
+                notice("They can't claw through the cement to your module");
+            }
+            if (held && pouncing) {
+                c.bit();
+                cementGrit(p, c.bodyCenter(), 5);
+                continue;
+            }
             if (pouncing && p.rooms[app.inRoom].holds(c.bodyCenter(), c.radius() + 5.0f)) {
                 c.bit();
                 tearRoom(p, app.inRoom, c.bodyCenter());
@@ -5637,10 +6421,25 @@ static void updateEnemies(float dt, float timeScale, bool live) {
     Bat::Senses bs;
     for (Bat& b : app.bats) {
         Bat::State before = b.state;
-        int who = nearestQuarry(b.local, [](const Quarry& q) { return q.under; });
+        // (A nest's flier goes for whoever is on foot near its nest, above
+        // ground or not; a cave's bat for whoever is down there.)
+        int who = b.brood() ? nearestQuarry(b.local, [&](const Quarry& q) { return q.onFoot && (q.chest - b.roost).length() < NEST_GUARD; })
+                            : nearestQuarry(b.local, [](const Quarry& q) { return q.under; });
         bs.hunting = who >= 0;
         bs.player = who >= 0 ? gQuarry[who].chest : chest;
         bs.wake = who == 0 && wears(Charm::SOFT_TREAD) ? Charm::TREAD_WAKE : 1.0f;
+        // A nest's fliers take turns: while one of them holds its tell or
+        // dives, the others' own dives wait.
+        if (b.brood() && b.state == Bat::State::Flying) {
+            bool other = false;
+            auto strikes = [&](const Bat& o) {
+                other = other || (&o != &b && o.brood() && o.nest() == b.nest() &&
+                                  (o.state == Bat::State::Windup || o.state == Bat::State::Diving));
+            };
+            for (const Bat& o : app.bats) strikes(o);
+            eachFoeHere([&](Net::Foe& f) { if (f.kind == Net::BAT) strikes(f.b); });
+            if (other) b.t = std::min(b.t, b.hoverFor - NEST_FLIER_TURN);
+        }
         bool diving = b.update(p, bs, dt, timeScale);
         if (who > 0) {
             if (b.awake() && (b.local - chest).length() < 380.0f) engaged = true;
@@ -5653,7 +6452,7 @@ static void updateEnemies(float dt, float timeScale, bool live) {
                       "Cave bats wake when you come down into their cave. They hover, their eyes flare, "
                       "then they dive: cut them as they come.");
         }
-        if (b.awake()) engaged = true;
+        if (b.awake() && (!b.brood() || bs.hunting)) engaged = true;
         if (!diving || !app.spacewalking || app.biteCooldown > 0.0f || sheltered) continue;
         if ((chest - b.local).length() > b.radius() + 11.0f) continue;
         b.bit();
@@ -5765,18 +6564,24 @@ static void drawEnemies(float time) {
     const Planet& p = dominantPlanet();
     float body[3], shade[3];
     crawlerTones(p, body, shade);
-    for (const Crawler& c : app.crawlers) c.draw(app.renderer, p, body, shade, time);
+    float brood[3], broodShade[3];
+    broodTones(brood, broodShade);
+    for (const Crawler& c : app.crawlers)
+        c.draw(app.renderer, p, c.brood ? brood : body, c.brood ? broodShade : shade, time);
     // The caves' bats only show to someone down there (from the surface a
     // cave is only its mouth).
-    for (const Bat& b : app.bats) b.draw(app.renderer, p, body, shade, time, app.inHole);
+    // (A nest's fliers are out in the open, in its colours.)
+    for (const Bat& b : app.bats)
+        b.draw(app.renderer, p, b.brood() ? brood : body, b.brood() ? broodShade : shade, time, b.brood() ? 1.0f : app.inHole);
     float back[3], dark[3];
     serpentTones(p, back, dark);
     for (const Serpent& q : app.serpents) q.draw(app.renderer, p, back, dark, time);
     // The others' (their owners move them: Net::updateFoes eases these copies).
     for (const Net::Foe& f : Net::foes) {
         if (f.planet != app.dominantIdx || !f.placed) continue;
-        if (f.kind == Net::CRAWLER) f.c.draw(app.renderer, p, body, shade, time);
-        else if (f.kind == Net::BAT) f.b.draw(app.renderer, p, body, shade, time, app.inHole);
+        if (f.kind == Net::CRAWLER) f.c.draw(app.renderer, p, f.c.brood ? brood : body, f.c.brood ? broodShade : shade, time);
+        else if (f.kind == Net::BAT)
+            f.b.draw(app.renderer, p, f.b.brood() ? brood : body, f.b.brood() ? broodShade : shade, time, f.b.brood() ? 1.0f : app.inHole);
         else f.s.draw(app.renderer, p, back, dark, time);
     }
 }
@@ -6605,7 +7410,8 @@ static bool tryJump(unsigned int target) {
 static std::string systemStateText() {
     std::string s = "[" + std::to_string(app.planets.size());
     for (const Planet& p : app.planets) {
-        s += "," + std::to_string((p.discovered ? 1 : 0) | (p.visited ? 2 : 0)) + "," + std::to_string(p.outposts.size());
+        s += "," + std::to_string((p.discovered ? 1 : 0) | (p.visited ? 2 : 0) | infestBits(p)) + "," +
+             std::to_string(p.outposts.size());
         for (const Planet::Outpost& o : p.outposts)
             s += "," + std::to_string(o.stock[0]) + "," + std::to_string(o.stock[1]) + "," + (o.met ? "1" : "0");
     }
@@ -6640,6 +7446,7 @@ static void recallSystem() {
         int bits = at(i++);
         p.discovered = p.discovered || p.isSun || (bits & 1);
         p.visited = p.visited || (bits & 2);
+        infestRecall(p, bits);
         int posts = at(i++);
         for (int k = 0; k < posts; k++) {
             int s0 = at(i++), s1 = at(i++), met = at(i++);
@@ -7449,6 +8256,19 @@ static void wayResolve() {
                 }
             }
         }
+    } else if (f.goal == WAY_NEST) {
+        // The nearest nest left on the infested world you are at (the
+        // mark moves on as each is cut out, and goes with the last, or
+        // when you leave for another world).
+        int i = infestOn() && !p.isSun ? Infestation::nearest(p, me, nullptr) : -1;
+        if (i >= 0) {
+            int left = Infestation::alive(p);
+            f.planet = here;
+            f.local = Infestation::ground(p, p.nests[i]) - p.center;
+            f.label = left == 1 ? std::string("The last nest") : "Nest (" + std::to_string(left) + " left)";
+        } else if (gWayAsk == WAY_NEST) {
+            gWayAsk = -1;
+        }
     } else if (f.goal >= WAY_WORLD) {
         int idx = f.goal - WAY_WORLD;
         if (idx >= 0 && idx < (int)app.planets.size() && !(idx == here && onWorld)) {
@@ -7689,7 +8509,8 @@ static void slideDust(const Astronaut& a, Vec2 vel, float timeScale);   // (defi
 namespace Net {
 
 // (ROOM and ROOM_GONE carry more than the others: see sendRoom / netRoom.)
-enum Op { DIG = 1, HARVEST = 2, CAVE = 3, ORE_GONE = 4, STOCK = 5, ROOM = 6, ROOM_GONE = 7 };
+enum Op { DIG = 1, HARVEST = 2, CAVE = 3, ORE_GONE = 4, STOCK = 5, ROOM = 6, ROOM_GONE = 7, FILL = 8, NEST = 9 };
+static_assert(NEST == OP_NEST, "the nests' op");
 
 float incoming[STATE];
 struct PendingCave { int planet, idx; float age; double at; };
@@ -7712,9 +8533,14 @@ void ops(const double* v, int n) {
 
 int planetIndex(const Planet& p) { return (int)(&p - &app.planets[0]); }
 
-// Every bite anyone here digs (Planet::digHook) goes to the others.
+// Every bite anyone here digs (Planet::digHook) goes to the others...
 void digHook(const Planet& p, Vec2 local, float radius) {
     op(DIG, planetIndex(p), roundf(local.x * 100.0f) / 100.0f, roundf(local.y * 100.0f) / 100.0f, radius);
+}
+// ...and every ball of dirt anyone builds (Planet::fillHook). (The server
+// keeps any kind of op and plays them to whoever joins.)
+void fillHook(const Planet& p, Vec2 local, float radius) {
+    op(FILL, planetIndex(p), roundf(local.x * 100.0f) / 100.0f, roundf(local.y * 100.0f) / 100.0f, radius);
 }
 
 // 10 times a second: where I am, as the layout below. (Peers ease and
@@ -7776,7 +8602,8 @@ void sendState(float dt) {
             for (int i = 0; i < FOE; i++) e[ne++] = r[i];
         };
         for (Crawler& c : app.crawlers)
-            put(CRAWLER, c.netId, (int)c.state, c.t, c.local, c.vel, c.facing, c.scale, c.flash, c.hp, c.seed);
+            put(CRAWLER, c.netId, (int)c.state, c.t, c.local, c.vel, c.facing, c.scale + (c.brood ? BROOD_MARK : 0.0f),
+                c.flash, c.hp, c.seed);     // (an infested world's brood: marked in its size)
         for (Bat& b : app.bats)
             put(BAT, b.netId, (int)b.state, b.t, b.local, b.vel, b.facing, (float)b.roostId, b.flash, b.hp, b.seed);
         for (Serpent& q : app.serpents)
@@ -7811,12 +8638,14 @@ void foeRecord(Foe& f, const float* r) {
     unsigned int seed = (unsigned int)std::max(1.0f, r[11]);
     bool fresh = !f.placed;
     if (f.kind == CRAWLER) {
-        if (fresh) f.c.spawn(at, seed, r[8]);
+        bool brood = r[8] > BROOD_MARK * 0.5f;
+        float size = brood ? r[8] - BROOD_MARK : r[8];
+        if (fresh) f.c.spawn(at, seed, size);
         if (f.hold <= 0.0f || fresh) {
             f.c.state = (Crawler::State)std::clamp(state, 0, (int)Crawler::State::Gone);
             f.c.t = t; f.c.flash = r[9]; f.c.hp = (int)r[10];
         }
-        f.c.facing = facing; f.c.scale = r[8]; f.c.seed = seed;
+        f.c.facing = facing; f.c.scale = size; f.c.seed = seed; f.c.brood = brood;
     } else if (f.kind == BAT) {
         if (fresh) f.b.spawn(at, seed, (int)r[8]);
         int before = (int)f.b.state;
@@ -8548,7 +9377,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void netRoom(int kind, int planet, double a, dou
     }
 }
 static void publishRooms();
-extern "C" EMSCRIPTEN_KEEPALIVE void netLogDone() { publishRooms(); }
+extern "C" EMSCRIPTEN_KEEPALIVE void netLogDone() { publishRooms(); tellNests(); }
 // Online, once the log is in (and again when a saved game is taken up): tell
 // it of any room of mine it lacks (built while playing alone).
 static void publishRooms() {
@@ -8888,7 +9717,7 @@ static void tearRoom(Planet& p, int idx, Vec2 at) {
     roomDebris(p, room, at, 7);
     if (!app.tornTold) {
         app.tornTold = true;
-        notice("They are tearing at your module: cut them down. Under the ground they could not reach it");
+        notice("They are tearing at your module: cut them down. Under the ground or under cement they could not reach it");
     }
     if (room.hp > 0.0f) return;
     Planet::Room gone = room;
@@ -8899,7 +9728,7 @@ static void tearRoom(Planet& p, int idx, Vec2 at) {
     sendRoomGone(planet, gone);
     removeRoom(planet, gone.id);
     showEvent("Your module is torn down", "What you stored is safe: it opens again from another module of yours on this world. "
-                                          "A module under the ground is out of their reach.");
+                                          "A module under the ground, or covered in cement, is out of their reach.");
     saveGame();
 }
 
@@ -9110,7 +9939,9 @@ static int readHome(const std::function<double(int)>& at, int i) {
 // ============================================================================
 //   BUILD  taken in hand like a tool, and the fire button puts one up where
 //          the pointer shows it (a room). Taking a tool puts it away.
-enum BarSlot { BAR_BEAM = 0, BAR_BLADE, BAR_FLARE, BAR_SCAN, BAR_ROOM, BAR_SLOTS };
+//   (Dirt, the last slot, is a BUILD slot too: in hand, the fire button
+//   builds with the dirt the beam has dug. See updateBuild.)
+enum BarSlot { BAR_BEAM = 0, BAR_BLADE, BAR_FLARE, BAR_SCAN, BAR_ROOM, BAR_DIRT, BAR_SLOTS };
 static constexpr int BAR_HELD = 2;          // the first two are held
 
 static bool barHas(int slot) {
@@ -9118,18 +9949,26 @@ static bool barHas(int slot) {
     if (slot == BAR_SCAN) return app.upgrades[Trade::Scanner] > 0;
     if (slot == BAR_ROOM) return app.pack[Items::ROOM] > 0 || ((app.everHeld >> Items::ROOM) & 1u);
     if (slot == BAR_BLADE) return hasBlade();       // (a trader gives it, mending your hull)
+    if (slot == BAR_DIRT) return app.dirt > 0 || app.dirtEver;   // (once the beam has dug some)
     return true;
 }
 // A slot's key, or a press on it: take the tool in hand, or use the thing.
 static void barUse(int slot, bool pressed = false) {
     if (!app.spacewalking || slot < 0 || slot >= BAR_SLOTS || (slot == BAR_BLADE && !hasBlade())) return;
-    if (slot < BAR_HELD) { app.toolMode = slot; app.placing = false; }
+    if (slot < BAR_HELD) { app.toolMode = slot; app.placing = false; app.building = false; }
+    else if (slot == BAR_DIRT) {
+        // In hand (the blade put away), or away again: the beam back.
+        app.building = !app.building;
+        app.placing = false;
+        app.toolMode = 0;
+        app.buildTimer = 0.0f;
+    }
     else if (slot == BAR_FLARE) throwFlare(pressed);
     else if (slot == BAR_SCAN) scanPulse();
     else if (slot == BAR_ROOM) {
         // In hand, or away again.
         if (app.placing) app.placing = false;
-        else if (app.pack[Items::ROOM] > 0) { app.placing = true; app.prevPlaceDown = true; }
+        else if (app.pack[Items::ROOM] > 0) { app.placing = true; app.prevPlaceDown = true; app.building = false; }
         else notice("No module to put up: a trader makes them");
     }
 }
@@ -9140,7 +9979,7 @@ static void barUse(int slot, bool pressed = false) {
 // scanner's recharge; busy is overheated / recharging.
 static std::string barState() {
     std::string t = std::to_string((int)app.spacewalking) + "|" +
-                    std::to_string(app.placing ? (int)BAR_ROOM : app.toolMode) + "|";
+                    std::to_string(app.placing ? (int)BAR_ROOM : app.building ? (int)BAR_DIRT : app.toolMode) + "|";
     for (int k = 0; k < BAR_SLOTS; k++) {
         int count = -1, level = 0, meter = 0, busy = 0, level2 = 0;
         if (k == BAR_BEAM) {
@@ -9150,6 +9989,7 @@ static std::string barState() {
             busy = app.cutOverheat;
         } else if (k == BAR_FLARE) count = app.pack[Items::FLARE];
         else if (k == BAR_ROOM) count = app.pack[Items::ROOM];
+        else if (k == BAR_DIRT) count = app.dirt;
         else if (k == BAR_SCAN) {
             meter = (int)lroundf(std::clamp(app.scanCooldown / SCAN_RECHARGE, 0.0f, 1.0f) * 50.0f);
             busy = app.scanCooldown > 0.0f;
@@ -9521,6 +10361,14 @@ static void drawDark() {
             }
         }
     }
+    // The nests of an infested world: the light in their sacs, a little
+    // way round each.
+    for (const Planet::Nest& nest : p.nests) {
+        if (nest.hp <= 0 || !infestOn()) continue;
+        Vec2 h = Infestation::heart(p, nest);
+        if ((h - focus).length() > viewReach + 200.0f) continue;
+        add(h, 150.0f + 12.0f * sinf(time * 1.6f + nest.angle), 0.6f, NEST_GLOW[0], NEST_GLOW[1], NEST_GLOW[2]);
+    }
     // The lamps of the rooms near enough to matter (the nearest first: there
     // are only so many lights).
     {
@@ -9616,10 +10464,32 @@ static void drawNightEyes(float time) {
         if (!any) { app.renderer.begin(app.view.matrix(app.width, app.height), app.width, app.height); any = true; }
         c.draw(app.renderer, p, body, shade, time, true);
     };
+    // (...and what is lit of a nest's fliers.)
+    auto lit = [&](const Bat& b) {
+        if (!b.brood() || b.state == Bat::State::Gone) return;
+        if (strength * nightAt(p.center + b.local) < 0.35f) return;
+        if (!any) { app.renderer.begin(app.view.matrix(app.width, app.height), app.width, app.height); any = true; }
+        b.draw(app.renderer, p, body, shade, time, 1.0f, true);
+    };
     for (const Crawler& c : app.crawlers) eyes(c);
-    for (const Net::Foe& f : Net::foes)
-        if (f.kind == Net::CRAWLER && f.planet == app.dominantIdx && f.placed) eyes(f.c);
+    for (const Bat& b : app.bats) lit(b);
+    for (const Net::Foe& f : Net::foes) {
+        if (f.planet != app.dominantIdx || !f.placed) continue;
+        if (f.kind == Net::CRAWLER) eyes(f.c);
+        else if (f.kind == Net::BAT) lit(f.b);
+    }
     if (any) app.renderer.end();
+}
+
+// A nest's sacs are light too: drawn again over night's dark, with the
+// eyes.
+static void drawNestGlow(float time) {
+    if (!gWorldMarking || !infestOn()) return;
+    const Planet& p = dominantPlanet();
+    if (p.nests.empty() || nightStrength() * nightAt(playerPos()) < 0.3f) return;
+    app.renderer.begin(app.view.matrix(app.width, app.height), app.width, app.height);
+    Infestation::draw(app.renderer, p, nearFrame(time), true);
+    app.renderer.end();
 }
 
 // ---- What the page calls (window.net) ----------------------------------------
@@ -9732,6 +10602,18 @@ extern "C" EMSCRIPTEN_KEEPALIVE void netOp(int kind, int planet, double a, doubl
         NearField::uproot(p, f, world, radius + 4.0f);
         break;
     }
+    case Net::FILL: {
+        Vec2 local((float)a, (float)b), world = p.center + local;
+        Planet::digQuiet = true;
+        CarveMap::Rect rc = p.fill(world, (float)c);
+        Planet::digQuiet = false;
+        if (active && !rc.empty()) uploadCarveRegion(rc);
+        NearField::Frame f;
+        f.viewAngle = atan2d(local.y, local.x);
+        f.halfSpanDeg = ((float)c + 120.0f) / (p.baseRadius * DEG2RAD);
+        NearField::uproot(p, f, world, (float)c);
+        break;
+    }
     case Net::HARVEST: {
         int i = (int)a;
         if (i < 0 || i >= (int)p.harvest.size()) break;
@@ -9759,6 +10641,25 @@ extern "C" EMSCRIPTEN_KEEPALIVE void netOp(int kind, int planet, double a, doubl
             Planet::Ore& o = p.ores[it->second];
             o.mined = true;
             o.hp = 0.0f;
+        }
+        break;
+    }
+    case Net::NEST: {
+        // A cut on a nest of an infested world (`a` which, `b` the cuts it
+        // has left): from someone here now, or from the log.
+        int i = (int)a, hp = std::max(0, (int)b);
+        if (i < 0 || i >= (int)p.nests.size()) break;
+        Planet::Nest& n = p.nests[i];
+        if (hp <= 0) n.logged = true;
+        if (hp >= n.hp) break;
+        if (age > 20.0f || planet != app.dominantIdx) {
+            // Long since, or on a world I am not at: it is as they left it.
+            n.hp = hp;
+            n.roused = true;
+            Infestation::settle(p, infestOn());
+            app.navHudKey = -1;
+        } else {
+            while (n.hp > hp) cutNest(i, Vec2(0, 0), false);
         }
         break;
     }
@@ -9920,6 +10821,10 @@ static LaserPick laserPick(const Planet& p, const NearField::Frame& f, const Cav
 //           wider the farther out it goes — or, with nothing there, the beam
 //           at its full digging reach (a direction close to level or plumb
 //           is pulled onto it: a tunnel wants a level beam).
+static constexpr int DIRT_MAX = 100;                // loads of dirt carried, at most (updateBuild)
+static constexpr float BUILD_RADIUS = 12.0f;        // a ball of dirt (a bite is 20, but only 3 deep)
+static constexpr float BUILD_INTERVAL = 0.07f;      // seconds between balls while held
+static constexpr float GLOB_SPEED = 380.0f;         // units a second, cement in flight (the reach in a third of a second)
 static constexpr float AIM_DEAD = 0.14f;           // the stick's dead middle (of its travel)
 static constexpr float AIM_FIRE = 0.58f;           // pushed this far, the tool fires
 static constexpr float AIM_SNAP = 9.0f;            // degrees: the digging's pull toward level and plumb
@@ -9948,6 +10853,21 @@ static void updateAimStick(float time, bool live) {
         // A room in hand: the stick says where from you it goes.
         origin = a.pos + up * Astronaut::BODY_UP - drop;
         cursor = mark = origin + dir * 96.0f;
+    } else if (app.building) {
+        // Dirt in hand: it goes against the first ground that way (the open
+        // space just short of it), or as far as it reaches; but never nearer
+        // than a stride, so a heap does not creep back at you as it grows
+        // (ground that near: the ring on it, and buildSpot puts the ball on
+        // its surface, or nowhere when it is deep in).
+        Vec2 from = a.pos + up * (CUT_RADIUS - Astronaut::FOOT_R);      // (as buildSpot has it)
+        origin = from - drop;
+        const float NEAR = 40.0f;
+        float last = NEAR;
+        for (float t = NEAR; t <= CUT_REACH; t += 2.0f) {
+            if (p.rockAt(from + dir * t) > -BUILD_RADIUS * 0.35f) break;
+            last = t;
+        }
+        cursor = mark = origin + dir * last;
     } else if (app.toolMode == TOOL_SWORD) {
         origin = a.pos + up * Astronaut::BODY_UP - drop;
         cursor = mark = origin + dir * SWORD_REACH;
@@ -10029,6 +10949,217 @@ static void updateAimStick(float time, bool live) {
 // away (burnOre) — so nothing it cannot take can wall you in. Not at once:
 // it rests on the clump for BURN_WAIT first, saying what it is about to do
 // (with one tool, holding the beam on gold is what anyone does first).
+// ============================================================================
+// Building with dirt (the user, 2026-12-08: "figure out a way to build stuff.
+// Could we make structures with dirt just like how we're cutting through the
+// terrain?"). Every bite the beam digs gives a load of dirt (app.dirt, up to
+// DIRT_MAX); with Dirt in hand (the item bar's last slot) the fire button
+// puts it back, a ball a load, where the pointer is (CarveMap: Fill):
+//   - into open space within the beam's reach (further, and it goes as far
+//     as the beam reaches that way);
+//   - against ground or dirt already there, so things are built up from the
+//     ground and out from a wall, not hung in the air;
+//   - pointed just INTO ground or dirt, onto its surface there (pushed out
+//     the nearest way), so a held button keeps a wall or a heap growing
+//     under the pointer as it moves (deeper in, nothing: it stays where you
+//     point, never creeping toward you);
+//   - never into you, onto the ship, or on a trading post's paving.
+// What is built is ground like any other: you stand on it, the beam digs it
+// (and gets the dirt back), water stays out of it, and the others online see
+// it (Net::FILL).
+// ============================================================================
+
+static void gainDirt() {
+    if (app.dirt < DIRT_MAX) app.dirt++;
+    if (!app.dirtEver) {
+        app.dirtEver = true;
+        notice("The beam keeps the dirt it digs: Cement, on the bar (6), sprays it back as cement to build with");
+    }
+}
+
+// Where a ball would go for the pointer at `cursor` (a world point as drawn),
+// as the true point (CarveMap's), and whether it can; `why` says why not.
+struct BuildSpot { Vec2 at; bool ok = false; const char* why = nullptr; };
+static BuildSpot buildSpot(const Planet& p, Vec2 cursor) {
+    const Astronaut& a = app.astronaut;
+    Vec2 up = (a.pos - p.center).normalize();
+    Vec2 origin = a.pos + up * (CUT_RADIUS - Astronaut::FOOT_R);     // (as the beam's)
+    Vec2 want = cursor + up * NearField::WALK_DROP;                    // the point the pointer stands for
+    Vec2 d = want - origin;
+    float len = d.length();
+    if (len > CUT_REACH) want = origin + d * (CUT_REACH / len);
+    BuildSpot s;
+    float here = p.rockAt(want);
+    if (here > -BUILD_RADIUS * 0.5f) {
+        // Into the ground: out onto its surface, the nearest way (down the
+        // distance field). Deeper than a ball, and it is just ground.
+        s.at = want;
+        if (here > BUILD_RADIUS * 0.75f) return s;
+        Vec2 pointer = want;
+        float pointerHere = here;
+        for (int k = 0; k < 24 && here > -BUILD_RADIUS * 0.5f; k++) {
+            const float e = 1.5f;
+            Vec2 g(p.rockAt(want + Vec2(e, 0.0f)) - p.rockAt(want - Vec2(e, 0.0f)),
+                   p.rockAt(want + Vec2(0.0f, e)) - p.rockAt(want - Vec2(0.0f, e)));
+            float gl = g.length();
+            if (gl < 1e-4f) return s;
+            want = want - g * (std::max(1.0f, here + BUILD_RADIUS * 0.5f) / gl);
+            here = p.rockAt(want);
+        }
+        // Not back toward you: where the nearest way out is your side of it,
+        // out over the top instead (a heap held at grows up, not at you).
+        if ((want - origin).length() < (pointer - origin).length() - BUILD_RADIUS * 0.5f) {
+            Vec2 pu = (pointer - p.center).normalize();
+            want = pointer;
+            here = pointerHere;
+            for (int k = 0; k < 30 && here > -BUILD_RADIUS * 0.5f; k++) {
+                want = want + pu * 1.5f;
+                here = p.rockAt(want);
+            }
+        }
+        if (here > -BUILD_RADIUS * 0.5f) return s;
+    }
+    s.at = want;
+    if (here < -(BUILD_RADIUS + 4.0f)) { s.why = "Cement goes against the ground or other cement"; return s; }
+    // Not into whoever is building: their body, feet to head.
+    Vec2 foot = a.pos, head = a.pos + up * 30.0f, fh = head - foot;
+    float t = std::clamp((want - foot).dot(fh) / fh.dot(fh), 0.0f, 1.0f);
+    if ((want - (foot + fh * t)).length() < BUILD_RADIUS + Astronaut::BODY_R + 1.0f) { s.why = "Not on yourself"; return s; }
+    if (dist(want.x, want.y, app.lander.pos.x, app.lander.pos.y) < 90.0f) { s.why = "Not on the ship"; return s; }
+    if (Outposts::blocksDig(p, want, BUILD_RADIUS)) { s.why = "Not on the paving round a trading post"; return s; }
+    // Not inside a module (over one, against one, in its doorway from outside: yes).
+    for (const Planet::Room& room : p.rooms)
+        if (room.holds(want - p.center)) { s.why = "Not inside a module"; return s; }
+    s.ok = true;
+    return s;
+}
+
+static void updateBuild(float dt) {
+    Astronaut& a = app.astronaut;
+    app.buildShow = false;
+    app.buildNoticeIn -= dt;
+    if (!app.building) { app.buildTimer = 0.0f; return; }
+    if (!app.spacewalking || app.placing) { app.building = false; return; }
+    float mx = Input::getMouseX(), my = Input::getMouseY();
+    if (mx < 0.0f || app.mapMode || app.tradePost >= 0 || gifting() || app.dominantIdx != app.activeFieldIdx) return;
+    Planet& p = dominantPlanet();
+    if (!p.carve.ready()) return;
+    Vec2 up = (a.pos - p.center).normalize();
+    Vec2 drop = up * NearField::WALK_DROP;
+    BuildSpot s = buildSpot(p, screenToWorld(mx, my));
+    app.buildShow = true;
+    app.buildAt = s.at - drop;
+    app.buildOk = s.ok && app.dirt > 0;
+    app.buildWhy = s.why ? s.why : "";
+    // The tool comes up and points at the spot.
+    a.aiming = true;
+    a.aimWorld = app.buildAt;
+    float side = (app.buildAt - a.pos).dot(Vec2(-up.y, up.x));
+    if (fabsf(side) > 3.0f) a.facing = side > 0.0f ? 1 : -1;
+    if (!Input::isMouseDown()) { app.buildTimer = BUILD_INTERVAL; return; }   // (a press puts one down at once)
+    auto say = [&](const char* why) {
+        if (!why || app.buildNoticeIn > 0.0f) return;
+        notice(why);
+        app.buildNoticeIn = 3.0f;
+    };
+    if (app.dirt <= 0) { say("No cement left: dig with the beam (1), a load a bite"); return; }
+    if (!s.ok) { say(s.why); return; }
+    app.buildTimer += dt;
+    if (app.buildTimer < BUILD_INTERVAL) return;
+    app.buildTimer = 0.0f;
+    // Fire a glob of it from the nozzle (the user, 2026-12-08: "Can we make
+    // it spray our like a cement gun?"). It sets where it lands: at the ring,
+    // or on whatever it hits first on the way (updateGlobs).
+    Vec2 nozzle = a.muzzleWorld + drop;                      // (drawn there; true point this much higher)
+    if ((nozzle - a.pos).length() > 60.0f) nozzle = a.pos + up * (CUT_RADIUS - Astronaut::FOOT_R);
+    Vec2 d = s.at - nozzle;
+    float len = d.length();
+    if (len < 1.0f) return;
+    App::Glob g;
+    g.planet = app.dominantIdx;
+    g.local = nozzle - p.center;
+    g.dir = d * (1.0f / len);
+    g.target = s.at - p.center;
+    g.left = len;
+    g.age = 0.0f;
+    app.globs.push_back(g);
+    app.dirt--;
+    // A spit of spray at the nozzle.
+    const float grey[3] = {0.78f, 0.78f, 0.75f};
+    for (int i = 0; i < 2; i++) {
+        float spread = (fxRand() - 0.5f) * 0.5f, sp = 3.0f + fxRand() * 3.0f;
+        Vec2 v = (g.dir + Vec2(-g.dir.y, g.dir.x) * spread) * sp;
+        spawnParticle(a.muzzleWorld, v, 0.12f + fxRand() * 0.12f, 1.0f + fxRand() * 1.0f, grey, 7);
+    }
+}
+
+// Cement in flight: on along its line until it reaches the ring's spot (so
+// it sets just where the ring said), or meets the ground on the way; there a
+// ball of it sets. It flies over cement: stopped by the first it met, a heap
+// grew back toward whoever sprayed it, and a wall would not climb after the
+// pointer. (if it still may:
+// not on you, the ship or the paving, or it is lost and its load comes back).
+static void updateGlobs(float dt) {
+    for (size_t k = 0; k < app.globs.size();) {
+        App::Glob& g = app.globs[k];
+        g.age += dt;
+        if (g.planet != app.dominantIdx || g.planet != app.activeFieldIdx || g.age > 1.0f) {
+            app.globs.erase(app.globs.begin() + k);
+            continue;
+        }
+        Planet& p = app.planets[g.planet];
+        float step = GLOB_SPEED * dt;
+        bool land = false;
+        Vec2 at = g.local;
+        // (In steps short enough not to pass through a thin wall.)
+        for (float t = 0.0f; t < step; t += 3.0f) {
+            float h = std::min(3.0f, step - t);
+            if (g.left <= h) { at = g.target; land = true; break; }
+            at = at + g.dir * h;
+            g.left -= h;
+            if (g.age > 0.02f) {
+                Vec2 q = p.center + at;
+                float rock = p.rockAt(q);
+                if (rock > -BUILD_RADIUS * 0.5f) {
+                    bool cement = p.builtAt(q) >= rock - 0.01f;     // (what is there is built, not ground)
+                    if (!cement) { land = true; break; }
+                }
+            }
+        }
+        g.local = at;
+        if (!land) { k++; continue; }
+        Vec2 w = p.center + at;
+        Vec2 up = (w - p.center).normalize();
+        Vec2 drawn = w - up * NearField::WALK_DROP;
+        const Astronaut& a = app.astronaut;
+        Vec2 aup = (a.pos - p.center).normalize();
+        Vec2 foot = a.pos, fh = aup * 30.0f;
+        float tt = std::clamp((w - foot).dot(fh) / fh.dot(fh), 0.0f, 1.0f);
+        bool ok = (w - (foot + fh * tt)).length() >= BUILD_RADIUS + Astronaut::BODY_R + 1.0f &&
+                  dist(w.x, w.y, app.lander.pos.x, app.lander.pos.y) >= 90.0f &&
+                  !Outposts::blocksDig(p, w, BUILD_RADIUS) &&
+                  p.rockAt(w) > -(BUILD_RADIUS + 4.0f);
+        if (ok) {
+            CarveMap::Rect rc = p.fill(w, BUILD_RADIUS);
+            if (!rc.empty()) uploadCarveRegion(rc);
+            // What grew where it lands is buried (as a bite uproots it).
+            NearField::Frame f = nearFrame(0.0f);
+            NearField::uproot(p, f, w, BUILD_RADIUS);
+        } else if (app.dirt < DIRT_MAX) {
+            app.dirt++;
+        }
+        // A splat of grey where it lands.
+        const float grey[3] = {0.72f, 0.72f, 0.69f};
+        for (int i = 0; i < 4; i++) {
+            Vec2 back = g.dir * -1.0f;
+            float spread = (fxRand() - 0.5f) * 2.2f, sp = 0.8f + fxRand() * 1.8f;
+            Vec2 v = (back + Vec2(-back.y, back.x) * spread).normalize() * sp;
+            spawnParticle(drawn + v * 3.0f, v, 0.25f + fxRand() * 0.3f, 1.4f + fxRand() * 1.6f, grey, 7);
+        }
+        app.globs.erase(app.globs.begin() + k);
+    }
+}
+
 static void updateLaser(float dt, float time) {
     Astronaut& a = app.astronaut;
     Planet& p = dominantPlanet();
@@ -10053,7 +11184,7 @@ static void updateLaser(float dt, float time) {
     // A room in hand: the pointer is showing where it goes (updatePlacing).
     // The sword is out (or still mid-swing): no laser, no target brackets.
     auto letGo = [&]() { app.cutTimer = 0.0f; app.beamPress = 0; app.beamOre = app.restOre = -1; app.restFor = 0.0f; };
-    if (app.placing || app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { letGo(); return; }
+    if (app.placing || app.building || app.toolMode == TOOL_SWORD || a.swing >= 0.0f) { letGo(); return; }
     float mx = Input::getMouseX(), my = Input::getMouseY();
     // (Not while the trade panel is up: the mouse is busy with that.)
     if (!app.spacewalking || mx < 0.0f || app.mapMode || app.tradePost >= 0 || gifting()) { letGo(); return; }
@@ -10358,7 +11489,13 @@ static void updateLaser(float dt, float time) {
             // would be left hanging over the hole. Nor under a trading post,
             // for the same reason (and it would be rude).
             bool paved = Outposts::blocksDig(p, hit, CUT_RADIUS);
-            bool nearShip = dist(hit.x, hit.y, app.lander.pos.x, app.lander.pos.y) < 90.0f || paved;
+            // Nor under a nest of an infested world: its roots hold the ground.
+            bool rooted = infestOn() && Infestation::blocksDig(p, hit, CUT_RADIUS);
+            bool nearShip = dist(hit.x, hit.y, app.lander.pos.x, app.lander.pos.y) < 90.0f || paved || rooted;
+            if (rooted && app.cutTimer > 0.4f && app.pavedNoticeIn <= 0.0f) {
+                notice("The nest's roots hold the ground under it: cut the nest out with the blade");
+                app.pavedNoticeIn = 4.0f;
+            }
             // (Say why, now and then, while the beam is held on it — held,
             // not clicked: the beam is what is in your hand at a stall.)
             if (paved && app.cutTimer > 0.4f && app.pavedNoticeIn <= 0.0f) {
@@ -10410,6 +11547,7 @@ static void updateLaser(float dt, float time) {
                 if (!rc.empty()) {
                     uploadCarveRegion(rc);
                     heatUp(1.0f);
+                    gainDirt();
                     // Cut through into water from a dry tunnel, and it comes
                     // in: far more space floods than the one bite opened. A
                     // rush of bubbles from the breach back along the tunnel.
@@ -10657,6 +11795,33 @@ static void updateWaterFx(float dt, float time) {
 
 // Beam, impact glow, particles and the "you can shoot this" brackets. World
 // space, inside an active batch, drawn over the near field's front items.
+// Sealed in, the space shows as a room: a back wall of cement in shadow
+// where it stands above the ground (side on, a shut hut is an arch you see
+// the trees through, and nothing says it is shut). Fades in as the last gap
+// goes, out as one opens.
+static void drawSealWall(const Mat3& viewMat, float time) {
+    if (app.sealShown <= 0.01f || app.sealWall.empty() || !app.spacewalking) return;
+    const Planet& p = dominantPlanet();
+    NearField::Frame nf = nearFrame(time);
+    Renderer2D& r = app.renderer;
+    Vec2 drop = (app.astronaut.pos - p.center).normalize() * NearField::WALK_DROP;
+    // (A hair over each other, or the rows show light between them.)
+    const float h = SEAL_STEP * 0.5f, lap = 0.2f;
+    r.begin(viewMat, app.width, app.height);
+    r.fill(0.34f * nf.light[0], 0.34f * nf.light[1], 0.33f * nf.light[2], app.sealShown);
+    for (const App::SealRun& run : app.sealWall) {
+        Vec2 a = p.center + run.local - drop;
+        float x0 = a.x - h - lap, x1 = a.x + (float)(run.n - 1) * SEAL_STEP + h + lap;
+        r.quad(x0, a.y - h - lap, x1, a.y - h - lap, x1, a.y + h + lap, x0, a.y + h + lap);
+    }
+    for (const App::SealQuad& q : app.sealEdge) {
+        Vec2 v[4];
+        for (int k = 0; k < 4; k++) v[k] = p.center + q.v[k] - drop;
+        r.quad(v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y, v[3].x, v[3].y);
+    }
+    r.end();
+}
+
 static void drawLaserFx(float time) {
     Renderer2D& r = app.renderer;
     const Planet& p = dominantPlanet();
@@ -10696,7 +11861,7 @@ static void drawLaserFx(float time) {
     // The aim stick's mark, until the beam itself says where: a ring on what
     // the tool would reach (the brackets do it for something to mine), and a
     // faint line out to it from the tool.
-    if (app.spacewalking && app.aimStick && !app.laserOn) {
+    if (app.spacewalking && app.aimStick && !app.laserOn && !app.building) {
         Vec2 c = app.aimMark;
         bool sword = app.toolMode == TOOL_SWORD;
         float alpha = app.aimFiring ? 0.9f : 0.6f;
@@ -10720,6 +11885,76 @@ static void drawLaserFx(float time) {
                 prev = q;
             }
         }
+    }
+
+    // Dirt in hand: a ring where the ball would go, cement-grey with a
+    // light edge where it can, red where it can't; and a dashed line out to it.
+    // Cement in flight: a wet grey glob, drawn stretched along its way.
+    for (const App::Glob& g : app.globs) {
+        if (g.planet != app.dominantIdx) continue;
+        const Planet& gp = app.planets[g.planet];
+        Vec2 w = gp.center + g.local;
+        Vec2 c = w - (w - gp.center).normalize() * NearField::WALK_DROP;
+        Vec2 tail = c - g.dir * std::min(22.0f, 4.0f + g.age * GLOB_SPEED);
+        r.fill(0.66f, 0.66f, 0.63f, 0.5f);
+        r.line(tail.x, tail.y, c.x, c.y, 5.0f);
+        r.fill(0.42f, 0.42f, 0.40f, 1.0f);
+        r.circle(c.x, c.y, 4.8f, 14);
+        r.fill(0.82f, 0.82f, 0.79f, 1.0f);
+        r.circle(c.x, c.y, 4.0f, 14);
+        Vec2 hl = c + Vec2(-g.dir.y, g.dir.x) * 1.4f + g.dir * 1.0f;
+        r.fill(0.97f, 0.97f, 0.94f, 0.9f);
+        r.circle(hl.x, hl.y, 1.4f, 8);
+    }
+    if (app.spacewalking && app.buildShow) {
+        Vec2 c = app.buildAt;
+        float rad = BUILD_RADIUS;
+        bool held = Input::isMouseDown();
+        float ok = app.buildOk ? 1.0f : 0.0f;
+        Vec2 from = app.astronaut.muzzleWorld, d = c - from;
+        float len = d.length();
+        r.fill(1.0f, 1.0f, 1.0f, 0.22f);
+        for (float t = 10.0f * px; t + 4.0f * px < len - rad; t += 9.0f * px) {
+            Vec2 q0 = from + d * (t / len), q1 = from + d * ((t + 4.0f * px) / len);
+            r.line(q0.x, q0.y, q1.x, q1.y, 1.5f * px);
+        }
+        static const float e[3] = {0.70f, 0.70f, 0.67f};   // (the cement's grey: the body shader's Built run)
+        if (app.buildOk) {
+            r.fill(e[0], e[1], e[2], held ? 0.55f : 0.35f);
+            r.circle(c.x, c.y, rad, 24);
+        }
+        r.fill(ok > 0.0f ? 1.0f : 1.0f, ok > 0.0f ? 0.95f : 0.42f, ok > 0.0f ? 0.86f : 0.36f, held ? 0.95f : 0.7f);
+        Vec2 prev = c + Vec2(rad, 0.0f);
+        for (int i = 1; i <= 24; i++) {
+            Vec2 q = c + Vec2(cosd(i * 15.0f), sind(i * 15.0f)) * rad;
+            r.line(prev.x, prev.y, q.x, q.y, 1.5f * px);
+            prev = q;
+        }
+    }
+    // Cement in hand in a space that is shut but for one small gap: the gap,
+    // marked (updateSeal), as air puffing out of it. Rings that grow and fade.
+    if (app.spacewalking && app.building && app.leak && !app.sealed) {
+        Vec2 w = p.center + app.leakAt;
+        Vec2 c = w - (w - p.center).normalize() * NearField::WALK_DROP;
+        // (Dark under light: it has to show on sky and on cement alike.)
+        for (int pass = 0; pass < 2; pass++) {
+            for (int k = 0; k < 2; k++) {
+                float t = fmodf(time * 0.28f + k * 0.5f, 1.0f);
+                float rad = 4.0f + 13.0f * t, a = 1.0f - t;
+                if (pass == 0) r.fill(0.04f, 0.12f, 0.24f, 0.55f * a);
+                else r.fill(0.42f, 0.93f, 1.0f, a);
+                Vec2 prev = c + Vec2(rad, 0.0f);
+                for (int i = 1; i <= 24; i++) {
+                    Vec2 q = c + Vec2(cosd(i * 15.0f), sind(i * 15.0f)) * rad;
+                    r.line(prev.x, prev.y, q.x, q.y, (pass == 0 ? 4.5f : 2.2f) * px);
+                    prev = q;
+                }
+            }
+        }
+        r.fill(0.04f, 0.12f, 0.24f, 0.8f);
+        r.circle(c.x, c.y, 2.6f + 1.2f * px, 12);
+        r.fill(0.42f, 0.93f, 1.0f, 1.0f);
+        r.circle(c.x, c.y, 2.6f, 12);
     }
 
     r.setBlend(Renderer2D::Blend::Additive);
@@ -10898,6 +12133,7 @@ static bool drawBodyPass(BodyPass pass) {
         const Planet& ap = app.planets[app.activeFieldIdx];
         if (!ap.carve.ready()) return false;
         if (pass == BodyPass::Veil && !ap.hasDigs()) return false;
+        if (pass == BodyPass::Built && !ap.carve.anyFill()) return false;
     }
     const int N = SHADER_MAX_PLANETS;
     float pos[N * 2] = {0}, maxR[N], baseR[N] = {0}, noiseBand[N] = {0};
@@ -10953,6 +12189,11 @@ static bool drawBodyPass(BodyPass pass) {
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, app.carveTex);
     glUniform1i(glGetUniformLocation(pr, "u_carveTex"), 2);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, app.fillTex);
+    glUniform1i(glGetUniformLocation(pr, "u_fillTex"), 3);
+    glUniform1i(glGetUniformLocation(pr, "u_anyFill"),
+                app.activeFieldIdx >= 0 && app.planets[app.activeFieldIdx].carve.anyFill() ? 1 : 0);
     glActiveTexture(GL_TEXTURE0);   // leave unit 0 active for the other passes
     {
         // The carve window is stored planet-local; hand the shader its world
@@ -10966,7 +12207,7 @@ static bool drawBodyPass(BodyPass pass) {
         glUniform1f(glGetUniformLocation(pr, "u_mouthRise"), NearField::MOUTH_RISE);
         glUniform1f(glGetUniformLocation(pr, "u_mouthRound"), NearField::MOUTH_ROUND);
         glUniform1i(glGetUniformLocation(pr, "u_veilPass"),
-                    pass == BodyPass::Veil ? 1 : (pass == BodyPass::CaveMask ? 2 : 0));
+                    pass == BodyPass::Veil ? 1 : pass == BodyPass::CaveMask ? 2 : pass == BodyPass::Built ? 3 : 0);
         // The front strip starts just under a hole's mouth and runs to where
         // the nearest plants stand.
         glUniform1f(glGetUniformLocation(pr, "u_veilTop"), NearField::WALK_DROP + NearField::MOUTH);
@@ -11322,6 +12563,7 @@ static void init() {
     app.sys = Trade::systemOf(app.planets, app.homeIdx);
     // Every bite dug goes to the other players (when there are any).
     Planet::digHook = Net::digHook;
+    Planet::fillHook = Net::fillHook;
     // Ready a fresh start behind the title screen, and see whether there is a
     // game to carry on (the page's title buttons call gameStart).
     newGame();
@@ -12585,7 +13827,13 @@ static void drawEntityShadows() {
                       dist(ap.x, ap.y, dom.center.x, dom.center.y);
         // Nor when they are in over the knees: no shadow on the water from
         // someone standing in it.
-        if (below < 12.0f && app.astronaut.wet < 0.4f)
+        // Nor over dirt somebody built: it would fall on the ground under it.
+        bool onBuilt = false;
+        if (dom.carve.anyFill()) {
+            Vec2 down = (dom.center - ap).normalize();
+            for (float t = 0.0f; t <= -below + 4.0f && !onBuilt; t += 5.0f) onBuilt = dom.builtAt(ap + down * t) > 0.0f;
+        }
+        if (below < 12.0f && app.astronaut.wet < 0.4f && !onBuilt)
             drawBlobShadow(dom, ap, Astronaut::RADIUS * 1.7f, 320.0f, toSunDom);
     }
 }
@@ -13231,7 +14479,11 @@ static void drawCaveFront(Renderer2D& r, const Planet& p, float W, float H, floa
 // Screen-anchored like the near band (drawForeground) and built the same
 // way: each layer a silhouette sampled on a circle round the world (so it
 // wraps), scrolled by your travel along the surface times the layer's depth
-// factor (farther = slower), sinking a little as you climb (farther = less).
+// factor (farther = slower), and sinking by the same share of what the ground
+// sinks as you climb. (Until 2026-12-08 they sank by 0.15 + 4x that share, so
+// the near trees dropped almost as far as the ground on a jump while they
+// slid a fifth as far sideways: the user, "The paralax trees seem to be moving
+// too much when I jump up. I feel like that math might be off a bit".)
 // Each is one flat colour, its tint hazed toward the sky by distance and in
 // the hour's light (rules 4 and 4a of docs/art-style.md). Drawn opaque, after
 // the things that live behind the mountains, so it hides them as a range
@@ -13258,7 +14510,14 @@ static void drawBackdrop() {
     const PlanetLook& L = p.look;
     // Sizes below are for the walking zoom; zoomed out they shrink with the
     // world, so the ranges don't loom over a valley that has got smaller.
-    float zk = app.view.scale / (gDebug.cameraGroundZoom > 1e-4f ? gDebug.cameraGroundZoom : 1e-4f);
+    // (Only their heights: where things are round the world is worked out at
+    // the walking zoom, so zooming spreads them out or draws them in about
+    // the middle and nothing else. With the spacing taken at the capped size,
+    // past 1.5x the count of trees round the world changed with every step of
+    // the wheel and they all moved: the user, "When I zoom in and out the
+    // trees are flying to the left and right".)
+    const float groundZoom = gDebug.cameraGroundZoom > 1e-4f ? gDebug.cameraGroundZoom : 1e-4f;
+    float zk = app.view.scale / groundZoom;
     if (zk > 1.5f) zk = 1.5f;
     bool forest = L.underDirt > 0.0f && L.floraDensity > 0.0f;          // pine rows only on a grassed world
 
@@ -13286,10 +14545,10 @@ static void drawBackdrop() {
         for (int k = 0; k < 3; k++) tint[k] = L.ridgeFar[k] + (L.ridgeNear[k] - L.ridgeFar[k]) * g.tint;
         Renderer2D::Color c = shade(tint, g.haze);
         r.fill(c.r, c.g, c.b, c.a);
-        float sink = sinkBase * (0.15f + g.depth * 4.0f);
+        float sink = sinkBase * g.depth;                         // (as it scrolls: see below)
         // Noise on a circle of the layer's own size, so it wraps round the world.
         float Rl = R * g.depth * app.view.scale;                 // the layer's circumference / 2pi, px
-        float F = Rl / (g.featurePx * zk);
+        float F = R * g.depth * groundZoom / g.featurePx;        // (bumps round the world: the same at any zoom)
         float ox = (float)(p.seed % 61u) + g.salt * 3.7f;
         auto heightAt = [&](float xpx) {
             float a = theta + xpx / Rl;
@@ -13324,23 +14583,25 @@ static void drawBackdrop() {
             }
             Renderer2D::Color c = shade(col, w.haze);
             r.fill(c.r, c.g, c.b, c.a);
-            float sink = sinkBase * (0.15f + w.depth * 4.0f);
+            float sink = sinkBase * w.depth;
             float foot = ground + w.base * zk - sink;
             // A strip under the trees, so the row is solid down to the ground.
             r.quad(-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f + 2.0f * (foot + 0.008f), -1.0f, -1.0f + 2.0f * (foot + 0.008f));
             // Trees at fixed spots round the world, scrolled with the row.
-            float Rl = R * w.depth * app.view.scale;
-            float spacing = w.spacingPx * (W / 1400.0f > 0.6f ? W / 1400.0f : 0.6f) * zk;
-            int perRev = (int)(6.2831853f * Rl / spacing);
+            // (Each tree has its angle round the world; the count is
+            // fixed by the walking zoom and the window's width.)
+            float Rl = R * w.depth * app.view.scale;             // px a radian of the row, now
+            float spacing = w.spacingPx * (W / 1400.0f > 0.6f ? W / 1400.0f : 0.6f);
+            int perRev = (int)(6.2831853f * R * w.depth * groundZoom / spacing);
             if (perRev < 16) perRev = 16;
-            float step = 6.2831853f * Rl / perRev;               // px between trees
-            float S = theta * Rl;                                // the row's travel, px
-            int k0 = (int)floorf((S - W * 0.5f - 60.0f) / step), k1 = (int)ceilf((S + W * 0.5f + 60.0f) / step);
+            float dA = 6.2831853f / perRev;                      // radians between trees
+            float reach = (W * 0.5f + 60.0f) / Rl / dA;          // trees from the middle to an edge
+            int k0 = (int)floorf(theta / dA - reach), k1 = (int)ceilf(theta / dA + reach);
             for (int k = k0; k <= k1; k++) {
                 unsigned int idx = (unsigned int)(((k % perRev) + perRev) % perRev);
                 unsigned int h = idx * 2654435761u + w.salt * 97u + p.seed * 13u;
                 if (hash01(h) < 0.12f) continue;                 // the odd gap
-                float xpx = (float)k * step + (hash01(h + 1u) - 0.5f) * step * 0.8f - S;
+                float xpx = ((float)k * dA + (hash01(h + 1u) - 0.5f) * dA * 0.8f - theta) * Rl;
                 float tall = H * w.tall * zk * (0.55f + 0.6f * hash01(h + 2u));
                 float half = tall * (0.20f + 0.06f * hash01(h + 3u));
                 float bx = xpx * 2.0f / W, by = -1.0f + 2.0f * foot;
@@ -14276,6 +15537,7 @@ static void syncDebugFromJS() {
     gDebug.idleAfter        = EM_ASM_DOUBLE({ return window.DBG.idleAfter !== undefined ? window.DBG.idleAfter : $0; }, gDebug.idleAfter);
     gDebug.idleZoom         = EM_ASM_DOUBLE({ return window.DBG.idleZoom !== undefined ? window.DBG.idleZoom : $0; }, gDebug.idleZoom);
     gDebug.fish             = EM_ASM_DOUBLE({ return window.DBG.fish !== undefined ? window.DBG.fish : $0; }, gDebug.fish);
+    gDebug.infest           = EM_ASM_DOUBLE({ return window.DBG.infest !== undefined ? window.DBG.infest : $0; }, gDebug.infest);
     gDebug.weather          = EM_ASM_DOUBLE({ return window.DBG.weather !== undefined ? window.DBG.weather : $0; }, gDebug.weather);
     gDebug.weatherNow       = EM_ASM_DOUBLE({ return window.DBG.weatherNow !== undefined ? window.DBG.weatherNow : $0; }, gDebug.weatherNow);
     gDebug.weatherKind      = EM_ASM_DOUBLE({ return window.DBG.weatherKind !== undefined ? window.DBG.weatherKind : $0; }, gDebug.weatherKind);
@@ -14706,6 +15968,59 @@ extern "C" EMSCRIPTEN_KEEPALIVE int debugSetUpgrade(int id, int level) {
 }
 // How many levels an upgrade has. Module._debugUpgradeLevels(id)
 extern "C" EMSCRIPTEN_KEEPALIVE int debugUpgradeLevels(int id) { return Trade::maxLevel(id); }
+// The infested worlds, for GAME_DUMP: the world you are at (its nests as
+// they stand, with where each is on the screen) and which worlds of the
+// system the infestation took.
+static std::string infestDump() {
+    const Planet& p = dominantPlanet();
+    Mat3 vm = app.view.matrix(app.width, app.height);
+    Vec2 pp = playerPos();
+    float pa = atan2d(pp.y - p.center.y, pp.x - p.center.x);
+    char buf[256];
+    snprintf(buf, sizeof(buf), ",\"infest\":{\"here\":%d,\"left\":%d,\"total\":%d,\"sick\":%.3f,\"thanked\":%d,\"cheer\":%.1f,\"worlds\":[",
+             p.infested ? 1 : 0, Infestation::alive(p), (int)p.nests.size(), p.sick, p.thanked ? 1 : 0, p.cheer);
+    std::string s = buf;
+    bool first = true;
+    for (int i = 0; i < (int)app.planets.size(); i++) {
+        if (!app.planets[i].infested) continue;
+        s += (first ? "" : ",") + std::to_string(i);
+        first = false;
+    }
+    s += "],\"nests\":[";
+    for (int i = 0; i < (int)p.nests.size(); i++) {
+        const Planet::Nest& n = p.nests[i];
+        Vec2 clip = vm.transform(Infestation::heart(p, n));
+        snprintf(buf, sizeof(buf), "%s{\"i\":%d,\"angle\":%.3f,\"along\":%.0f,\"x\":%.0f,\"y\":%.0f,\"hp\":%d,\"tell\":%.2f,\"dead\":%.1f}",
+                 i ? "," : "", i, n.angle, (std::fmod(n.angle - pa + 540.0f, 360.0f) - 180.0f) * p.baseRadius * DEG2RAD,
+                 (clip.x * 0.5f + 0.5f) * app.width, (1.0f - (clip.y * 0.5f + 0.5f)) * app.height, n.hp, n.tell, n.dead);
+        s += buf;
+    }
+    return s + "]}";
+}
+// Dev hook: the index of the nth world of this system the infestation took
+// (freed or not), or -1. Module._debugInfested(nth)
+extern "C" EMSCRIPTEN_KEEPALIVE int debugInfested(int nth) {
+    for (int i = 0; i < (int)app.planets.size(); i++)
+        if (app.planets[i].infested && nth-- == 0) return i;
+    return -1;
+}
+// Dev hook: stand the astronaut `off` units along the ground from nest i of
+// the world you are at (+ = screen right). Returns how many nests it has
+// (i < 0 just asks). Module._debugNest(i, off)
+extern "C" EMSCRIPTEN_KEEPALIVE int debugNest(int i, float off) {
+    Planet& p = dominantPlanet();
+    if (i >= 0 && i < (int)p.nests.size())
+        debugTeleportAngle(p.nests[i].angle + off / (std::max(1.0f, p.baseRadius) * DEG2RAD));
+    return (int)p.nests.size();
+}
+// Dev hook: n cuts of the blade on nest i of the world you are at, as yours.
+// Returns the cuts it has left. Module._debugCutNest(i, n)
+extern "C" EMSCRIPTEN_KEEPALIVE int debugCutNest(int i, int n) {
+    Planet& p = dominantPlanet();
+    if (i < 0 || i >= (int)p.nests.size()) return -1;
+    for (int k = 0; k < n; k++) cutNest(i, Vec2(0, 0));
+    return p.nests[i].hp;
+}
 // Dev hook: bring a night crawler up `along` units along the ground from the
 // astronaut (+ = screen right), whatever the hour. Returns how many there are.
 // Module._debugSpawnCrawler(along)
@@ -14824,6 +16139,41 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDropSurvey() {
     EM_ASM({ window.DROP_SURVEY = JSON.parse(UTF8ToString($0)); }, out.c_str());
 }
 
+// A test's look up the column over the astronaut: what rockAt makes of it,
+// and its parts (terrain, dug, built), every 8 units.
+extern "C" EMSCRIPTEN_KEEPALIVE void debugProbeUp() {
+    const Planet& p = dominantPlanet();
+    Vec2 a = app.astronaut.pos, up = (a - p.center).normalize();
+    for (float t = 0.0f; t <= 160.0f; t += 8.0f) {
+        Vec2 q = a + up * t, l = q - p.center;
+        printf("probe %5.0f rock %8.1f terr %8.1f carve %8.1f fill %8.1f\n", t, p.rockAt(q), p.terrainAt(q),
+               p.carve.sample(l), p.carve.fillSample(l));
+    }
+}
+
+// A test's look at the pocket test (pocketAt) where the astronaut stands: the
+// answer, how much it walked and how long a hundred runs take.
+extern "C" EMSCRIPTEN_KEEPALIVE void debugSeal() {
+    const Planet& p = dominantPlanet();
+    Vec2 up = (app.astronaut.pos - p.center).normalize(), from = app.astronaut.pos + up * Astronaut::BODY_UP;
+    double t0 = emscripten_get_now();
+    Pocket k;
+    for (int i = 0; i < 100; i++) k = pocketAt(p, from);
+    double ms = (emscripten_get_now() - t0) / 100.0;
+    printf("seal sealed %d leak %d gap %.1f at %.1f %.1f cells %d ms %.3f\n", (int)k.sealed, (int)k.leak, k.gap,
+           p.center.x + k.leakAt.x, p.center.y + k.leakAt.y, k.cells, ms);
+}
+
+// A test's hazard: the kind of world this one counts as from here on (its
+// looks stay; hazardRate reads it). Module._debugArchetype(5): toxic air.
+extern "C" EMSCRIPTEN_KEEPALIVE void debugArchetype(int a) { dominantPlanet().archetype = a; }
+
+// A test's dirt (updateBuild): this many loads, the Dirt slot on the bar.
+extern "C" EMSCRIPTEN_KEEPALIVE void debugDirt(int n) {
+    app.dirt = std::clamp(n, 0, DIRT_MAX);
+    app.dirtEver = true;
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
     std::string bodies = "[";
     for (int i = 0; i < (int)app.planets.size(); i++) {
@@ -14848,7 +16198,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              "\"scale\":%.5f,\"walking\":%d,\"ax\":%.1f,\"ay\":%.1f,\"encounter\":%d,\"encDist\":%.0f,"
              "\"cow0x\":%.1f,\"cow0y\":%.1f,\"fx\":%.1f,\"fy\":%.1f,\"avx\":%.3f,\"avy\":%.3f,"
              "\"grounded\":%d,\"mx\":%.1f,\"my\":%.1f,\"cwx\":%.1f,\"cwy\":%.1f,\"lex\":%.1f,\"ley\":%.1f,"
-             "\"hover\":%d,\"laser\":%d,\"rotv\":%.2f,\"floorGap\":%.1f,\"belowLine\":%.1f,\"bodies\":",
+             "\"hover\":%d,\"laser\":%d,\"rotv\":%.2f,\"floorGap\":%.1f,\"belowLine\":%.1f,"
+             "\"dirt\":%d,\"building\":%d,\"buildOk\":%d,\"bx\":%.1f,\"by\":%.1f,\"why\":\"%s\",\"overGround\":%.1f,"
+             "\"sealed\":%d,\"leak\":%d,\"leakx\":%.1f,\"leaky\":%.1f,\"leakGap\":%.1f,\"suit\":%.4f,\"bodies\":",
              app.lander.pos.x, app.lander.pos.y, app.lander.vel.x, app.lander.vel.y, app.lander.rotation,
              (int)app.state, app.dominantIdx, app.view.scale, (int)app.spacewalking,
              app.astronaut.pos.x, app.astronaut.pos.y, app.encounter.body, app.encounter.distance,
@@ -14858,7 +16210,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
              screenToWorld(Input::getMouseX(), Input::getMouseY()).x,
              screenToWorld(Input::getMouseX(), Input::getMouseY()).y,
              app.laserEnd.x, app.laserEnd.y, app.hoverTarget, (int)app.laserOn, app.view.rotation,
-             dbgFloorGap(), dbgBelowLine());
+             dbgFloorGap(), dbgBelowLine(),
+             app.dirt, (int)app.building, (int)app.buildOk, app.buildAt.x, app.buildAt.y, app.buildWhy,
+             app.spacewalking ? -dominantPlanet().terrainAt(app.astronaut.pos) : 0.0f,
+             (int)app.sealed, (int)app.leak, dominantPlanet().center.x + app.leakAt.x,
+             dominantPlanet().center.y + app.leakAt.y, app.leakGap, app.suit);
     // Harvestables within laser range of the astronaut, with where they are on
     // screen (canvas pixels) — lets a test aim at them.
     std::string items = ",\"flora\":[";
@@ -15143,7 +16499,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void debugDump() {
             items += buf;
         }
     }
-    items += "]";
+    items += "]" + infestDump();
     std::string json = std::string(head) + bodies + items + "}";
     EM_ASM({ window.GAME_DUMP = JSON.parse(UTF8ToString($0)); }, json.c_str());
 }
@@ -15600,7 +16956,7 @@ static void mainLoop() {
         // flare, 4 scans, 5 takes a module (so does a press on a slot). Q
         // swaps the beam and the blade.
         bool toolKey = hands && Input::isKeyDown(Input::KEY_Q);
-        if (toolKey && !app.prevToolKey && hasBlade()) { app.toolMode = (app.toolMode + 1) % BAR_HELD; app.placing = false; }
+        if (toolKey && !app.prevToolKey && hasBlade()) { app.toolMode = (app.toolMode + 1) % BAR_HELD; app.placing = false; app.building = false; }
         app.prevToolKey = toolKey;
         for (int k = 0; k < BAR_SLOTS; k++) {
             bool down = hands && Input::isKeyDown(KEY_1 + k);
@@ -15729,7 +17085,10 @@ static void mainLoop() {
     updateGift(dt);
     updateSword(dt, live);
     updateLaser(dt, (float)(now - app.startTime) * 3.0f);
+    updateBuild(dt);
+    updateGlobs(dt);
     updateEnemies(dt, timeScale, live);
+    updateInfested(dt, live);
     updateChests(dt, live);
     // Where I am, to the others: after the laser, so the beam's end and the
     // arm's aim point are this frame's. Sent before it, they were last
@@ -15747,6 +17106,7 @@ static void mainLoop() {
     }
     updateFlares(dt, timeScale);
     updateRooms(dt);
+    updateSeal(dt);
     updateBooms(dt);
     updateBrokenShip(dt);
     updateRegrow(dt);
@@ -15896,6 +17256,8 @@ static void mainLoop() {
         // drawn later, so they pass in front.
         Outposts::draw(app.renderer, dominantPlanet(), nf, app.view.scale,
                        app.tradePost >= 0 ? app.tradePost : (wouldTrade() ? app.nearPost : -1));
+        // ...and so do the nests of an infested world.
+        if (infestOn()) Infestation::draw(app.renderer, dominantPlanet(), nf);
         // ...the ore uncovered in the rock, and what grows in the caves,
         // behind the walker. (Underground, these only show to someone who is
         // down there; the front-ground veil and their own fade see to that.)
@@ -15916,6 +17278,11 @@ static void mainLoop() {
         drawChests(shaderTime, false);
         app.renderer.end();
     }
+    // 2d) The back wall of a space the player is sealed in (updateSeal),
+    //     then the cement built by players, in front of all that (it stands
+    //     on the walking line), behind the ship and the astronaut.
+    drawSealWall(viewMat, shaderTime);
+    drawBodyPass(BodyPass::Built);
 
     // 2d) Rain and snow, the part that falls behind the ship and the walker
     //     (the rest: 3c1b). (Not of the world, for night's dark: it is in
@@ -16043,6 +17410,7 @@ static void mainLoop() {
     //      lights themselves: over it.
     drawDark();
     drawNightEyes(shaderTime);
+    drawNestGlow(shaderTime);
     // Lights that stand out of the dark: what you lost where you died, the
     // ship growing you again, a ship blowing up.
     app.renderer.begin(app.view.matrix(app.width, app.height), app.width, app.height);
@@ -16136,6 +17504,7 @@ static void mainLoop() {
     wayHud();
     updateNavHud();
     updateTraderHud();
+    updateNestHud();
     Net::pushLabels();
     if (app.creditsDirty) {
         app.creditsDirty = false;

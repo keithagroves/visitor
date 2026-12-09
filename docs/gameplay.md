@@ -718,6 +718,93 @@ a hostile world); a new player is dropped by a post with daylight ahead of
 it (see *The first ten minutes*), so the first sale is not blocked by the
 hour; the HUD's trader line says "shut".
 
+## Infested worlds
+
+(The user, 2026-12-08: "We should create some enemy in the galaxy. Some zerg
+like growth, or robots that take over or both. Maybe when you go to planets
+with green atmospheres that's the enemy and when you detroy the last one. The
+planet returns to blue skys and the villagers thank you." Then: "we can call
+them infested planets." That is the brief: a growth, a green sky, nests to
+destroy, the sky coming back, the thanks. Every number and every other choice
+below is my call. No robots yet.)
+
+- **Some worlds are infested.** A growth has taken them: a few **nests**
+  rooted in the ground, and the whole sky gone a sick green, by day and at
+  dusk, from the ground and from space. The world's kind says so (HUD and
+  map: "Ice world, infested"), and coming down into its air the first time
+  a banner does.
+- **Which worlds.** About three in ten of the worlds with air, never a
+  system's home world, never an airless moon (the sky is the sign). It
+  follows from the system's seed alone, so it is the same for everyone and
+  no world's ground, plants or posts changed. About half the systems have
+  one or more. System 1, where everyone starts, always has one: Core, the
+  ice world.
+- **Nests.** Three to five on a world, spread round it on dry, fairly level
+  ground, at least 1,000 units from a trading post and 2,500 from each
+  other, so you fly from one to the next. A nest is a dark plum heart about
+  twice your height with lit green sacs on it, thorns on top, and roots
+  creeping 280 units along the ground either side. At night the sacs are the
+  light you find it by. The beam will not dig the ground under a living
+  nest.
+- **Cutting one out.** The blade, 10 cuts. The sacs go out one for every
+  two cuts, so you can see how far along you are. Nothing else hurts it.
+- **It fights back three ways.**
+  - *Its brood*: crawlers in the nest's colours come up out of the ground
+    beside it while someone on foot is within 520 units, by day as well as
+    by night (the sun does not send them back down). Two out at a time, a
+    third once the nest has been cut, a new one every 8 s or so. Two cuts
+    each, like any crawler; they die with their nest.
+  - *Its fliers* (the user, 2026-12-09: "I think there should be flying
+    enemies around the nest because it's too easy to bounce on it until you
+    destroy it by slashing down." The numbers are mine): two of them rise
+    out of the nest and circle 100 units over it while someone on foot is
+    within 520. Come within 340 of that point and they come for you the way
+    a cave bat does: hover above and to one side, hold still with their
+    lights flaring (0.5 s, the tell), dive. A dive bends after you for its
+    first 0.3 s, so bouncing on the nest does not get you out of its way.
+    They take turns, 2.2 s apart, so standing still costs a hit about every
+    3 s, as one cave bat does. One cut kills one (5 XP, 1 carbon); the nest
+    sends up another 6 s or so later. They die with their nest, and go back
+    down into it 8 s after everyone has left. They are the cave bat's code
+    with another life (`Bat::rise`, `Bat::brood()`), so online they go to
+    the others as bats do.
+  - *Its burst*: stand within reach of its heart and it swells and lights
+    up for 0.9 s (the tell), then bursts: a hit for anyone still within
+    about 105 units. It cannot burst again for 3 s. So: step in, let it
+    swell, step back, then go in and cut while it cannot.
+- **The sky clears as you go.** With each nest gone the sky is a little
+  less green (from all the way sick to a bit over half with one left); with
+  the last it clears over 9 s to the world's own sky, and the banner says
+  the world is free. A dead nest sinks to a grey husk and its roots wither.
+- **The people thank you.** While their world is infested a trader greets
+  you with a plea and how many nests are left. Ask "Where are the nests?"
+  and the trader says how far the nearest one is and which way, and puts a
+  mark on it (it moves on to the next as each dies). The panel stays up for
+  the answer: at first it shut at once and all there was to see was a small
+  tag at the edge of the screen (the user, 2026-12-09: "it flashes the
+  screen and disapears").
+  The first trader you talk to once the world is free thanks you and gives
+  300 credits, once a world. For two minutes after it is freed everyone at
+  a post waves; after that they all wave when you come up, not the trader
+  alone.
+- **What it gives.** A nest: 25 XP and 6 carbon. Freeing the world: 100 XP
+  more, and the 300 credits. Brood: 10 XP and 2 carbon each, as crawlers.
+- **The HUD.** On an infested world a Nests row stays up: how many are
+  left and how far the nearest is along the ground.
+- **Shared, and kept.** Online the nests are part of the world like its
+  tunnels: every cut goes to the others there and into the system's log,
+  so a world freed by anyone is free for everyone, and you can take a nest
+  down together. The XP and carbon go to whoever makes the cut; the thanks
+  is each player's own. Your saved game keeps which nests you know to be
+  gone (not a half-cut one: it heals), and tells a shared system's log if
+  it does not know.
+- **Not yet:** nests do not grow back or spread; nothing marks infested
+  systems on the galaxy map; the world map does not show the nests; the
+  robots; anything a freed world gives beyond credits and XP.
+- (`infest`: 0 for none. src/world/infestation.h, and "Infested worlds" in
+  main.cpp. Hooks: `Module._debugInfested(nth)`, `_debugNest(i, off)`,
+  `_debugCutNest(i, n)`; `GAME_DUMP.infest`.)
+
 ## Chests and galaxy stones
 
 (The **galaxy stones** were called charms for a few hours on 2026-12-03,
@@ -1150,6 +1237,123 @@ shelters: a crafting screen for flares alone is not worth it, and flares are
 bought. Choosing what rides on the bar waits until there are more things
 than slots. Decision 3 stands.
 
+## Building with cement
+
+(2026-12-08. The user: "figure out a way to build stuff. Could we make
+structures with dirt just like how we're cutting through the terrain?" What
+follows is my design; none of it confirmed yet. The section was called
+*Building with dirt* until the slot was renamed Cement on 2026-12-09.)
+
+**Dirt is what the beam digs.** Every bite the beam takes out of the ground
+gives a load of dirt, up to **100** carried. The first load puts **Cement**
+(called Dirt for its first day; the code still says dirt) on
+the item bar, **slot 6**, a build slot after the module (it was put last so
+1 to 5 kept their keys). Collecting (plants, rock, ore) gives none: only
+digging does.
+
+**Cement in hand, the fire button builds.** A ring shows where the next ball of
+dirt would go, grey where it can, red where it cannot; held, it sprays like a
+cement gun (the user, 2026-12-08: "Can we make it spray our like a cement
+gun?"): a glob of wet cement every 0.07 s, a load each, flies from the nozzle
+at 380 a second with a spit of spray behind it and sets as a ball where the
+ring said, with a splat of grey grit. It flies over cement already built (a
+glob that stuck on the first cement it met made a heap grow back toward the
+sprayer, and a wall would not climb after the pointer), and the ground stops
+it: it sets where it hits, so you cannot spray through rock. A glob that may
+not set where it lands (on you, by then) gives its load back. A ball is **12** across its radius (a
+beam bite is 20 but only 3 deep, so digging out a ball's worth takes several
+bites: a load a bite is generous on purpose, for now). It goes:
+- into open space within the beam's reach (120), as far that way as the
+  beam reaches if you point further;
+- **against ground or dirt already there**, so things are built up from the
+  ground and out from what you have built (bridges, arches, overhangs are
+  all fine), but never hung in the empty air;
+- pointed just *into* ground or dirt, onto its surface there (pushed out the
+  nearest way, or straight up where the nearest way is back toward you), so
+  a held button keeps a wall or a heap growing under the pointer as it
+  moves, and growing up, not at you; deeper in, nothing. (A first try put it on the face
+  nearest you, along the line from you, and a heap crept back at the builder
+  three balls at a time.)
+- never into yourself, within 90 of the ship, on a trading post's paving
+  (the same rules the beam has, and a note says which), or inside a module
+  (over one, against one and across its doorway from outside are all fine).
+
+On a phone the aim stick points it: the ring goes to the first ground that
+way, but never nearer than 40, for the same reason.
+
+**What is built is ground like any other.** You stand on it and walk into
+it; the beam digs it away again (and gets the dirt back), and a way cut
+through it is clear to go through (it was not at first: see notes.md); water stays out of
+it, and a dirt dam stops water flooding further down a dug tunnel; what grew
+where a ball lands is buried, as a bite uproots it. It sets like cement: one
+pale grey on every world (brown at first; the user, the same day: "maybe we
+should make it like cement color. I looks kind of gross if we leave it
+brown"), softly mottled, lit by the hour, the top edge catching the sky and
+the rest of the edge a shade darker, so what was built never passes for the
+ground. Crawlers and bats collide with it as you do (a wall keeps a crawler
+out), and cows climb onto it. It stands in front of the plants,
+huts and trees behind the walking line (its own run of the body shader after
+those). Online, every ball goes to the others as a FILL op, kept with the
+digs, so it is there for whoever comes later; offline it lasts while you are
+in the system, as digs do.
+
+### Sealed in
+
+(2026-12-09. The user had asked "Does it work to create a shelter on a toxic
+planet?"; of the ideas I gave, they said "Yeah, let's do it" to this one and
+the next. The numbers and the wording are mine, not confirmed.)
+
+**A space shut all round by rock or cement holds your air.** While you stand
+in one the air bar does not drain, whatever the trouble outside is: heat,
+cold, toxic air or none at all. It only holds. It does not fill: that still
+takes carbon (F), the ship, a trader or a module, so a module stays the
+better home and this is the bivouac: air running low, cut a notch, spray it
+shut behind you, and wait out the desert noon or the ice night, or make air
+from the carbon you carry without the bar running down as you do. With the
+bar empty and the space shut, the hits for having no air stop too. (That it
+holds on an airless world as well is the simple rule, not the likely one:
+one rule to learn. Easy to change.)
+
+- **What counts as shut.** The open space you stand in has no way out within
+  **200** of you. A crack about two units wide or less holds: the balls are
+  lumpy, and a seal nobody can find the hole in is no fun. Water is open
+  space: a way out under a lake is a way out. A big natural cave is not a
+  pocket, however far down.
+- **How you know.** The air row reads **Sealed in · air holds** (just
+  *Sealed in* where the air was fine anyway); the first time, a card says
+  what it means; after that a line says *Sealed in* and, on a world that
+  drains the bar, *The seal is open: your air is draining again* when it
+  comes open. And the space shows as a room: side on, a shut hut is an arch
+  with the trees showing through it, so where it stands above the ground it
+  gets a back wall of cement in shadow, which fades in as the last gap goes
+  and out when one opens. (In the ground a dug space has its dark back
+  already.)
+- **Finding the gap.** With cement in hand in a space that is shut but for
+  one small way out (its walls less than 10 from the middle of it), a blue
+  ring pulses at the gap, and the first time a line says what it is. Shut
+  that one and it marks the next.
+
+The check runs five times a second on foot (two looks have to agree before
+the answer changes, so it does not flicker); it costs a quarter of a
+millisecond at worst.
+
+### Cement over a module
+
+What comes out at night cannot claw through cement. A crawler that lands on
+cement over your module (4 thick or more between it and the plating) only
+scrabbles at it, and a line says so the first time. Thick cement kept them
+off before this, since they could not get near enough to tear; now a thin
+coat counts too and the game says it. It has to cover where they land: the
+roof and both ends, doorways and all, so you spray yourself in at dusk and
+cut your way out in the morning. A bare stretch of plating is still torn.
+Measured: a bare module on the surface was torn down by three crawlers in 36
+seconds; the same module under cement took nothing in a minute.
+
+Not yet: the ship lands through built cement (it still lands on the natural
+ground), and it never falls however little holds it up. Cement is not in the
+bag or the trade. A cement plug down a dug hole draws pale, half seen
+through the ground in front of it.
+
 ## Modules: a place of your own
 
 (They were *rooms* for their first few hours. The user, 2026-11-30: "We
@@ -1217,8 +1421,10 @@ map. A module is a place that is.
   yours that stands on the surface, each pounce that lands on it tears at
   it: about sixty and it is gone, a minute or so of a night's crawlers
   unless you go out and cut them down. It mends in under a minute when left
-  alone. **A module whose roof is under the ground cannot be touched.** So
-  the surface is for the day and for show, and the ground is home. What you
+  alone. **A module whose roof is under the ground cannot be touched**, and
+  neither can one under cement where they land (see *Cement over a
+  module*). So the surface is for the day and for show, and the ground is
+  home. What you
   stored is never lost: it opens from your next module on that world.
 - **Dear on purpose** (theirs: "expensive so we don't get too much
   clutter"). Any trader makes one for 600 credits, 20 ferrite and 10
@@ -1897,8 +2103,8 @@ empty tank, or parked on too little to lift off). On foot: A/D walk,
 W jump, Space jetpack, mouse fires the tool (with the blade out, each click
 is a cut), the item bar: **1 the beam** (it takes what you point at, and
 digs into bare ground), **2 the blade** (or Q to swap them), **3 flare**,
-**4 scan**, **5 a module in hand** (or a press on a
-slot), **F air from carbon**, E trade / board / open a chest / open your
+**4 scan**, **5 a module in hand**, **6 cement in hand** (see *Building
+with cement*) (or a press on a slot), **F air from carbon**, E trade / board / open a chest / open your
 module's store, W and S on a ladder between modules, Tab the bag (tabs:
 Suit with the galaxy stones, Ship, Module). The right mouse button is kept for interacting with things: it opens
 a chest in reach. Online: **Enter

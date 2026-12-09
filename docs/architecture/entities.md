@@ -232,7 +232,10 @@ flowchart TD
   [crawler.cpp](../../src/entities/crawler.cpp) — the night crawler's state
   machine, physics and drawing. Spawning, the bite and the sword are in
   [main.cpp](../../src/core/main.cpp) ("Night crawlers, cave bats and the
-  light sword").
+  light sword"). `brood` marks one that guards a nest on an infested world
+  (main.cpp, "Infested worlds"): out by day too, in the nest's colours.
+- (A nest's fliers on an infested world are bats too: `Bat::rise`, told
+  apart by a roost number of `Bat::NEST_ROOST` or more.)
 - [src/entities/bat.h](../../src/entities/bat.h) ·
   [bat.cpp](../../src/entities/bat.cpp) — the cave bat's state machine,
   flight and drawing.
